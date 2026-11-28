@@ -3,7 +3,7 @@ import test from "node:test";
 import { GET, POST } from "../app/api/scans/route";
 import { POST as monitor } from "../app/api/internal/monitor/route";
 import { createFixture, state, userA } from "./target-runtime-fixture";
-import { getReportForUser } from "../db/product";
+import { ensureWorkspace, failScan, getReportForUser } from "../db/product";
 import type { StoredScan } from "../db/product";
 import { triggerMonitoring } from "../workers/monitor-trigger";
 import { monitoringScanStatus } from "../lib/monitoring-scan-status";
@@ -658,5 +658,34 @@ test("scheduled monitoring shares the manual monthly allowance and delays exhaus
     assert.equal(response.status, "scan_limit"); assert.equal(requests.length, 48);
     assert.equal(db.prepare("SELECT next_run_at > datetime('now') AS later FROM monitoring_schedules").get()?.later, 1);
     assert.equal((await (await tick()).json() as { processed: number }).processed, 0);
+  });
+});
+
+
+test("post-completion scheduling outage preserves saved measurement and cache without repeating provider work", async () => {
+  await setup("essential", async (db, requests) => {
+    db.exec(`CREATE TRIGGER reject_monitor_schedule BEFORE INSERT ON monitoring_schedules
+      BEGIN SELECT RAISE(ABORT, 'private schedule diagnostic'); END;`);
+    const response = await POST(request(person));
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.deepEqual(await response.json(), { code: "temporarily_unavailable" });
+    const saved = db.prepare("SELECT id,status,error_message,completed_at FROM scans").get()!;
+    assert.equal(saved.status, "completed");
+    assert.equal(saved.error_message, null);
+    assert.ok(saved.completed_at);
+    assert.equal(count(db, "engine_runs"), 12);
+    assert.equal(requests.length, 13);
+    // Also guard the store when a completion commit is acknowledged late or ambiguously.
+    await failScan(await ensureWorkspace(userA), String(saved.id), "late failure");
+    assert.deepEqual(db.prepare("SELECT id,status,error_message,completed_at FROM scans").get(), saved);
+    db.exec("DROP TRIGGER reject_monitor_schedule");
+    const recovered = await POST(request(person));
+    assert.equal(recovered.status, 200);
+    const body = await read(recovered);
+    assert.equal(body.cached, true);
+    assert.equal(body.scan.id, saved.id);
+    assert.equal(count(db, "scans"), 1);
+    assert.equal(requests.length, 13);
   });
 });

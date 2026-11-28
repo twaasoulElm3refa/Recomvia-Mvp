@@ -216,6 +216,7 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
   const adapter = adapters[0] || null;
   const fingerprint = policyFingerprint(policy, models);
   let scanId: string | null = null;
+  let completed = false;
 
   // A failed status write must not escape as a framework error or be retried.
   // The reservation may still exist; leave quota and recovery to the store.
@@ -286,6 +287,7 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
       findings: [],
     };
     await completeScan(workspace, scanId!, completion, visibility);
+    completed = true;
     await scheduleMonitoring(workspace, scanId!, input, target, policy);
     const report = await getReportForUser(workspace.userId, scanId!);
     if (!report) throw new Error("Stored report could not be loaded.");
@@ -537,6 +539,9 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
       candidate,
     );
   } catch (error) {
+    // A stored measurement must survive failures in scheduling or report retrieval.
+    // Never reclassify it as failed or repeat billable work in this request.
+    if (completed) return json({ code: "temporarily_unavailable" }, 503);
     if (error instanceof Error && error.message === "plan_changed") return json({ code: "plan_changed" }, 409);
     if (error instanceof Error && error.message === "project_limit")
       return json({ code: "project_limit", error: "Your active plan's project limit has been reached." }, 403);
