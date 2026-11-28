@@ -217,6 +217,17 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
   const fingerprint = policyFingerprint(policy, models);
   let scanId: string | null = null;
 
+  // A failed status write must not escape as a framework error or be retried.
+  // The reservation may still exist; leave quota and recovery to the store.
+  async function markScanFailed(id: string, message: string): Promise<boolean> {
+    try {
+      await failScan(workspace, id, message);
+      return true;
+    } catch {
+      return false;
+    }
+  }
+
   async function finish(
     input: TargetInput,
     target: AnalysisTarget,
@@ -248,7 +259,8 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
       initialCostMicros: await scanCostGuard(workspace, scanId!, policy.unknownCallReserveMicros),
       onRun: (run) => recordEngineCost(workspace, scanId!, run) });
     if (visibility.engineRuns.length && visibility.engineRuns.every((run) => run.error)) {
-      await failScan(workspace, scanId!, "All provider observations failed; no visibility score was assigned.");
+      if (!(await markScanFailed(scanId!, "All provider observations failed; no visibility score was assigned.")))
+        return json({ code: "temporarily_unavailable" }, 503);
       return json({ code: "engine_failed", scanId }, 502);
     }
     const insights = await buildAnalysisInsights({ target, policy, models, prompts, runs: visibility.engineRuns, pages });
@@ -317,7 +329,8 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
         return json({ code: "invalid_choice" }, 409);
       const reservedPolicy = await scanPolicyForOwner(workspace, pending.id);
       if (reservedPolicy && reservedPolicy.plan !== policy.plan && !(["growth", "pro"].includes(reservedPolicy.plan) && ["growth", "pro"].includes(policy.plan))) {
-        await failScan(workspace, pending.id, "Plan changed while awaiting identity. Start a new analysis.");
+        if (!(await markScanFailed(pending.id, "Plan changed while awaiting identity. Start a new analysis.")))
+          return json({ code: "temporarily_unavailable" }, 503);
         return json({ code: "plan_changed" }, 409);
       }
       if (!(await claimIdentityChoice(workspace, pending.id)))
@@ -474,11 +487,8 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
     const discovery = parseTargetDiscovery(response, input);
     await storeDiscovery(workspace, scanId, discovery);
     if (response.error) {
-      await failScan(
-        workspace,
-        scanId,
-        "The discovery provider could not complete this request.",
-      );
+      if (!(await markScanFailed(scanId, "The discovery provider could not complete this request.")))
+        return json({ code: "temporarily_unavailable" }, 503);
       return json(
         {
           code: "engine_failed",
@@ -540,12 +550,8 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
         },
         429,
       );
-    if (scanId)
-      await failScan(
-        workspace,
-        scanId,
-        "Analysis did not complete. Please retry later.",
-      );
+    if (scanId && !(await markScanFailed(scanId, "Analysis did not complete. Please retry later.")))
+      return json({ code: "temporarily_unavailable" }, 503);
     return json(
       {
         code: "scan_failed",
