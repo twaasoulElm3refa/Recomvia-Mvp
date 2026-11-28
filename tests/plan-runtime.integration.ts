@@ -689,3 +689,56 @@ test("post-completion scheduling outage preserves saved measurement and cache wi
     assert.equal(requests.length, 13);
   });
 });
+
+test("scheduled completion does not hydrate a private report or shorten the next interval on report-store outage", async () => {
+  await setup("essential", async (db, requests) => {
+    const initial = await POST(request(person));
+    assert.equal(initial.status, 201);
+    const first = await read(initial);
+    assert.ok(first.scan.id);
+    state.env.MONITORING_SECRET = secret;
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+
+    const fixture = state.env.DB as { prepare: (query: string) => unknown };
+    const original = fixture.prepare;
+    let reportReads = 0;
+    fixture.prepare = (query) => {
+      if (query.includes("AS actualVisibilityConfidence") && query.includes("WHERE s.id = ? AND m.user_id = ?")) {
+        reportReads++;
+        throw new Error("private report-store diagnostic");
+      }
+      return original.call(fixture, query);
+    };
+    try {
+      const response = await tick();
+      assert.equal(response.status, 200);
+      assert.deepEqual(await response.json(), { processed: 1, status: "completed" });
+      assert.equal(reportReads, 0);
+      assert.equal(requests.length, 25);
+      assert.equal(count(db, "scans"), 2);
+      const schedule = db.prepare(`SELECT last_scan_id, last_status, lease_token,
+        next_run_at > datetime('now','+7 days') AS full_interval FROM monitoring_schedules`).get()!;
+      assert.notEqual(schedule.last_scan_id, first.scan.id);
+      assert.equal(schedule.last_status, "completed");
+      assert.equal(schedule.lease_token, null);
+      assert.equal(schedule.full_interval, 1);
+      assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(String(schedule.last_scan_id))?.status, "completed");
+      assert.deepEqual(await (await tick()).json(), { processed: 0 });
+      assert.equal(requests.length, 25);
+
+      // The browser still uses the owner-scoped report path, including its outage response.
+      const reportUrl = `https://recomvia.test/api/scans?scan=${schedule.last_scan_id}`;
+      const unavailable = await GET(new Request(reportUrl));
+      assert.equal(unavailable.status, 503);
+      assert.deepEqual(await unavailable.json(), { code: "temporarily_unavailable" });
+      assert.equal(reportReads, 1);
+    } finally {
+      fixture.prepare = original;
+    }
+    const id = db.prepare("SELECT last_scan_id FROM monitoring_schedules").get()!.last_scan_id;
+    const recovered = await GET(new Request(`https://recomvia.test/api/scans?scan=${id}`));
+    assert.equal(recovered.status, 200);
+    assert.equal((await read(recovered)).scan.id, id);
+    assert.equal(requests.length, 25);
+  });
+});
