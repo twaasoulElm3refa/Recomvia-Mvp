@@ -17,6 +17,11 @@ let policyCalls = 0;
 let workspaceFailure = true;
 let entitlementFailure = false;
 let reportReads = [];
+let offlineScan = false;
+let failureWriteError = null;
+const scanReservations = [];
+const failureWrites = [];
+let crawlCalls = 0;
 const boundaryError = new Error("private workspace diagnostic for customer-1");
 const loaded = { exports: {} };
 new Function("require", "module", "exports", compiled)((specifier) => {
@@ -35,7 +40,17 @@ new Function("require", "module", "exports", compiled)((specifier) => {
     getEntitlementForUser: async () => {
       entitlementCalls++;
       if (entitlementFailure) throw new Error("private entitlement diagnostic");
-      return { planId: "essential", canMonitor: true };
+      return { planId: offlineScan ? "free" : "essential", canMonitor: !offlineScan };
+    },
+    findCachedScan: async () => null,
+    getOrCreateSite: async () => ({ id: "test_site" }),
+    createRunningScan: async (input) => {
+      scanReservations.push(input);
+      return "test_scan";
+    },
+    failScan: async (workspace, id, message) => {
+      failureWrites.push([workspace, id, message]);
+      if (failureWriteError) throw failureWriteError;
     },
     getReportForUser: async (userId, scanId) => {
       reportReads.push([userId, scanId]);
@@ -45,6 +60,7 @@ new Function("require", "module", "exports", compiled)((specifier) => {
   };
   if (specifier === "cloudflare:workers") return { env: {} };
   if (specifier === "@/lib/analysis-target") return {
+    targetCacheKey: async () => "test_cache",
     parseTargetInput: (payload) => {
       const value = payload.input ?? payload.url;
       if (typeof value !== "string" || value.trim().length < 2 ||
@@ -56,10 +72,17 @@ new Function("require", "module", "exports", compiled)((specifier) => {
     },
   };
   if (specifier === "@/lib/analysis-policy") return {
-    analysisPolicy: () => { policyCalls++; return { plan: "essential" }; },
+    analysisPolicy: () => { policyCalls++; return { plan: offlineScan ? "free" : "essential" }; },
     configuredModels: () => [],
+    policyFingerprint: () => "test_policy",
   };
-  // No provider or quota reservation is configured in these ingress tests.
+  if (specifier === "@/lib/live-readiness") return {
+    runLiveReadinessScan: async () => {
+      crawlCalls++;
+      throw new Error("private crawl diagnostic");
+    },
+  };
+  // All scan work in these tests is offline and uses simulated reservations.
   if (specifier.startsWith("@/")) return {};
   throw new Error("Unexpected import " + specifier);
 }, loaded, loaded.exports);
@@ -528,4 +551,36 @@ test("scan preflight suppresses cancellation failures and allows subsequent Arab
   assert.deepEqual([workspaceCalls, entitlementCalls, policyCalls], before);
   await assertUnavailable(await POST(request(JSON.stringify({ input: "موضوع عربي", kind: "topic", language: "ar" }))));
   assert.deepEqual([workspaceCalls, entitlementCalls, policyCalls], [before[0] + 1, before[1], before[2]]);
+});
+
+
+test("scan failure status write outages return private 503 without retrying reserved work", async () => {
+  const before = [scanReservations.length, failureWrites.length, crawlCalls];
+  workspaceFailure = false;
+  offlineScan = true;
+  try {
+    failureWriteError = new Error("private database diagnostic for customer-1");
+    await assertUnavailable(await POST(request()));
+    assert.deepEqual([scanReservations.length, failureWrites.length, crawlCalls],
+      before.map((count) => count + 1));
+    assert.deepEqual(failureWrites.at(-1), [
+      { userId: "customer-1", organizationId: "org_customer-1" },
+      "test_scan", "Analysis did not complete. Please retry later.",
+    ]);
+
+    failureWriteError = null;
+    const response = await POST(request());
+    assert.equal(response.status, 422);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(await response.json(), {
+      code: "scan_failed", error: "Analysis could not be completed.", scanId: "test_scan",
+    });
+    assert.deepEqual([scanReservations.length, failureWrites.length, crawlCalls],
+      before.map((count) => count + 2));
+  } finally {
+    workspaceFailure = true;
+    offlineScan = false;
+    failureWriteError = null;
+  }
 });
