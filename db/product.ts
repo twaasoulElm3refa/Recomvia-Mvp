@@ -1159,7 +1159,7 @@ export async function failScan(
     .prepare(
       `
     UPDATE scans SET status = 'failed', error_message = ?, completed_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND organization_id = ?
+    WHERE id = ? AND organization_id = ? AND status <> 'completed'
   `,
     )
     .bind(message.slice(0, 500), scanId, workspace.organizationId)
