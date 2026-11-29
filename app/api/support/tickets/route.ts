@@ -175,10 +175,12 @@ export async function POST(request: Request) {
     return json({ error: "Support is temporarily unavailable. Please try again shortly." }, 503);
   }
 
-  const accessKey = randomToken();
-  const publicId = `RCV-${Date.now().toString(36).toUpperCase()}-${randomToken(3).toUpperCase()}`;
-
+  let accessKey: string;
+  let publicId: string;
   try {
+    // Credential generation must fail closed before any ticket is persisted.
+    accessKey = randomToken();
+    publicId = `RCV-${Date.now().toString(36).toUpperCase()}-${randomToken(3).toUpperCase()}`;
     await createSupportTicket({
       publicId,
       accessKeyHash: await hash(accessKey),
