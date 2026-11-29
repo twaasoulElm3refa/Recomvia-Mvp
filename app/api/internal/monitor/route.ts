@@ -1,7 +1,6 @@
 import { env } from "cloudflare:workers";
 import { monitoringScanStatus } from "@/lib/monitoring-scan-status";
 import { claimMonitoringJob, releaseMonitoringJob } from "@/db/analysis";
-import { ensureWorkspace } from "@/db/product";
 import { runScanForUser } from "@/app/api/scans/route";
 import type { AnalysisTarget, TargetInput } from "@/lib/analysis-target";
 export const runtime = "edge";
@@ -46,14 +45,11 @@ export async function POST(request: Request) {
   let status = "monitor_failed", pause = false;
   try {
     const user = { userId: job.userId, email: job.email, displayName: job.displayName, fullName: job.displayName };
-    if ((await ensureWorkspace(user)).organizationId !== job.organizationId) { status = "workspace_changed"; pause = true; }
-    else {
-      const input = JSON.parse(job.inputJson) as TargetInput;
-      const target = JSON.parse(job.targetJson) as AnalysisTarget;
-      const result = await runScanForUser(user, { input: input.input, kind: input.kind, context: input.context, language: input.language }, { monitoring: true, confirmedTarget: target });
-      status = await monitoringScanStatus(result);
-      pause = ["subscription_required", "project_limit", "needs_confirmation", "identity_unresolved", "plan_changed"].includes(status);
-    }
+    const input = JSON.parse(job.inputJson) as TargetInput;
+    const target = JSON.parse(job.targetJson) as AnalysisTarget;
+    const result = await runScanForUser(user, { input: input.input, kind: input.kind, context: input.context, language: input.language }, { monitoring: { organizationId: job.organizationId }, confirmedTarget: target });
+    status = await monitoringScanStatus(result);
+    pause = ["workspace_changed", "subscription_required", "project_limit", "needs_confirmation", "identity_unresolved", "plan_changed"].includes(status);
   } catch { status = "monitor_failed"; }
   try {
     await releaseMonitoringJob(job, status, pause);
