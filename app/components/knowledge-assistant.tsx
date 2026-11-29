@@ -148,20 +148,32 @@ export function KnowledgeAssistant() {
   }, []);
 
   useEffect(() => {
-    const timer = window.setTimeout(() => {
+    const restore = (replaceActive: boolean) => {
       try {
         const saved = window.localStorage.getItem(ticketStorageKey);
-        if (saved && !activeTicket.current) {
-          const restored = parseStoredTicket(saved);
-          if (!restored) return;
-          activeTicket.current = restored;
-          setTicket(restored);
-        }
+        if (!saved || (!replaceActive && activeTicket.current)) return;
+        const restored = parseStoredTicket(saved);
+        if (!restored || (activeTicket.current?.reference === restored.reference &&
+            activeTicket.current.accessKey === restored.accessKey)) return;
+        // A contact submission may replace a ticket while its status is loading.
+        // Invalidate that request before changing the visible ticket or storage.
+        ++latestTicketStatusRequest.current;
+        ticketStatusInFlight.current = false;
+        activeTicket.current = restored;
+        setChecking(false);
+        setTicketError("");
+        setTicket(restored);
       } catch {
-        // Ticket lookup still works when the visitor keeps the reference manually.
+        // A blocked or damaged storage record cannot replace the current ticket.
       }
-    }, 0);
-    return () => window.clearTimeout(timer);
+    };
+    const onContactTicket = () => restore(true);
+    window.addEventListener("recomvia-support-ticket-created", onContactTicket);
+    const timer = window.setTimeout(() => restore(false), 0);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("recomvia-support-ticket-created", onContactTicket);
+    };
   }, []);
 
   const ask = useCallback(async (value: string) => {
