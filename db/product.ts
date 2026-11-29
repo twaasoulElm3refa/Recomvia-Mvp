@@ -210,6 +210,15 @@ export async function ensureWorkspace(user: AuthUser): Promise<Workspace> {
   };
 }
 
+// The scheduler must not recreate a removed membership or provision a new workspace.
+export async function getMonitoringWorkspace(user: AuthUser, organizationId: string): Promise<Workspace | null> {
+  const existing = await database().prepare(`SELECT m.organization_id AS organizationId
+    FROM organization_members m WHERE m.user_id=? ORDER BY m.created_at ASC LIMIT 1`)
+    .bind(user.userId).first<{ organizationId: string }>();
+  if (existing?.organizationId !== organizationId) return null;
+  return { organizationId, userId: user.userId, email: user.email, displayName: user.displayName };
+}
+
 export async function getOrCreateSite(
   workspace: Workspace,
   input: {
@@ -578,7 +587,7 @@ async function toReportSummary(row: ReportSummaryRow): Promise<ReportSummary> {
   };
 }
 
-async function reportEntitlementForOrganization(organizationId: string, scanId?: string) {
+export async function reportEntitlementForOrganization(organizationId: string, scanId?: string) {
   const result = await database()
     .prepare(
       `
