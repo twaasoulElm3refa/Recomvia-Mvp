@@ -818,7 +818,7 @@ test("a stale monitoring failure releases its lease without overwriting a newer 
     assert.equal(before.lease_token, lease.leaseToken);
 
     await releaseMonitoringJob(lease, "subscription_required", true);
-    assert.deepEqual(schedule(), { ...before, lease_token: null });
+    assert.deepEqual({ ...schedule() }, { ...before, lease_token: null });
     state.env.MONITORING_SECRET = secret;
     assert.deepEqual(await (await tick()).json(), { processed: 0 });
     assert.equal(count(db, "scans"), 2);
