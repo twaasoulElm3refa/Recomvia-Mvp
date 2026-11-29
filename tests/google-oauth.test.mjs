@@ -879,3 +879,36 @@ test("Google callback rejects contradictory success and error responses before e
     globalThis.fetch = originalFetch;
   }
 });
+
+test("Google OAuth start clears transient cookies on randomness or PKCE failures and recovers", async () => {
+  const origin = "https://recomvia.test";
+  for (const [target, operation] of [[crypto, "getRandomValues"], [crypto.subtle, "digest"]]) {
+    const descriptor = Object.getOwnPropertyDescriptor(target, operation);
+    Object.defineProperty(target, operation, {
+      configurable: true,
+      value: () => { throw new Error("private crypto diagnostic"); },
+    });
+    try {
+      const response = await start.GET(request(origin + "/auth/google"));
+      assert.equal(response.location, origin + "/?auth_error=authentication_failed");
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      for (const name of [auth.OAUTH_STATE_COOKIE, auth.OAUTH_VERIFIER_COOKIE]) {
+        assert.equal(response.cookies.get(name).value, "");
+        assert.equal(response.cookies.get(name).options.maxAge, 0);
+      }
+      assert.equal(response.cookies.get(auth.SESSION_COOKIE), undefined);
+    } finally {
+      if (descriptor) Object.defineProperty(target, operation, descriptor);
+      else delete target[operation];
+    }
+    const recovered = await start.GET(request(origin + "/auth/google"));
+    const authorization = new URL(recovered.location);
+    assert.equal(authorization.origin, "https://accounts.google.com");
+    assert.equal(authorization.searchParams.get("state"), recovered.cookies.get(auth.OAUTH_STATE_COOKIE).value);
+    assert.equal(authorization.searchParams.get("code_challenge"),
+      await auth.sha256Base64Url(recovered.cookies.get(auth.OAUTH_VERIFIER_COOKIE).value));
+    assert.equal(recovered.cookies.get(auth.OAUTH_STATE_COOKIE).options.maxAge, 600);
+  }
+});
