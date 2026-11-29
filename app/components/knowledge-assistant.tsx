@@ -168,11 +168,22 @@ export function KnowledgeAssistant() {
       }
     };
     const onContactTicket = () => restore(true);
+    const onStorageTicket = (event: StorageEvent) => {
+      // A newly confirmed ticket in another tab supersedes the previous card.
+      if (event.key !== ticketStorageKey) return;
+      try {
+        if (event.storageArea === window.localStorage) restore(true);
+      } catch {
+        // Storage may be unavailable; keep the active session usable.
+      }
+    };
     window.addEventListener("recomvia-support-ticket-created", onContactTicket);
+    window.addEventListener("storage", onStorageTicket);
     const timer = window.setTimeout(() => restore(false), 0);
     return () => {
       window.clearTimeout(timer);
       window.removeEventListener("recomvia-support-ticket-created", onContactTicket);
+      window.removeEventListener("storage", onStorageTicket);
     };
   }, []);
 
@@ -336,6 +347,14 @@ export function KnowledgeAssistant() {
     if (!currentTicket || ticket !== currentTicket || ticketStatusInFlight.current) return;
     ticketStatusInFlight.current = true;
     const requestId = ++latestTicketStatusRequest.current;
+    // Capture storage before the lookup in case a cross-tab event is still queued
+    // when the response arrives. A blocked storage read must not prevent tracking.
+    let savedAtStart: string | null | undefined;
+    try {
+      savedAtStart = window.localStorage.getItem(ticketStorageKey);
+    } catch {
+      // Keep tracking available in this session.
+    }
     setChecking(true);
     setTicketError("");
     try {
@@ -353,6 +372,21 @@ export function KnowledgeAssistant() {
           (data.humanReply !== null && typeof data.humanReply !== "string") ||
           typeof data.updatedAt !== "string" || !data.updatedAt.trim()) {
         throw new Error("The ticket could not be checked.");
+      }
+      // Never write an older ticket over a newly saved ticket in another tab,
+      // even when its storage event has not yet been delivered.
+      try {
+        const saved = window.localStorage.getItem(ticketStorageKey);
+        if (savedAtStart !== undefined && saved && saved !== savedAtStart) {
+          const newer = parseStoredTicket(saved);
+          if (newer && (newer.reference !== currentTicket.reference || newer.accessKey !== currentTicket.accessKey)) {
+            activeTicket.current = newer;
+            setTicket(newer);
+            return;
+          }
+        }
+      } catch {
+        // Damaged or blocked storage cannot replace a valid active ticket.
       }
       const updated: StoredTicket = { ...currentTicket, status: data.status, humanReply: data.humanReply, updatedAt: data.updatedAt };
       activeTicket.current = updated;
