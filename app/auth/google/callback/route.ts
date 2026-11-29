@@ -63,12 +63,23 @@ export async function GET(request: NextRequest) {
   const verifier = request.cookies.get(OAUTH_VERIFIER_COOKIE)?.value;
   // The app issues a 32-byte state and 48-byte PKCE verifier. Reject tampered
   // cookies, ambiguous query parameters, and oversized codes before contacting Google.
-  if (params.getAll("code").length !== 1 || params.getAll("state").length !== 1 ||
-      !code || code.length > 4_096 ||
+  if (params.getAll("state").length !== 1 ||
       !state || !/^[A-Za-z0-9_-]{43}$/.test(state) ||
       !savedState || !/^[A-Za-z0-9_-]{43}$/.test(savedState) ||
       !verifier || !/^[A-Za-z0-9_-]{64}$/.test(verifier) ||
       !constantTimeEqual(state, savedState)) return authError(appOrigin, "invalid_oauth_state");
+
+  // An OAuth response must represent either success or failure, never both.
+  // Even a valid state must not authorize exchanging a code on an error response.
+  // Do not reflect provider-supplied error details in the redirect.
+  if (params.has("error")) {
+    return authError(appOrigin, params.getAll("error").length === 1 &&
+      !params.has("code") && params.get("error") === "access_denied"
+      ? "authentication_failed" : "invalid_oauth_state");
+  }
+  if (params.getAll("code").length !== 1 || !code || code.length > 4_096) {
+    return authError(appOrigin, "invalid_oauth_state");
+  }
 
   try {
     const { clientId, clientSecret } = getGoogleCredentials();
