@@ -6,27 +6,33 @@ export const runtime = "edge";
 const noStore = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const json = (body: unknown, status: number) => Response.json(body, { status, headers: noStore });
 
+// Reject before parsing without waiting for upstream transport cleanup.
+function rejectUpload(request: Request, body: unknown, status: number): Response {
+  void request.body?.cancel().catch(() => undefined);
+  return json(body, status);
+}
+
 export async function POST(request: Request) {
   let user: Awaited<ReturnType<typeof getAuthenticatedUser>>;
   try {
     user = await getAuthenticatedUser();
   } catch {
     // An identity outage must not read the request body or create a review.
-    return json({ code: "temporarily_unavailable" }, 503);
+    return rejectUpload(request, { code: "temporarily_unavailable" }, 503);
   }
-  if (!user) return json({ code: "sign_in", error: "Sign in is required." }, 401);
+  if (!user) return rejectUpload(request, { code: "sign_in", error: "Sign in is required." }, 401);
   const origin = request.headers.get("origin");
   if (!origin || origin !== new URL(request.url).origin) {
-    return json({ code: "invalid_origin", error: "Invalid request origin." }, 403);
+    return rejectUpload(request, { code: "invalid_origin", error: "Invalid request origin." }, 403);
   }
   if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get("content-type") ?? "")) {
-    return json({ code: "invalid_request", error: "JSON is required." }, 415);
+    return rejectUpload(request, { code: "invalid_request", error: "JSON is required." }, 415);
   }
   const maxBodyBytes = 500;
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return json({ code: "invalid_request" }, 400);
-    if (Number(declaredLength) > maxBodyBytes) return json({ code: "invalid_request" }, 413);
+    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return rejectUpload(request, { code: "invalid_request" }, 400);
+    if (Number(declaredLength) > maxBodyBytes) return rejectUpload(request, { code: "invalid_request" }, 413);
   }
   let body: unknown;
   try {
