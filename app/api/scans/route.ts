@@ -13,7 +13,8 @@ import {
   failScan,
   findCachedScan,
   getOrCreateSite,
-  getEntitlementForUser,
+  getMonitoringWorkspace,
+  reportEntitlementForOrganization,
   getReportForUser,
   getScanForUser,
   storeDiscovery,
@@ -157,7 +158,7 @@ export async function POST(request: Request) {
 }
 
 // The caller supplies authenticated identity. Options are internal-only, never copied from payload.
-export async function runScanForUser(user: AuthUser, payload: Record<string, unknown>, options: { monitoring?: boolean; confirmedTarget?: AnalysisTarget } = {}) {
+export async function runScanForUser(user: AuthUser, payload: Record<string, unknown>, options: { monitoring?: { organizationId: string }; confirmedTarget?: AnalysisTarget } = {}) {
   // A confirmation must carry both selectors. An orphan candidateId must not
   // fall through to a new, potentially billable analysis when input is also supplied.
   if ((payload.scanId === undefined) !== (payload.candidateId === undefined))
@@ -185,10 +186,15 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
   }
 
   let workspace: Awaited<ReturnType<typeof ensureWorkspace>>;
-  let entitlement: Awaited<ReturnType<typeof getEntitlementForUser>>;
+  let entitlement: Awaited<ReturnType<typeof reportEntitlementForOrganization>>;
   try {
-    workspace = await ensureWorkspace(user);
-    entitlement = await getEntitlementForUser(user);
+    if (options.monitoring) {
+      const existing = await getMonitoringWorkspace(user, options.monitoring.organizationId);
+      if (!existing) return json({ code: "workspace_changed" }, 403);
+      workspace = existing;
+    } else workspace = await ensureWorkspace(user);
+    // Resolve policy from the same workspace, without a second provisioning write.
+    entitlement = await reportEntitlementForOrganization(workspace.organizationId);
   } catch {
     // An account-store outage must not reach quota reservation or provider setup.
     // Workspace initialization can have partially committed; do not retry here.
