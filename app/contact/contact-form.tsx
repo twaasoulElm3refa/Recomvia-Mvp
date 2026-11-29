@@ -68,12 +68,22 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ name, email, question, pageUrl: "/contact", companyWebsite }),
       });
-      const data = (await response.json()) as { reference?: string; accessKey?: string; status?: string; error?: string };
-      if (!response.ok || !data.reference || !data.accessKey) throw new Error(locale === "ar" ? t.failed : data.error || t.failed);
+      const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
+      if (!response.ok) {
+        throw new Error(locale === "ar" || typeof data?.error !== "string" ? t.failed : data.error || t.failed);
+      }
+      // Use the same creation contract as the assistant's private ticket tracker.
+      // An invalid response must not overwrite an existing tracking credential.
+      if (response.status !== 201 || !data ||
+          typeof data.reference !== "string" || !/^RCV-[A-Z0-9]+-[A-F0-9]{6}$/.test(data.reference) ||
+          typeof data.accessKey !== "string" || !/^[a-f0-9]{36}$/.test(data.accessKey) ||
+          data.status !== "open") {
+        throw new Error(t.failed);
+      }
       // The ticket already exists on the server. A blocked storage API must not
       // turn a successful submission into a visible failure or duplicate ticket.
       try {
-        window.localStorage.setItem(ticketStorageKey, JSON.stringify({ reference: data.reference, accessKey: data.accessKey, question, status: data.status || "open" }));
+        window.localStorage.setItem(ticketStorageKey, JSON.stringify({ reference: data.reference, accessKey: data.accessKey, question, status: data.status }));
       } catch {
         // The tracking reference is still displayed to the visitor.
       }

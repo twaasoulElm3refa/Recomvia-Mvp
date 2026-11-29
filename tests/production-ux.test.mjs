@@ -372,7 +372,7 @@ test("contact form submits only once even before rerender and after success", as
   const first = submit(event);
   await submit(event);
   assert.equal(pending.length, 1);
-  pending[0].finish({ reference: "RCV-TEST", accessKey: "private-key", status: "open" });
+  pending[0].finish({ reference: "RCV-TEST-ABCDEF", accessKey: "a".repeat(36), status: "open" });
   await first;
   await submit(event);
   assert.equal(pending.length, 1, "a completed ticket remains locked until send another");
@@ -383,7 +383,7 @@ test("contact form submits only once even before rerender and after success", as
   again.props.onClick();
   const second = render().props.onSubmit(event);
   assert.equal(pending.length, 2);
-  pending[1].finish({ reference: "RCV-SECOND", accessKey: "second-key" });
+  pending[1].finish({ reference: "RCV-SECOND-ABCDEF", accessKey: "b".repeat(36), status: "open" });
   await second;
   assert.equal(stored.length, 2);
 });
@@ -401,11 +401,45 @@ test("contact form unlocks after a rejected submission for deliberate retry", as
   assert.ok(writes.includes("تعذر إرسال رسالتك."));
   const retry = render().props.onSubmit(event);
   assert.equal(pending.length, 2);
-  pending[1].finish({ reference: "RCV-RETRY", accessKey: "retry-key" });
+  pending[1].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "c".repeat(36), status: "open" });
   await retry;
   assert.equal(stored.length, 1);
 });
 
+
+test("contact form rejects unconfirmed or malformed ticket credentials without saving them", async () => {
+  const { render, pending, stored, writes } = contactHarness();
+  const event = { preventDefault() {} };
+  const valid = { reference: "RCV-CONTACT-ABCDEF", accessKey: "a".repeat(36), status: "open" };
+  for (const [payload, status] of [
+    [null, 201],
+    [{ ...valid, reference: { id: "RCV-CONTACT-ABCDEF" } }, 201],
+    [{ ...valid, reference: "RCV-CONTACT" }, 201],
+    [{ ...valid, accessKey: "short" }, 201],
+    [{ ...valid, accessKey: 123 }, 201],
+    [{ ...valid, status: "answered" }, 201],
+    [{ reference: valid.reference, accessKey: valid.accessKey }, 201],
+    [valid, 200],
+    [null, 503],
+  ]) {
+    const submit = render().props.onSubmit;
+    const before = writes.length;
+    const request = submit(event);
+    pending.at(-1).finish(payload, status);
+    await request;
+    assert.equal(stored.length, 0);
+    assert.ok(writes.slice(before).includes("تعذر إرسال رسالتك."));
+    assert.equal(typeof render().props.onSubmit, "function");
+  }
+  const retry = render().props.onSubmit(event);
+  pending.at(-1).finish(valid, 201);
+  await retry;
+  assert.equal(stored.length, 1);
+  assert.equal(stored[0][1].reference, valid.reference);
+  assert.equal(stored[0][1].accessKey, valid.accessKey);
+  assert.equal(stored[0][1].status, "open");
+  assert.equal(render().props.onSubmit, undefined);
+});
 
 test("contact form protects every editable field during a pending ticket and preserves it on failure", async () => {
   const { render, pending, stored } = contactHarness();
@@ -447,7 +481,7 @@ test("contact form protects every editable field during a pending ticket and pre
   edit(fields(failed)[3], "My revised support message");
   const retry = render().props.onSubmit(event);
   assert.equal(pending[1].body.question, "[Technical support] My revised support message");
-  pending[1].finish({ reference: "RCV-RETRY", accessKey: "retry-key" });
+  pending[1].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "c".repeat(36), status: "open" });
   await retry;
   assert.equal(stored[0][1].question, "[Technical support] My revised support message");
 });
