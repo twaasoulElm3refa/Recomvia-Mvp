@@ -802,3 +802,51 @@ test("Google OAuth bounds successful provider bodies before creating a session",
     globalThis.fetch = originalFetch;
   }
 });
+
+
+test("Google callback rejects contradictory success and error responses before exchanging tokens", async () => {
+  const origin = "https://recomvia.test";
+  const started = await start.GET(request(origin + "/auth/google"));
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async (url) => {
+    calls++;
+    if (url === "https://oauth2.googleapis.com/token") return Response.json({ access_token: "test-token" });
+    if (url === "https://openidconnect.googleapis.com/v1/userinfo") return Response.json({
+      sub: "recovered-user", email: "customer@example.com", email_verified: true, name: "عميل تجريبي",
+    });
+    throw new Error("Unexpected provider request");
+  };
+  try {
+    for (const [errorParams, removeCode, invalidState, reason] of [
+      ["error=access_denied", false, false, "invalid_oauth_state"],
+      ["error=", false, false, "invalid_oauth_state"],
+      ["error=access_denied&error=access_denied", true, false, "invalid_oauth_state"],
+      ["error=access_denied&error_description=private-provider-detail", true, false, "authentication_failed"],
+      ["error=access_denied", true, true, "invalid_oauth_state"],
+      ["error=unexpected&error_description=private-provider-detail", true, false, "invalid_oauth_state"],
+    ]) {
+      const { request: incoming } = callbackRequest(origin, started, "&" + errorParams);
+      if (removeCode) incoming.nextUrl.searchParams.delete("code");
+      if (invalidState) incoming.nextUrl.searchParams.set("state", "invalid");
+      const response = await callback.GET(incoming);
+      assert.equal(response.location, origin + "/?auth_error=" + reason);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("Referrer-Policy"), "no-referrer");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(response.cookies.get(auth.SESSION_COOKIE), undefined);
+      for (const name of [auth.OAUTH_STATE_COOKIE, auth.OAUTH_VERIFIER_COOKIE]) {
+        assert.equal(response.cookies.get(name).options.maxAge, 0);
+      }
+      assert.equal(calls, 0, "an OAuth error must never contact either provider endpoint");
+    }
+    const retry = await start.GET(request(origin + "/auth/google"));
+    const { request: incoming } = callbackRequest(origin, retry);
+    const recovered = await callback.GET(incoming);
+    assert.equal(recovered.location, origin + "/dashboard");
+    assert.ok(recovered.cookies.get(auth.SESSION_COOKIE).value);
+    assert.equal(calls, 2);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
