@@ -18,9 +18,9 @@ export async function POST(request: Request) {
     user = await getAuthenticatedUser();
   } catch {
     // Fail closed without exposing private identity diagnostics or reading the upload.
-    return respond({ code: "temporarily_unavailable" }, 503);
+    return rejectUpload(request, "temporarily_unavailable", 503);
   }
-  if (!user) return respond({ code: "sign_in" }, 401);
+  if (!user) return rejectUpload(request, "sign_in", 401);
 
   const origin = request.headers.get("origin");
   if (!origin || origin !== new URL(request.url).origin) {
