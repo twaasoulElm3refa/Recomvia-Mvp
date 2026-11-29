@@ -212,7 +212,7 @@ test("staff inbox never renders legacy non-local support source links", () => {
 });
 
 
-function assistantHarness(savedTicket) {
+function assistantHarness(savedTicket, modelContext) {
   const listeners = new Map();
   const effects = [];
   const timers = [];
@@ -247,7 +247,7 @@ function assistantHarness(savedTicket) {
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
-  new Function("require", "module", "exports", "fetch", "window", js)((id) => {
+  new Function("require", "module", "exports", "fetch", "window", "document", js)((id) => {
     if (id === "react") return fakeReact;
     if (id === "@/lib/site-locale") return {};
     if (id === "@/components/ui/input") return { Input: wrap };
@@ -266,7 +266,7 @@ function assistantHarness(savedTicket) {
     removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
     setTimeout: (callback) => { timers.push(callback); return timers.length; },
     clearTimeout: () => {},
-  });
+  }, { modelContext });
   const render = () => {
     stateIndex = 0;
     refIndex = 0;
@@ -283,8 +283,43 @@ function assistantHarness(savedTicket) {
     savedTicket = value;
     listeners.get("recomvia-support-ticket-created")?.();
   };
-  return { ask, writes, pending, stored, render, restoreTicket, contactTicket };
+  return { ask, writes, pending, stored, render, restoreTicket, contactTicket, registerTool: () => effects[2]() };
 }
+
+test("optional browser tool registration failures leave the ordinary assistant working", async () => {
+  for (const reject of [
+    () => { throw new Error("registration unavailable"); },
+    () => Promise.reject(new Error("registration denied")),
+  ]) {
+    let signal;
+    const h = assistantHarness(undefined, { registerTool: (_tool, options) => {
+      signal = options.signal;
+      return reject();
+    } });
+    const cleanup = h.registerTool();
+    await Promise.resolve();
+    assert.equal(signal.aborted, true);
+    const answer = h.ask("What is Recomvia?");
+    assert.equal(h.pending.length, 1);
+    const result = { answered: true, answer: "Approved answer", confidence: 90, language: "en", sourceUrl: "/faq#what-is-recomvia" };
+    h.pending[0].finish(result);
+    assert.deepEqual(await answer, result);
+    cleanup();
+  }
+});
+
+test("successful optional browser tool registration is cleaned up on unmount", () => {
+  let signal;
+  const h = assistantHarness(undefined, { registerTool: (tool, options) => {
+    assert.equal(tool.name, "ask_recomvia_knowledge");
+    signal = options.signal;
+  } });
+  const cleanup = h.registerTool();
+  assert.equal(signal.aborted, false);
+  cleanup();
+  assert.equal(signal.aborted, true);
+  assert.equal(assistantHarness().registerTool(), undefined);
+});
 
 test("assistant ignores an older unsupported answer after a newer supported Arabic answer", async () => {
   const { ask, writes, pending } = assistantHarness();
