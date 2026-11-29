@@ -133,15 +133,43 @@ test("a monitoring control that loses the guarded update cannot append a duplica
       sqlite.prepare("UPDATE monitoring_schedules SET state = 'paused' WHERE id = ?").run(id);
       return originalBatch(statements);
     };
-    await assert.rejects(setMonitoringScheduleState(userA.userId, id, "pause", false), /not_found/);
+    await assert.rejects(setMonitoringScheduleState(userA.userId, id, "pause"), /not_found/);
     assert.equal(sqlite.prepare("SELECT state FROM monitoring_schedules WHERE id = ?").get(id)?.state, "paused");
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
     db.batch = originalBatch;
     // A subsequent genuine state change must still write its audit event.
-    assert.equal((await setMonitoringScheduleState(userA.userId, id, "resume", true)).changed, true);
+    assert.equal((await setMonitoringScheduleState(userA.userId, id, "resume")).changed, true);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
   } finally {
     db.batch = originalBatch;
+    sqlite.close();
+  }
+});
+
+
+test("resume never recreates a revoked membership or provisions an unknown account", async () => {
+  const { sqlite, workspace } = await seed();
+  try {
+    assert.equal((await POST(request("pause"))).status, 200);
+    sqlite.prepare("DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?")
+      .run(workspace.organizationId, userA.userId);
+    const denied = await POST(request("resume"));
+    assert.equal(denied.status, 404);
+    assert.deepEqual(await denied.json(), { code: "not_found" });
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM organization_members").get()?.n, 0);
+    state.user = userB;
+    assert.equal((await POST(request("resume"))).status, 404);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM users").get()?.n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM organizations").get()?.n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
+    assert.equal(sqlite.prepare("SELECT state FROM monitoring_schedules WHERE id = ?").get(id)?.state, "paused");
+    sqlite.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?,'owner')")
+      .run(workspace.organizationId, userA.userId);
+    state.user = userA;
+    assert.equal((await POST(request("resume"))).status, 200);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+  } finally {
     sqlite.close();
   }
 });
