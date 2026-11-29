@@ -173,3 +173,64 @@ test("resume never recreates a revoked membership or provisions an unknown accou
     sqlite.close();
   }
 });
+
+
+test("an already active resume rechecks membership, subscription and state after entitlement lookup", async () => {
+  for (const race of ["membership", "subscription", "state", "fresh_date"] as const) {
+    const { sqlite, workspace } = await seed();
+    const db = state.env.DB as { prepare: (query: string) => { all: () => Promise<unknown> } };
+    const originalPrepare = db.prepare.bind(db);
+    let injected = false;
+    try {
+      db.prepare = (query) => {
+        const statement = originalPrepare(query);
+        if (query.includes("SELECT id, plan, status, current_period_end") && !injected) {
+          const originalAll = statement.all.bind(statement);
+          statement.all = async () => {
+            const result = await originalAll();
+            injected = true;
+            if (race === "membership") {
+              sqlite.prepare("DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?")
+                .run(workspace.organizationId, userA.userId);
+            } else if (race === "subscription") {
+              sqlite.prepare("UPDATE subscriptions SET current_period_end = datetime('now','-1 day') WHERE id = 'monitor-sub'").run();
+            } else if (race === "state") {
+              sqlite.prepare("UPDATE monitoring_schedules SET state = 'paused' WHERE id = ?").run(id);
+            } else {
+              sqlite.prepare("UPDATE monitoring_schedules SET next_run_at = '2098-01-01 00:00:00' WHERE id = ?").run(id);
+            }
+            return result;
+          };
+        }
+        return statement;
+      };
+      const response = await POST(request("resume"));
+      assert.equal(injected, true, race);
+      if (race === "fresh_date") {
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {
+          state: "active", nextRunAt: "2098-01-01 00:00:00", changed: false, scanStarted: false,
+        });
+      } else {
+        assert.equal(response.status, 404, race);
+        assert.deepEqual(await response.json(), { code: "not_found" });
+      }
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+      db.prepare = originalPrepare;
+      if (race === "membership") {
+        sqlite.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?,'owner')")
+          .run(workspace.organizationId, userA.userId);
+      } else if (race === "subscription") {
+        sqlite.prepare("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00.000Z' WHERE id = 'monitor-sub'").run();
+      }
+      const recovered = await POST(request("resume"));
+      assert.equal(recovered.status, 200, race);
+      assert.equal((await recovered.json() as { scanStarted: boolean }).scanStarted, false);
+    } finally {
+      db.prepare = originalPrepare;
+      sqlite.close();
+    }
+  }
+});
