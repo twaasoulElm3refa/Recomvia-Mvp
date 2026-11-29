@@ -459,3 +459,51 @@ test("support ignores early cancellation failure and accepts the next valid Arab
   assert.equal(created.length, before + 1);
   assert.equal(created.at(-1).question, input.question);
 });
+
+test("support credential generation failures return a private retryable response without writing tickets", async (t) => {
+  const before = created.length;
+  const input = { name: "عميل عربي", email: "sender@example.org", question: "أرجو توضيح نتائج التقرير" };
+  const submit = () => POST(request(JSON.stringify(input)));
+  const originalRandom = crypto.getRandomValues.bind(crypto);
+  for (const failAt of [1, 2]) {
+    let calls = 0;
+    const mock = t.mock.method(crypto, "getRandomValues", (array) => {
+      if (++calls === failAt) throw new Error("private random generator diagnostic");
+      return originalRandom(array);
+    });
+    try {
+      const response = await submit();
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), {
+        error: "Support is temporarily unavailable. Please try again shortly.",
+      });
+      assert.equal(created.length, before);
+    } finally {
+      mock.mock.restore();
+    }
+  }
+  const digest = t.mock.method(crypto.subtle, "digest", async () => {
+    throw new Error("private hash diagnostic");
+  });
+  try {
+    const response = await submit();
+    assert.equal(response.status, 503);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.deepEqual(await response.json(), {
+      error: "Support is temporarily unavailable. Please try again shortly.",
+    });
+    assert.equal(created.length, before);
+  } finally {
+    digest.mock.restore();
+  }
+  const recovered = await submit();
+  assert.equal(recovered.status, 201);
+  const ticket = await recovered.json();
+  assert.match(ticket.reference, /^RCV-[A-Z0-9]+-[A-F0-9]{6}$/);
+  assert.match(ticket.accessKey, /^[a-f0-9]{36}$/);
+  assert.equal(created.length, before + 1);
+  assert.equal(created.at(-1).publicId, ticket.reference);
+  assert.equal(created.at(-1).accessKeyHash.length, 64);
+});
