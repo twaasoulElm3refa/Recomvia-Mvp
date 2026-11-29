@@ -111,8 +111,10 @@ async function verifySession(value: string): Promise<SessionPayload | null> {
   // A stale browser cookie must not turn an unconfigured deployment into a 500.
   // Only session verification fails closed; creating new sessions still requires a secret.
   if (!env.AUTH_SECRET?.trim()) return null;
-  if (!constantTimeEqual(signature, await sign(encodedPayload))) return null;
   try {
+    // A cryptographic runtime failure must not authenticate the cookie or crash
+    // every page visited by a browser holding it. Session creation still fails.
+    if (!constantTimeEqual(signature, await sign(encodedPayload))) return null;
     const payload = JSON.parse(new TextDecoder().decode(decodeBase64Url(encodedPayload))) as SessionPayload;
     const now = Math.floor(Date.now() / 1000);
     if (!payload || payload.v !== 1 ||
