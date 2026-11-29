@@ -150,7 +150,7 @@ test("monitor control cancels malformed UTF-8 and oversized uploads without awai
   }
 });
 
-test("completed streamed resume clears the deadline and invokes entitlement and control once", async (t) => {
+test("completed streamed resume clears the deadline and invokes control without provisioning", async (t) => {
   const before = [changes, entitlements];
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
@@ -165,7 +165,7 @@ test("completed streamed resume clears the deadline and invokes entitlement and 
     assert.equal(response.status, 200);
     assert.equal(body.locked, false);
     t.mock.timers.tick(5000);
-    assert.deepEqual([changes, entitlements], before.map((value) => value + 1));
+    assert.deepEqual([changes, entitlements], [before[0] + 1, before[1]]);
   } finally {
     t.mock.timers.reset();
   }
@@ -191,5 +191,5 @@ test("monitoring identity outages fail closed for pause and resume, then recover
   const response = await POST(request(JSON.stringify({ scheduleId: "schedule_1", action: "resume" })));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).scanStarted, false);
-  assert.deepEqual([changes, entitlements], before.map((value) => value + 1));
+  assert.deepEqual([changes, entitlements], [before[0] + 1, before[1]]);
 });
