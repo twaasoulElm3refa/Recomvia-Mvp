@@ -320,6 +320,35 @@ test("Google session verification fails closed when the deployment secret is una
   }
 });
 
+test("Google session verification fails closed during crypto outages and recovers", async () => {
+  const identity = { sub: "user-456", email: "person@example.com", name: "مستخدم تجريبي" };
+  mockSessionCookie = await auth.createSession(identity);
+  try {
+    for (const operation of ["importKey", "sign"]) {
+      const descriptor = Object.getOwnPropertyDescriptor(crypto.subtle, operation);
+      Object.defineProperty(crypto.subtle, operation, {
+        configurable: true,
+        value: async () => { throw new Error("private crypto runtime failure"); },
+      });
+      try {
+        assert.equal(await auth.getAuthenticatedUser(), null);
+        await assert.rejects(auth.createSession(identity), /private crypto runtime failure/);
+      } finally {
+        if (descriptor) Object.defineProperty(crypto.subtle, operation, descriptor);
+        else delete crypto.subtle[operation];
+      }
+      assert.deepEqual(await auth.getAuthenticatedUser(), {
+        userId: "google:user-456",
+        displayName: identity.name,
+        email: identity.email,
+        fullName: identity.name,
+      });
+    }
+  } finally {
+    mockSessionCookie = null;
+  }
+});
+
 test("Google session verifier rejects signed but invalid claims and extended lifetimes", async () => {
   const secret = credentials.AUTH_SECRET;
   const now = Math.floor(Date.now() / 1000);
