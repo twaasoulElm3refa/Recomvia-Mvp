@@ -15,10 +15,16 @@ export async function GET(request: Request) {
     return response;
   }
   let clientId: string;
+  let state: string;
+  let verifier: string;
+  let challenge: string;
   try {
     ({ clientId } = getGoogleCredentials());
+    state = randomBase64Url();
+    verifier = randomBase64Url(48);
+    challenge = await sha256Base64Url(verifier);
   } catch {
-    // An unconfigured standalone deployment must not produce a server error
+    // Missing credentials or a crypto outage must not expose diagnostics
     // or leave a previously started OAuth exchange usable.
     const response = NextResponse.redirect(new URL("/?auth_error=authentication_failed", getAppOrigin(request)));
     response.headers.set("Cache-Control", "no-store");
@@ -29,15 +35,13 @@ export async function GET(request: Request) {
     }
     return response;
   }
-  const state = randomBase64Url();
-  const verifier = randomBase64Url(48);
   const authorizationUrl = new URL("https://accounts.google.com/o/oauth2/v2/auth");
   authorizationUrl.searchParams.set("client_id", clientId);
   authorizationUrl.searchParams.set("redirect_uri", getGoogleCallbackUrl(request));
   authorizationUrl.searchParams.set("response_type", "code");
   authorizationUrl.searchParams.set("scope", "openid email profile");
   authorizationUrl.searchParams.set("state", state);
-  authorizationUrl.searchParams.set("code_challenge", await sha256Base64Url(verifier));
+  authorizationUrl.searchParams.set("code_challenge", challenge);
   authorizationUrl.searchParams.set("code_challenge_method", "S256");
   authorizationUrl.searchParams.set("prompt", "select_account");
   const response = NextResponse.redirect(authorizationUrl);
