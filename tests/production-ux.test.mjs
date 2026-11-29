@@ -213,6 +213,7 @@ test("staff inbox never renders legacy non-local support source links", () => {
 
 
 function assistantHarness(savedTicket) {
+  const listeners = new Map();
   const effects = [];
   const timers = [];
   const writes = [];
@@ -257,7 +258,12 @@ function assistantHarness(savedTicket) {
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
     location: { pathname: "/ar/contact", search: "" },
-    localStorage: { getItem: () => savedTicket ?? null, setItem: (key, value) => stored.push([key, JSON.parse(value)]) },
+    localStorage: { getItem: () => savedTicket ?? null, setItem: (key, value) => {
+      savedTicket = value;
+      stored.push([key, JSON.parse(value)]);
+    } },
+    addEventListener: (name, callback) => listeners.set(name, callback),
+    removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
     setTimeout: (callback) => { timers.push(callback); return timers.length; },
     clearTimeout: () => {},
   });
@@ -269,10 +275,15 @@ function assistantHarness(savedTicket) {
   };
   render();
   const restoreTicket = () => {
-    effects[1]();
+    const cleanup = effects[1]();
     timers.shift()();
+    return cleanup;
   };
-  return { ask, writes, pending, stored, render, restoreTicket };
+  const contactTicket = (value) => {
+    savedTicket = value;
+    listeners.get("recomvia-support-ticket-created")?.();
+  };
+  return { ask, writes, pending, stored, render, restoreTicket, contactTicket };
 }
 
 test("assistant ignores an older unsupported answer after a newer supported Arabic answer", async () => {
@@ -314,6 +325,7 @@ test("assistant rejects oversized tool questions before fetch or UI changes", as
 
 
 function contactHarness() {
+  const events = [];
   const writes = [];
   const pending = [];
   const stored = [];
@@ -356,13 +368,14 @@ function contactHarness() {
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
     localStorage: { setItem: (key, value) => stored.push([key, JSON.parse(value)]) },
+    dispatchEvent: (event) => { events.push({ type: event.type, saved: stored.at(-1)?.[1] }); return true; },
   });
   const render = () => {
     stateIndex = 0;
     refIndex = 0;
     return loadedModule.exports.ContactForm({ locale: "ar" });
   };
-  return { render, pending, stored, writes };
+  return { render, pending, stored, writes, events };
 }
 
 test("contact form submits only once even before rerender and after success", async () => {
@@ -537,6 +550,47 @@ test("assistant does not restore an old ticket after a newer ticket is created",
   await settleAssistantFetch();
   assert.equal(harness.stored.at(-1)[1].humanReply, "رد جديد");
   assert.equal(harness.stored.at(-1)[1].reference, "RCV-NEW-BBBBBB");
+});
+
+test("contact form notifies the mounted assistant only after saving confirmed credentials", async () => {
+  const { render, pending, events } = contactHarness();
+  const event = { preventDefault() {} };
+  const invalid = render().props.onSubmit(event);
+  pending.at(-1).finish({ reference: "RCV-CONTACT-ABCDEF", accessKey: "invalid", status: "open" });
+  await invalid;
+  assert.equal(events.length, 0);
+  const valid = render().props.onSubmit(event);
+  pending.at(-1).finish({ reference: "RCV-CONTACT-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+  await valid;
+  assert.equal(events.length, 1);
+  assert.equal(events[0].type, "recomvia-support-ticket-created");
+  assert.equal(events[0].saved.reference, "RCV-CONTACT-ABCDEF");
+});
+
+test("mounted assistant replaces a ticket from contact and ignores its old pending reply", async () => {
+  const harness = assistantHarness();
+  const cleanup = harness.restoreTicket();
+  await createAssistantTicket(harness, "RCV-OLD-AAAAAA");
+  const old = startAssistantTicketCheck(harness, "RCV-OLD-AAAAAA");
+  const before = harness.writes.length;
+  harness.contactTicket("{invalid json");
+  assert.equal(harness.writes.length, before);
+  const contact = { reference: "RCV-CONTACT-BBBBBB", accessKey: "a".repeat(36), question: "Contact question", status: "open" };
+  harness.contactTicket(JSON.stringify(contact));
+  const current = startAssistantTicketCheck(harness, contact.reference);
+  const count = harness.writes.length;
+  old.finish({ publicId: "RCV-OLD-AAAAAA", status: "answered", humanReply: "Old reply", updatedAt: "2026-11-29 09:00:00" });
+  await settleAssistantFetch();
+  assert.equal(harness.writes.length, count);
+  assert.equal(harness.stored.length, 1, "stale reply must not overwrite the contact ticket");
+  current.finish({ publicId: contact.reference, status: "answered", humanReply: "New reply", updatedAt: "2026-11-29 09:00:00" });
+  await settleAssistantFetch();
+  assert.equal(harness.stored.at(-1)[1].reference, contact.reference);
+  assert.equal(harness.stored.at(-1)[1].humanReply, "New reply");
+  cleanup();
+  const after = harness.writes.length;
+  harness.contactTicket(JSON.stringify({ ...contact, reference: "RCV-OTHER-CCCCCC" }));
+  assert.equal(harness.writes.length, after);
 });
 
 test("assistant ignores obsolete ticket status errors and preserves the latest loading state", async () => {

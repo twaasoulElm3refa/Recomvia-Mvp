@@ -84,6 +84,8 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       // turn a successful submission into a visible failure or duplicate ticket.
       try {
         window.localStorage.setItem(ticketStorageKey, JSON.stringify({ reference: data.reference, accessKey: data.accessKey, question, status: data.status }));
+        // Storage events do not fire in the same document that writes the ticket.
+        window.dispatchEvent(new Event("recomvia-support-ticket-created"));
       } catch {
         // The tracking reference is still displayed to the visitor.
       }
