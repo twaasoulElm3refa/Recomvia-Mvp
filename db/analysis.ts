@@ -53,10 +53,10 @@ export async function scheduleMonitoring(workspace: Workspace, scanId: string, i
       last_status='completed', updated_at=CURRENT_TIMESTAMP`)
     .bind(createId("monitor"), workspace.organizationId, workspace.userId, analysisProjectKey(input), JSON.stringify(input), JSON.stringify(target), scanId, `+${policy.monitoringDays} days`).run();
 }
-export type MonitoringJob = { id: string; organizationId: string; userId: string; email: string; displayName: string; inputJson: string; targetJson: string; projectKey: string; leaseToken: string };
+export type MonitoringJob = { id: string; organizationId: string; userId: string; email: string; displayName: string; inputJson: string; targetJson: string; projectKey: string; lastScanId: string | null; leaseToken: string };
 export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
   const job = await db().prepare(`SELECT m.id, m.organization_id AS organizationId, m.user_id AS userId, u.email, COALESCE(u.display_name,u.email) AS displayName,
-      m.input_json AS inputJson, m.target_json AS targetJson, m.project_key AS projectKey
+      m.input_json AS inputJson, m.target_json AS targetJson, m.project_key AS projectKey, m.last_scan_id AS lastScanId
     FROM monitoring_schedules m JOIN users u ON u.id=m.user_id
     JOIN organization_members om ON om.organization_id=m.organization_id AND om.user_id=m.user_id
     WHERE m.state='active' AND m.next_run_at<=datetime('now') AND (m.lease_until IS NULL OR m.lease_until<datetime('now'))
@@ -68,9 +68,13 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
 export async function releaseMonitoringJob(job: MonitoringJob, status: string, pause = false) {
-  // Successful analysis already set next_run_at. Failures retry on a later day, never in a hot loop.
-  await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL, last_status=?,
-    state=CASE WHEN ?=1 THEN 'paused' ELSE state END,
-    next_run_at=CASE WHEN ?='completed' THEN next_run_at ELSE datetime('now','+1 day') END, updated_at=CURRENT_TIMESTAMP
-    WHERE id=? AND lease_token=?`).bind(status.slice(0,80), Number(pause), status, job.id, job.leaseToken).run();
+  // A newer completed measurement may have refreshed this schedule while the
+  // lease was held. Release our lease without overwriting that measurement's
+  // status, next interval or customer-selected state with a stale outcome.
+  await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL,
+    last_status=CASE WHEN last_scan_id IS NOT ? THEN last_status ELSE ? END,
+    state=CASE WHEN last_scan_id IS NOT ? THEN state WHEN ?=1 THEN 'paused' ELSE state END,
+    next_run_at=CASE WHEN last_scan_id IS NOT ? OR ?='completed' THEN next_run_at ELSE datetime('now','+1 day') END,
+    updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=?`)
+    .bind(job.lastScanId, status.slice(0,80), job.lastScanId, Number(pause), job.lastScanId, status, job.id, job.leaseToken).run();
 }
