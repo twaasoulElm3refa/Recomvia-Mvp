@@ -890,3 +890,44 @@ for (const scenario of ["membership removed", "snapshot changed"] as const) test
     assert.equal(requests.length, 12);
   });
 });
+
+test("monitoring never provisions a workspace after membership is removed following lease acquisition", async () => {
+  await setup("essential", async (db, requests) => {
+    const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
+    assert.equal(initial.status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    state.env.MONITORING_SECRET = secret;
+    state.user = null;
+    const fixture = state.env.DB as { prepare: (query: string) => unknown };
+    const original = fixture.prepare;
+    let removed = false;
+    fixture.prepare = (query) => {
+      if (!removed && query.includes("SELECT m.organization_id AS organizationId")) {
+        assert.ok(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token);
+        removed = true;
+        db.prepare("DELETE FROM organization_members WHERE user_id=?").run(userA.userId);
+      }
+      return original.call(fixture, query);
+    };
+    try {
+      const result = await tick();
+      assert.equal(result.status, 200);
+      assert.deepEqual(await result.json(), { processed: 1, status: "workspace_changed" });
+      assert.equal(removed, true);
+      assert.equal(count(db, "organizations"), 1);
+      assert.equal(count(db, "organization_members"), 0);
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(requests.length, 12);
+      const schedule = db.prepare("SELECT state, last_status, lease_token FROM monitoring_schedules").get()!;
+      assert.deepEqual({ ...schedule }, { state: "paused", last_status: "workspace_changed", lease_token: null });
+    } finally {
+      fixture.prepare = original;
+    }
+    db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
+    db.exec("UPDATE monitoring_schedules SET state='active', next_run_at=datetime('now','-1 hour')");
+    assert.deepEqual(await (await tick()).json(), { processed: 1, status: "completed" });
+    assert.equal(count(db, "organizations"), 1);
+    assert.equal(count(db, "scans"), 2);
+    assert.equal(requests.length, 24);
+  });
+});
