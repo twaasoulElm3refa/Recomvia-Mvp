@@ -268,14 +268,20 @@ test("completed Arabic admin reply clears its deadline and saves exactly once", 
 
 test("staff reply identity outages are private, prevent body access and writes, and permit recovery", async () => {
   const before = writes.length;
-  const req = request(valid);
-  Object.defineProperty(req, "body", { get() { throw new Error("reply body must not be read"); } });
+  let reads = 0;
+  let cancelled = false;
+  const req = streamRequest(new ReadableStream({
+    pull() { reads++; },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }));
   const inaccessibleContext = {};
   Object.defineProperty(inaccessibleContext, "params", { get() { throw new Error("ticket selector must not be read"); } });
   identityError = new Error("private staff identity diagnostic");
   try {
     const response = await POST(req, inaccessibleContext);
     assert.equal(response.status, 503);
+    assert.equal(reads, 0);
+    assert.equal(cancelled, true);
     assert.deepEqual(await response.json(), { error: "Support is temporarily unavailable." });
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
@@ -347,4 +353,51 @@ test("staff reply cancellation failure stays private and valid Arabic replies st
   assert.equal(recovered.status, 200);
   assert.equal(writes.length, before + 1);
   assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
+});
+
+
+test("staff identity rejections release unread uploads without waiting for transport cleanup", async () => {
+  const before = writes.length;
+  const originalUser = user;
+  const originalAdmin = env.RECOMVIA_ADMIN_USER_ID;
+  for (const [identity, admin, outage, status] of [
+    [null, originalAdmin, null, 404],
+    [{ userId: "customer" }, originalAdmin, null, 404],
+    [originalUser, "", null, 404],
+    [originalUser, originalAdmin, new Error("private authentication failure"), 503],
+  ]) {
+    user = identity;
+    env.RECOMVIA_ADMIN_USER_ID = admin;
+    identityError = outage;
+    let reads = 0;
+    let cancelled = false;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const req = streamRequest(new ReadableStream({
+      pull() { reads++; },
+      cancel() { cancelled = true; return cleanup; },
+    }, { highWaterMark: 0 }));
+    const inaccessibleContext = {};
+    Object.defineProperty(inaccessibleContext, "params", { get() { throw new Error("ticket selector must not be read"); } });
+    const pending = POST(req, inaccessibleContext);
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "identity rejection must not await upload cleanup");
+      assert.equal(response.status, status);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(cancelled, true);
+      assert.equal(reads, 0);
+      assert.equal(writes.length, before);
+    } finally {
+      finishCleanup();
+      user = originalUser;
+      env.RECOMVIA_ADMIN_USER_ID = originalAdmin;
+      identityError = null;
+      await pending;
+    }
+  }
+  const recovered = await POST(request(valid), context());
+  assert.equal(recovered.status, 200);
+  assert.equal(writes.length, before + 1);
 });

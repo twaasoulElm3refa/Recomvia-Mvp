@@ -56,10 +56,10 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     user = await getAuthenticatedUser();
   } catch {
     // Never read or publish a reply when staff identity cannot be verified.
-    return json({ error: "Support is temporarily unavailable." }, 503);
+    return rejectUpload(request, "Support is temporarily unavailable.", 503);
   }
   if (!user || !env.RECOMVIA_ADMIN_USER_ID || user.userId !== env.RECOMVIA_ADMIN_USER_ID) {
-    return json({ error: "Not found." }, 404);
+    return rejectUpload(request, "Not found.", 404);
   }
 
   const origin = request.headers.get("origin");
