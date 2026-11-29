@@ -13,7 +13,10 @@ export async function getChatGPTUser(): Promise<ChatGPTUser | null> {
   const requestHeaders = await headers();
   const userId = requestHeaders.get("oai-authenticated-user-id");
   const email = requestHeaders.get("oai-authenticated-user-email");
-  if (!userId || !email) return null;
+  // Headers.get joins repeated fields with commas. An ambiguous identity must
+  // not become a new account key or be associated with another email address.
+  // Preserve the exact host-issued identifiers for unambiguous identities.
+  if (!userId || !email || userId.includes(",") || email.includes(",")) return null;
 
   const name = requestHeaders.get("oai-authenticated-user-full-name");
   let fullName: string | null = null;
