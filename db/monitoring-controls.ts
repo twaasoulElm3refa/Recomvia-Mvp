@@ -1,5 +1,6 @@
 import { env } from "cloudflare:workers";
 import { createId } from "@/lib/ids";
+import { reportEntitlementForOrganization } from "@/db/product";
 
 export type MonitoringScheduleSummary = {
   id: string;
@@ -59,18 +60,19 @@ export async function setMonitoringScheduleState(
   userId: string,
   scheduleId: string,
   action: "pause" | "resume",
-  canMonitor: boolean,
 ): Promise<{ state: "active" | "paused"; nextRunAt: string; changed: boolean }> {
   const databaseRef = database();
   const existing = await databaseRef.prepare(`
-    SELECT m.state, m.next_run_at AS nextRunAt
+    SELECT m.state, m.next_run_at AS nextRunAt, m.organization_id AS organizationId
     FROM monitoring_schedules m
     JOIN organization_members member ON member.organization_id = m.organization_id
     WHERE m.id = ? AND member.user_id = ? LIMIT 1
-  `).bind(scheduleId, userId).first<{ state: string; nextRunAt: string }>();
+  `).bind(scheduleId, userId).first<{ state: string; nextRunAt: string; organizationId: string }>();
   if (!existing || !["active", "paused"].includes(existing.state)) throw new MonitoringControlError("not_found");
   const desired = action === "pause" ? "paused" : "active";
-  if (desired === "active" && !canMonitor) throw new MonitoringControlError("subscription_required");
+  // Authorize against the existing schedule organization, never provision a workspace.
+  if (desired === "active" && !(await reportEntitlementForOrganization(existing.organizationId)).canMonitor)
+    throw new MonitoringControlError("subscription_required");
   if (existing.state === desired) return { state: desired, nextRunAt: existing.nextRunAt, changed: false };
 
   // Resume only after a future slot, never immediately from an overdue schedule.
