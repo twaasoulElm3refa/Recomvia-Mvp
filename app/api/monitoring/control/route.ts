@@ -1,5 +1,4 @@
 import { getAuthenticatedUser, type AuthUser } from "@/app/auth";
-import { getEntitlementForUser } from "@/db/product";
 import { MonitoringControlError, setMonitoringScheduleState } from "@/db/monitoring-controls";
 
 export const runtime = "edge";
@@ -72,10 +71,7 @@ export async function POST(request: Request) {
   }
 
   try {
-    const entitlement = action === "resume" ? await getEntitlementForUser(user) : null;
-    const result = await setMonitoringScheduleState(
-      user.userId, scheduleId, action, entitlement?.canMonitor ?? false,
-    );
+    const result = await setMonitoringScheduleState(user.userId, scheduleId, action);
     return respond({ ...result, scanStarted: false }, 200);
   } catch (error) {
     if (error instanceof MonitoringControlError) {
