@@ -286,7 +286,8 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
       },
       findings: [],
     };
-    await completeScan(workspace, scanId!, completion, visibility);
+    // Persist first; the browser report is loaded separately after scheduling.
+    await completeScan(workspace, scanId!, completion, visibility, { hydrate: false });
     completed = true;
     await scheduleMonitoring(workspace, scanId!, input, target, policy);
     // The authenticated internal scheduler only needs a completion acknowledgement.
