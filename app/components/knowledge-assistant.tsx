@@ -224,28 +224,34 @@ export function KnowledgeAssistant() {
     const context = (document as Document & { modelContext?: ModelContext }).modelContext;
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
-    const registration = context.registerTool(
-      {
-        name: "ask_recomvia_knowledge",
-        title: "Ask Recomvia knowledge",
-        description: "Ask a question using only approved Recomvia FAQ and research content. If the knowledge base has no supported answer, the assistant offers a human support request without inventing one.",
-        inputSchema: {
-          type: "object",
-          properties: { question: { type: "string", minLength: 2, maxLength: 600 } },
-          required: ["question"],
-          additionalProperties: false,
+    // The browser integration is optional. A synchronous host error or a
+    // rejected registration must not break the ordinary support interface.
+    try {
+      const registration = context.registerTool(
+        {
+          name: "ask_recomvia_knowledge",
+          title: "Ask Recomvia knowledge",
+          description: "Ask a question using only approved Recomvia FAQ and research content. If the knowledge base has no supported answer, the assistant offers a human support request without inventing one.",
+          inputSchema: {
+            type: "object",
+            properties: { question: { type: "string", minLength: 2, maxLength: 600 } },
+            required: ["question"],
+            additionalProperties: false,
+          },
+          annotations: { readOnlyHint: false, untrustedContentHint: false },
+          execute: async (input: unknown) => {
+            const value = input && typeof input === "object" ? (input as { question?: unknown }).question : "";
+            if (typeof value !== "string") throw new Error("question is required.");
+            const answer = await ask(value);
+            return answer ?? { answered: false, error: "Knowledge assistant unavailable." };
+          },
         },
-        annotations: { readOnlyHint: false, untrustedContentHint: false },
-        execute: async (input: unknown) => {
-          const value = input && typeof input === "object" ? (input as { question?: unknown }).question : "";
-          if (typeof value !== "string") throw new Error("question is required.");
-          const answer = await ask(value);
-          return answer ?? { answered: false, error: "Knowledge assistant unavailable." };
-        },
-      },
-      { signal: lifecycle.signal },
-    );
-    Promise.resolve(registration).catch(() => undefined);
+        { signal: lifecycle.signal },
+      );
+      void Promise.resolve(registration).catch(() => lifecycle.abort());
+    } catch {
+      lifecycle.abort();
+    }
     return () => lifecycle.abort();
   }, [ask]);
 
