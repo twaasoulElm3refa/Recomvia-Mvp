@@ -9,21 +9,32 @@ export const runtime = "edge";
 const privateHeaders = { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" };
 const respond = (data: unknown, status = 200) => Response.json(data, { status, headers: privateHeaders });
 
+function reject(request: Request, code: string, status: number) {
+  // A tick has no upload. Do not wait for untrusted transport cleanup.
+  void request.body?.cancel().catch(() => undefined);
+  return respond({ code }, status);
+}
+
 export async function POST(request: Request) {
   const secret = env.MONITORING_SECRET;
-  if (!secret || secret.length < 32) return respond({ code: "not_configured" }, 503);
+  if (!secret || secret.length < 32) return reject(request, "not_configured", 503);
   const supplied = request.headers.get("authorization") || "";
   const expected = `Bearer ${secret}`;
   // The scheduled worker sends a single Bearer credential. Bound untrusted input
   // before hashing, while preserving any intentionally longer configured secret.
   if (!supplied.startsWith("Bearer ") || supplied.length > Math.max(1_024, expected.length)) {
-    return respond({ code: "unauthorized" }, 401);
+    return reject(request, "unauthorized", 401);
   }
   // Digest first: compare fixed-length values without logging either credential.
   const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
   const [a, b] = await Promise.all([digest(supplied), digest(expected)]);
   let difference = 0; for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
-  if (difference) return respond({ code: "unauthorized" }, 401);
+  if (difference) return reject(request, "unauthorized", 401);
+  // The authenticated scheduler sends only a Bearer credential, never a payload.
+  // Reject unexpected uploads before claiming a lease or starting billable work.
+  const length = request.headers.get("content-length");
+  if (request.body !== null || (length !== null && length !== "0"))
+    return reject(request, "invalid_input", 400);
   let job: Awaited<ReturnType<typeof claimMonitoringJob>>;
   try {
     job = await claimMonitoringJob();
