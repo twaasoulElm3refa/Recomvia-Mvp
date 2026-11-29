@@ -1,7 +1,7 @@
 // Only the internal scan's HTTP 201 means a new measurement was stored.
 // Do not deserialize a full private report merely to acknowledge completion.
 const failureCodes = new Set([
-  "subscription_required", "project_limit", "needs_confirmation", "identity_unresolved",
+  "workspace_changed", "subscription_required", "project_limit", "needs_confirmation", "identity_unresolved",
   "plan_changed", "analysis_configuration", "engine_unavailable", "engine_failed",
   "invalid_input", "invalid_choice", "expired_choice", "free_scan_limit",
   "scan_limit", "scan_failed", "needs_clarification",
