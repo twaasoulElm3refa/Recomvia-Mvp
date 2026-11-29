@@ -742,3 +742,56 @@ test("scheduled completion does not hydrate a private report or shorten the next
     assert.equal(requests.length, 25);
   });
 });
+
+test("internal monitoring rejects unread uploads before leasing and recovers with a bodyless tick", async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request(person))).status, 201);
+    state.env.MONITORING_SECRET = secret;
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const before = db.prepare("SELECT * FROM monitoring_schedules").get();
+    for (const [token, configured, status, code] of [
+      ["wrong", secret, 401, "unauthorized"],
+      [secret, "", 503, "not_configured"],
+      [secret, secret, 400, "invalid_input"],
+    ] as const) {
+      state.env.MONITORING_SECRET = configured;
+      let pulls = 0, cancellations = 0;
+      const stream = new ReadableStream<Uint8Array>({
+        pull() { pulls++; },
+        cancel() {
+          cancellations++;
+          return Promise.reject(new Error("private transport diagnostic"));
+        },
+      }, { highWaterMark: 0 });
+      const init: RequestInit & { duplex: "half" } = {
+        method: "POST", headers: { Authorization: `Bearer ${token}` },
+        body: stream, duplex: "half",
+      };
+      const result = await monitor(new Request("https://recomvia.test/api/internal/monitor", init));
+      assert.equal(result.status, status);
+      assert.deepEqual(await result.json(), { code });
+      assert.equal(result.headers.get("cache-control"), "no-store");
+      assert.equal(pulls, 0);
+      assert.equal(cancellations, 1);
+      assert.deepEqual(db.prepare("SELECT * FROM monitoring_schedules").get(), before);
+      assert.equal(requests.length, 13);
+      assert.equal(count(db, "scans"), 1);
+    }
+    for (const length of ["1", "invalid"]) {
+      const result = await monitor(new Request("https://recomvia.test/api/internal/monitor", {
+        method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Length": length },
+      }));
+      assert.equal(result.status, 400);
+      assert.deepEqual(db.prepare("SELECT * FROM monitoring_schedules").get(), before);
+      assert.equal(requests.length, 13);
+    }
+    const result = await monitor(new Request("https://recomvia.test/api/internal/monitor", {
+      method: "POST", headers: { Authorization: `Bearer ${secret}`, "Content-Length": "0" },
+    }));
+    assert.equal(result.status, 200);
+    assert.deepEqual(await result.json(), { processed: 1, status: "completed" });
+    assert.equal(requests.length, 25);
+    assert.equal(count(db, "scans"), 2);
+    assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null);
+  });
+});
