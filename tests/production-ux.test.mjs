@@ -247,6 +247,10 @@ function assistantHarness(savedTicket, modelContext) {
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
+  const localStorage = { getItem: () => savedTicket ?? null, setItem: (key, value) => {
+    savedTicket = value;
+    stored.push([key, JSON.parse(value)]);
+  } };
   new Function("require", "module", "exports", "fetch", "window", "document", js)((id) => {
     if (id === "react") return fakeReact;
     if (id === "@/lib/site-locale") return {};
@@ -258,10 +262,7 @@ function assistantHarness(savedTicket, modelContext) {
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
     location: { pathname: "/ar/contact", search: "" },
-    localStorage: { getItem: () => savedTicket ?? null, setItem: (key, value) => {
-      savedTicket = value;
-      stored.push([key, JSON.parse(value)]);
-    } },
+    localStorage,
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
     setTimeout: (callback) => { timers.push(callback); return timers.length; },
@@ -283,7 +284,11 @@ function assistantHarness(savedTicket, modelContext) {
     savedTicket = value;
     listeners.get("recomvia-support-ticket-created")?.();
   };
-  return { ask, writes, pending, stored, render, restoreTicket, contactTicket, registerTool: () => effects[2]() };
+  const storageTicket = (value, { key = "recomvia-support-ticket", notify = true, local = true } = {}) => {
+    if (key === "recomvia-support-ticket" && local) savedTicket = value;
+    if (notify) listeners.get("storage")?.({ key, storageArea: local ? localStorage : {} });
+  };
+  return { ask, writes, pending, stored, render, restoreTicket, contactTicket, storageTicket, registerTool: () => effects[2]() };
 }
 
 test("optional browser tool registration failures leave the ordinary assistant working", async () => {
@@ -2091,4 +2096,35 @@ test("assistant serializes ticket status clicks and ignores obsolete ticket card
   startAssistantTicketCheck(h, newReference).finish({ publicId: newReference, status: "answered", humanReply: "رد أحدث", updatedAt: "2026-11-27 10:00:00" });
   await settleAssistantFetch();
   assert.equal(h.stored.at(-1)[1].humanReply, "رد أحدث");
+});
+
+
+test("assistant follows new tickets from another tab without saving obsolete replies", async () => {
+  for (const notify of [true, false]) {
+    const h = assistantHarness();
+    const cleanup = h.restoreTicket();
+    await createAssistantTicket(h, "RCV-OLD-AAAAAA");
+    const old = startAssistantTicketCheck(h, "RCV-OLD-AAAAAA");
+    const contact = { reference: "RCV-NEW-BBBBBB", accessKey: "b".repeat(36), question: "سؤال جديد", status: "open" };
+    const before = h.writes.length;
+    h.storageTicket(JSON.stringify(contact), { key: "unrelated" });
+    h.storageTicket(JSON.stringify(contact), { local: false });
+    h.storageTicket("{bad json");
+    assert.equal(h.writes.length, before);
+    h.storageTicket(JSON.stringify(contact), { notify });
+    old.finish({ publicId: "RCV-OLD-AAAAAA", status: "answered", humanReply: "Obsolete reply", updatedAt: "2026-11-29 09:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.length, 1, "old status must not overwrite a new cross-tab ticket");
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.children === "Obsolete reply"), undefined);
+    const current = startAssistantTicketCheck(h, contact.reference);
+    assert.equal(current.body.accessKey, contact.accessKey);
+    current.finish({ publicId: contact.reference, status: "answered", humanReply: "رد جديد", updatedAt: "2026-11-29 10:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.at(-1)[1].reference, contact.reference);
+    assert.equal(h.stored.at(-1)[1].humanReply, "رد جديد");
+    cleanup();
+    const after = h.writes.length;
+    h.storageTicket(JSON.stringify({ ...contact, reference: "RCV-OTHER-CCCCCC" }));
+    assert.equal(h.writes.length, after, "storage listener must be removed on unmount");
+  }
 });
