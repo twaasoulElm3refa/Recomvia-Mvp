@@ -561,14 +561,14 @@ async function createAssistantTicket(harness, reference) {
   await sending;
 }
 
-function startAssistantTicketCheck(harness, reference) {
+function startAssistantTicketCheck(harness, reference, accessKey = "a".repeat(36)) {
   const button = findAssistantElement(harness.render(), (node) =>
     node.props.variant === "outline" && typeof node.props.onClick === "function");
   assert.ok(button);
   button.props.onClick();
   const request = harness.pending.at(-1);
   assert.equal(request.url, "/api/support/tickets/status");
-  assert.deepEqual(request.body, { reference, accessKey: "a".repeat(36) });
+  assert.deepEqual(request.body, { reference, accessKey });
   return request;
 }
 
@@ -2116,7 +2116,7 @@ test("assistant follows new tickets from another tab without saving obsolete rep
     await settleAssistantFetch();
     assert.equal(h.stored.length, 1, "old status must not overwrite a new cross-tab ticket");
     assert.equal(findAssistantElement(h.render(), (node) => node.props.children === "Obsolete reply"), undefined);
-    const current = startAssistantTicketCheck(h, contact.reference);
+    const current = startAssistantTicketCheck(h, contact.reference, contact.accessKey);
     assert.equal(current.body.accessKey, contact.accessKey);
     current.finish({ publicId: contact.reference, status: "answered", humanReply: "رد جديد", updatedAt: "2026-11-29 10:00:00" });
     await settleAssistantFetch();
