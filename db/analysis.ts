@@ -62,9 +62,14 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
     WHERE m.state='active' AND m.next_run_at<=datetime('now') AND (m.lease_until IS NULL OR m.lease_until<datetime('now'))
     ORDER BY m.next_run_at, m.rowid LIMIT 1`).first<Omit<MonitoringJob, "leaseToken">>();
   if (!job) return null;
+  // Recheck the selected snapshot and membership atomically with the lease write.
+  // A concurrent change must not authorize work from a stale selection.
   const token = createId("lease");
   const result = await db().prepare(`UPDATE monitoring_schedules SET lease_token=?, lease_until=datetime('now','+15 minutes')
-    WHERE id=? AND state='active' AND next_run_at<=datetime('now') AND (lease_until IS NULL OR lease_until<datetime('now'))`).bind(token, job.id).run();
+    WHERE id=? AND state='active' AND next_run_at<=datetime('now') AND (lease_until IS NULL OR lease_until<datetime('now'))
+      AND organization_id=? AND user_id=? AND last_scan_id IS ?
+      AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id=monitoring_schedules.organization_id AND om.user_id=monitoring_schedules.user_id)`)
+    .bind(token, job.id, job.organizationId, job.userId, job.lastScanId).run();
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
 export async function releaseMonitoringJob(job: MonitoringJob, status: string, pause = false) {

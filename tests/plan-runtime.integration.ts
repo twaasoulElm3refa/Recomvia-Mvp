@@ -843,3 +843,50 @@ test("a monitoring failure without a newer measurement still delays and pauses i
     assert.equal(requests.length, 12);
   });
 });
+
+for (const scenario of ["membership removed", "snapshot changed"] as const) test(`monitoring does not lease a stale selection when ${scenario}`, async () => {
+  await setup("essential", async (db, requests) => {
+    const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
+    assert.equal(initial.status, 201);
+    const scanId = (await read(initial)).scan.id;
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    state.env.MONITORING_SECRET = secret;
+
+    const fixture = state.env.DB as { prepare: (query: string) => unknown };
+    const original = fixture.prepare;
+    let interleaved = false;
+    fixture.prepare = (query) => {
+      if (!interleaved && query.startsWith("UPDATE monitoring_schedules SET lease_token=?")) {
+        interleaved = true;
+        if (scenario === "membership removed")
+          db.prepare("DELETE FROM organization_members WHERE user_id=?").run(userA.userId);
+        else
+          db.exec("UPDATE monitoring_schedules SET last_scan_id=NULL");
+      }
+      return original.call(fixture, query);
+    };
+    try {
+      const result = await tick();
+      assert.equal(result.status, 200);
+      assert.deepEqual(await result.json(), { processed: 0 });
+      assert.equal(interleaved, true);
+      const schedule = db.prepare("SELECT lease_token, lease_until, last_scan_id FROM monitoring_schedules").get()!;
+      assert.equal(schedule.lease_token, null);
+      assert.equal(schedule.lease_until, null);
+      assert.equal(schedule.last_scan_id, scenario === "membership removed" ? scanId : null);
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(requests.length, 12);
+    } finally {
+      fixture.prepare = original;
+    }
+
+    if (scenario === "membership removed")
+      db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
+    const recovered = await claimMonitoringJob();
+    assert.ok(recovered);
+    assert.equal(recovered.lastScanId, scenario === "membership removed" ? scanId : null);
+    await releaseMonitoringJob(recovered, "monitor_failed");
+    assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null);
+    assert.equal(requests.length, 12);
+  });
+});
