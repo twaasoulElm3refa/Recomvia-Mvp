@@ -248,6 +248,33 @@ test("Sites login preserves the authenticated platform user and redirects safely
   }
 });
 
+test("Sites rejects ambiguous identity headers without changing valid host identities", async () => {
+  const provider = credentials.AUTH_PROVIDER;
+  credentials.AUTH_PROVIDER = "chatgpt";
+  try {
+    const id = "oai-authenticated-user-id";
+    const email = "oai-authenticated-user-email";
+    for (const [header, duplicate] of [
+      [id, "another-site-user"],
+      [id, "existing-site-user"],
+      [email, "another@example.com"],
+      [email, "owner@example.com"],
+    ]) {
+      mockIdentityHeaders = new Headers({ [id]: "existing-site-user", [email]: "owner@example.com" });
+      mockIdentityHeaders.append(header, duplicate);
+      assert.equal(await auth.getAuthenticatedUser(), null, header);
+    }
+    mockIdentityHeaders = new Headers({ [id]: "existing-site-user", [email]: "Owner@example.com" });
+    assert.deepEqual(await auth.getAuthenticatedUser(), {
+      userId: "existing-site-user", displayName: "Owner@example.com",
+      email: "Owner@example.com", fullName: null,
+    });
+  } finally {
+    credentials.AUTH_PROVIDER = provider;
+    mockIdentityHeaders = new Headers();
+  }
+});
+
 test("Sites authentication rejects network paths exposed by normalization", () => {
   const provider = credentials.AUTH_PROVIDER;
   credentials.AUTH_PROVIDER = "chatgpt";
