@@ -234,3 +234,61 @@ test("an already active resume rechecks membership, subscription and state after
     }
   }
 });
+
+test("a committed resume revalidates authorization and state before returning private schedule data", async () => {
+  for (const race of ["membership", "subscription", "state", "fresh_date"] as const) {
+    const { sqlite, workspace } = await seed();
+    const db = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+    const originalBatch = db.batch.bind(db);
+    let injected = false;
+    try {
+      sqlite.prepare("UPDATE monitoring_schedules SET state = 'paused' WHERE id = ?").run(id);
+      db.batch = async (statements) => {
+        const result = await originalBatch(statements);
+        injected = true;
+        if (race === "membership") {
+          sqlite.prepare("DELETE FROM organization_members WHERE organization_id = ? AND user_id = ?")
+            .run(workspace.organizationId, userA.userId);
+        } else if (race === "subscription") {
+          sqlite.prepare("UPDATE subscriptions SET current_period_end = datetime('now','-1 day') WHERE id = 'monitor-sub'").run();
+        } else if (race === "state") {
+          sqlite.prepare("UPDATE monitoring_schedules SET state = 'paused' WHERE id = ?").run(id);
+        } else {
+          sqlite.prepare("UPDATE monitoring_schedules SET next_run_at = '2098-02-01 00:00:00' WHERE id = ?").run(id);
+        }
+        return result;
+      };
+      const response = await POST(request("resume"));
+      assert.equal(injected, true, race);
+      assert.equal(response.headers.get("cache-control"), "no-store");
+      if (race === "fresh_date") {
+        assert.equal(response.status, 200);
+        assert.deepEqual(await response.json(), {
+          state: "active", nextRunAt: "2098-02-01 00:00:00", changed: true, scanStarted: false,
+        });
+      } else {
+        assert.equal(response.status, 404, race);
+        assert.deepEqual(await response.json(), { code: "not_found" });
+      }
+      // The committed state change retains its audit record even when disclosure is denied.
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+      db.batch = originalBatch;
+      if (race === "membership") {
+        sqlite.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?,'owner')")
+          .run(workspace.organizationId, userA.userId);
+      } else if (race === "subscription") {
+        sqlite.prepare("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00.000Z' WHERE id = 'monitor-sub'").run();
+      }
+      const recovered = await POST(request("resume"));
+      assert.equal(recovered.status, 200, race);
+      assert.equal((await recovered.json() as { scanStarted: boolean }).scanStarted, false);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, race === "state" ? 2 : 1);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+    } finally {
+      db.batch = originalBatch;
+      sqlite.close();
+    }
+  }
+});
