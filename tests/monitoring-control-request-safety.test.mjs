@@ -182,7 +182,7 @@ test("monitoring identity outages fail closed for pause and resume, then recover
       assert.deepEqual(await response.json(), { code: "temporarily_unavailable" });
       assert.equal(response.headers.get("Cache-Control"), "no-store");
       assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
-      assert.equal(req.bodyUsed, false);
+      assert.equal(req.bodyUsed, true); // Cancelled, not consumed by a reader.
       assert.deepEqual([changes, entitlements], before);
     }
   } finally {
@@ -191,5 +191,55 @@ test("monitoring identity outages fail closed for pause and resume, then recover
   const response = await POST(request(JSON.stringify({ scheduleId: "schedule_1", action: "resume" })));
   assert.equal(response.status, 200);
   assert.equal((await response.json()).scanStarted, false);
+  assert.deepEqual([changes, entitlements], [before[0] + 1, before[1]]);
+});
+
+test("early monitoring control rejections cancel unread uploads without waiting for cleanup", async () => {
+  const before = [changes, entitlements];
+  const cases = [
+    { status: 503, authenticated: true, authFailure: new Error("private auth diagnostic"), headers: {} },
+    { status: 401, authenticated: false, headers: {} },
+    { status: 403, authenticated: true, headers: { Origin: "https://evil.test" } },
+    { status: 415, authenticated: true, headers: { "Content-Type": "text/plain" } },
+    { status: 400, authenticated: true, headers: { "Content-Length": "-1" } },
+    { status: 413, authenticated: true, headers: { "Content-Length": "301" } },
+  ];
+  try {
+    for (const scenario of cases) {
+      authenticated = scenario.authenticated;
+      authFailure = scenario.authFailure ?? null;
+      let pulls = 0;
+      let cancelled = false;
+      let finishCleanup;
+      const cleanup = new Promise((_, reject) => { finishCleanup = reject; });
+      const body = new ReadableStream({
+        pull() { pulls++; },
+        cancel() { cancelled = true; return cleanup; },
+      }, { highWaterMark: 0 });
+      const req = new Request("https://recomvia.test/api/monitoring/control", {
+        method: "POST", duplex: "half", body,
+        headers: { Origin: "https://recomvia.test", "Content-Type": "application/json", ...scenario.headers },
+      });
+      const pending = POST(req);
+      try {
+        const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+        assert.ok(response, "early rejection must not await upstream cancellation");
+        assert.equal(response.status, scenario.status);
+        assert.equal(response.headers.get("Cache-Control"), "no-store");
+        assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+        assert.equal(cancelled, true);
+        assert.equal(pulls, 0);
+        assert.equal(body.locked, false);
+        assert.deepEqual([changes, entitlements], before);
+      } finally {
+        if (cancelled) finishCleanup(new Error("transport cleanup failed"));
+        await pending;
+      }
+    }
+  } finally {
+    authenticated = true;
+    authFailure = null;
+  }
+  assert.equal((await POST(request())).status, 200);
   assert.deepEqual([changes, entitlements], [before[0] + 1, before[1]]);
 });
