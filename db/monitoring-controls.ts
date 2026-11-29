@@ -73,7 +73,27 @@ export async function setMonitoringScheduleState(
   // Authorize against the existing schedule organization, never provision a workspace.
   if (desired === "active" && !(await reportEntitlementForOrganization(existing.organizationId)).canMonitor)
     throw new MonitoringControlError("subscription_required");
-  if (existing.state === desired) return { state: desired, nextRunAt: existing.nextRunAt, changed: false };
+  if (existing.state === desired) {
+    if (desired === "paused") return { state: desired, nextRunAt: existing.nextRunAt, changed: false };
+    // Resume entitlement is read asynchronously. Recheck authorization and state
+    // before returning an active schedule, even if no write is necessary.
+    const current = await databaseRef.prepare(`
+      SELECT m.next_run_at AS nextRunAt
+      FROM monitoring_schedules m
+      JOIN organization_members member ON member.organization_id = m.organization_id
+      WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ? AND m.state = 'active'
+        AND EXISTS (
+          SELECT 1 FROM subscriptions sub
+          WHERE sub.organization_id = m.organization_id
+            AND sub.plan IN ('essential', 'growth', 'pro')
+            AND sub.status IN ('active', 'trialing')
+            AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+        )
+      LIMIT 1
+    `).bind(scheduleId, existing.organizationId, userId).first<{ nextRunAt: string }>();
+    if (!current) throw new MonitoringControlError("not_found");
+    return { state: desired, nextRunAt: current.nextRunAt, changed: false };
+  }
 
   // Resume only after a future slot, never immediately from an overdue schedule.
   // An already-leased run may finish; pausing prevents *future* job claims.
