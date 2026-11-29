@@ -894,6 +894,7 @@ export async function completeScan(
   scanId: string,
   result: ScanCompletion,
   visibility: ActualVisibilityMeasurement,
+  options: { hydrate?: boolean } = {},
 ) {
   const db = database();
   const context = result.discoveredContext;
@@ -1147,7 +1148,8 @@ export async function completeScan(
       ),
   ];
   await db.batch(statements);
-  return getScanForUser(workspace.userId, scanId);
+  // Callers that only need persistence must not hydrate a private report after commit.
+  return options.hydrate === false ? null : getScanForUser(workspace.userId, scanId);
 }
 
 export async function failScan(
