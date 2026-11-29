@@ -6,24 +6,30 @@ const respond = (data: unknown, status: number) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
 
+// Reject before reading any bytes; transport cleanup must not delay the reply.
+function rejectUpload(request: Request, code: string, status: number) {
+  void request.body?.cancel().catch(() => undefined);
+  return respond({ code }, status);
+}
+
 export async function POST(request: Request) {
   let user: AuthUser | null;
   try {
     user = await getAuthenticatedUser();
   } catch {
     // Fail closed before reading the upload or changing a monitoring schedule.
-    return respond({ code: "temporarily_unavailable" }, 503);
+    return rejectUpload(request, "temporarily_unavailable", 503);
   }
-  if (!user) return respond({ code: "sign_in" }, 401);
+  if (!user) return rejectUpload(request, "sign_in", 401);
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) return respond({ code: "invalid_origin" }, 403);
+  if (!origin || origin !== new URL(request.url).origin) return rejectUpload(request, "invalid_origin", 403);
   if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get("content-type") ?? "")) {
-    return respond({ code: "invalid_request" }, 415);
+    return rejectUpload(request, "invalid_request", 415);
   }
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return respond({ code: "invalid_request" }, 400);
-    if (Number(declaredLength) > 300) return respond({ code: "invalid_request" }, 413);
+    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return rejectUpload(request, "invalid_request", 400);
+    if (Number(declaredLength) > 300) return rejectUpload(request, "invalid_request", 413);
   }
   let body: unknown;
   try {
