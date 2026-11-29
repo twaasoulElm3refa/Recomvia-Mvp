@@ -4,6 +4,7 @@ import { GET, POST } from "../app/api/scans/route";
 import { POST as monitor } from "../app/api/internal/monitor/route";
 import { createFixture, state, userA } from "./target-runtime-fixture";
 import { ensureWorkspace, failScan, getReportForUser } from "../db/product";
+import { claimMonitoringJob, releaseMonitoringJob } from "../db/analysis";
 import type { StoredScan } from "../db/product";
 import { triggerMonitoring } from "../workers/monitor-trigger";
 import { monitoringScanStatus } from "../lib/monitoring-scan-status";
@@ -793,5 +794,52 @@ test("internal monitoring rejects unread uploads before leasing and recovers wit
     assert.equal(requests.length, 25);
     assert.equal(count(db, "scans"), 2);
     assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null);
+  });
+});
+
+test("a stale monitoring failure releases its lease without overwriting a newer manual measurement", async () => {
+  await setup("essential", async (db, requests) => {
+    const input = { input: "Retail analytics", kind: "topic" };
+    const first = await POST(request({ ...input, context: "first sample" }));
+    assert.equal(first.status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const lease = await claimMonitoringJob();
+    assert.ok(lease);
+    assert.equal(lease.lastScanId, (await read(first)).scan.id);
+
+    const second = await POST(request({ ...input, context: "new sample" }));
+    assert.equal(second.status, 201);
+    const newerId = (await read(second)).scan.id;
+    assert.notEqual(newerId, lease.lastScanId);
+    const schedule = () => db.prepare("SELECT last_scan_id, last_status, state, next_run_at, lease_token FROM monitoring_schedules").get()!;
+    const before = schedule();
+    assert.equal(before.last_scan_id, newerId);
+    assert.equal(before.last_status, "completed");
+    assert.equal(before.lease_token, lease.leaseToken);
+
+    await releaseMonitoringJob(lease, "subscription_required", true);
+    assert.deepEqual({ ...schedule() }, { ...before, lease_token: null });
+    state.env.MONITORING_SECRET = secret;
+    assert.deepEqual(await (await tick()).json(), { processed: 0 });
+    assert.equal(count(db, "scans"), 2);
+    assert.equal(requests.length, 24);
+  });
+});
+
+test("a monitoring failure without a newer measurement still delays and pauses its own schedule", async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const lease = await claimMonitoringJob();
+    assert.ok(lease);
+    await releaseMonitoringJob(lease, "subscription_required", true);
+    const saved = db.prepare(`SELECT last_scan_id, last_status, state, lease_token,
+      next_run_at > datetime('now') AS delayed FROM monitoring_schedules`).get()!;
+    assert.equal(saved.last_scan_id, lease.lastScanId);
+    assert.equal(saved.last_status, "subscription_required");
+    assert.equal(saved.state, "paused");
+    assert.equal(saved.lease_token, null);
+    assert.equal(saved.delayed, 1);
+    assert.equal(requests.length, 12);
   });
 });
