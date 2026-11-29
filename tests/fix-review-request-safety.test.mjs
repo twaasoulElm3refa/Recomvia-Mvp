@@ -204,28 +204,54 @@ test("completed review clears its deadline without changing planning-only behavi
   }
 });
 
-test("review intake fails closed before body access during identity outage and recovers", async () => {
+test("early review rejection cancels unread uploads without awaiting transport cleanup", async () => {
   const before = writes.length;
-  let bodyReads = 0;
-  const blocked = new Proxy(request(), {
-    get(target, property) {
-      if (property === "body" || property === "headers" || property === "url") {
-        bodyReads++;
-        throw new Error("request must not be read");
-      }
-      return Reflect.get(target, property, target);
-    },
-  });
-  identityUnavailable = true;
-  try {
-    const response = await POST(blocked);
-    assert.equal(response.status, 503);
-    privateResponse(response);
-    assert.deepEqual(await response.json(), { code: "temporarily_unavailable" });
-    assert.equal(bodyReads, 0);
-    assert.equal(writes.length, before);
-  } finally {
-    identityUnavailable = false;
+  const cases = [
+    { outage: true, status: 503, payload: { code: "temporarily_unavailable" } },
+    { anonymous: true, status: 401, payload: { code: "sign_in", error: "Sign in is required." } },
+    { headers: { Origin: "https://foreign.test" }, status: 403, payload: { code: "invalid_origin", error: "Invalid request origin." } },
+    { headers: { Origin: "" }, status: 403, payload: { code: "invalid_origin", error: "Invalid request origin." } },
+    { headers: { "Content-Type": "text/plain" }, status: 415, payload: { code: "invalid_request", error: "JSON is required." } },
+    { headers: { "Content-Length": "01" }, status: 400, payload: { code: "invalid_request" } },
+    { headers: { "Content-Length": "501" }, status: 413, payload: { code: "invalid_request" } },
+  ];
+  for (const entry of cases) {
+    let pulls = 0;
+    let cancelled = false;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const body = new ReadableStream({
+      pull() { pulls++; },
+      cancel() { cancelled = true; return cleanup; },
+    }, { highWaterMark: 0 });
+    identityUnavailable = Boolean(entry.outage);
+    user = entry.anonymous ? null : { userId: "customer-1" };
+    const req = request(body, entry.headers);
+    const guarded = entry.outage || entry.anonymous ? new Proxy(req, {
+      get(target, property) {
+        if (property === "headers" || property === "url") {
+          throw new Error("rejected identity must not inspect request metadata");
+        }
+        return Reflect.get(target, property, target);
+      },
+    }) : req;
+    const pending = POST(guarded);
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "early rejection must not await upstream cancellation");
+      assert.equal(response.status, entry.status);
+      assert.deepEqual(await response.json(), entry.payload);
+      privateResponse(response);
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 0);
+      assert.equal(body.locked, false);
+      assert.equal(writes.length, before);
+    } finally {
+      identityUnavailable = false;
+      user = { userId: "customer-1" };
+      finishCleanup();
+      await pending;
+    }
   }
   const response = await POST(request());
   assert.equal(response.status, 201);
