@@ -13,6 +13,7 @@ let authFailure = null;
 let reportFailure = null;
 let workspaceCalls = 0;
 let entitlementCalls = 0;
+const entitlementOrganizations = [];
 let policyCalls = 0;
 let workspaceFailure = true;
 let entitlementFailure = false;
@@ -37,8 +38,9 @@ new Function("require", "module", "exports", compiled)((specifier) => {
       if (workspaceFailure) throw boundaryError;
       return { userId: "customer-1", organizationId: "org_customer-1" };
     },
-    getEntitlementForUser: async () => {
+    reportEntitlementForOrganization: async (organizationId) => {
       entitlementCalls++;
+      entitlementOrganizations.push(organizationId);
       if (entitlementFailure) throw new Error("private entitlement diagnostic");
       return { planId: offlineScan ? "free" : "essential", canMonitor: !offlineScan };
     },
@@ -486,6 +488,8 @@ test("scan account-store outages fail closed before provider setup and do not re
     assert.deepEqual(await recovered.json(), { code: "engine_unavailable" });
     assert.deepEqual([workspaceCalls, entitlementCalls, policyCalls],
       [before[0] + 3, before[1] + 2, before[2] + 1]);
+    assert.deepEqual(entitlementOrganizations.slice(before[1]), ["org_customer-1", "org_customer-1"],
+      "entitlement must be resolved against the already authenticated workspace");
   } finally {
     workspaceFailure = true;
     entitlementFailure = false;
