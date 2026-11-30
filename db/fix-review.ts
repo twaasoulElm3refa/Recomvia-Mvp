@@ -172,8 +172,8 @@ export async function requestFindingReview(userId: string, scanId: string, findi
   return { request: record, alreadyRequested: insert.meta.changes === 0 };
 }
 
-/** Private staff queue. Caller must enforce the configured admin user ID. */
-export async function listPendingFixReviews(): Promise<Array<{
+/** Private staff queue. Enforce the configured admin identity before reading. */
+export async function listPendingFixReviews(adminUserId: string): Promise<Array<{
   id: string;
   organizationName: string;
   website: string;
@@ -187,6 +187,7 @@ export async function listPendingFixReviews(): Promise<Array<{
   proposalVersion: number | null;
   proposedText: string | null;
 }>> {
+  if (!env.RECOMVIA_ADMIN_USER_ID || adminUserId !== env.RECOMVIA_ADMIN_USER_ID) return [];
   const result = await database().prepare(`
     SELECT f.id, o.name AS organizationName, site.normalized_url AS website,
            finding.title AS findingTitle, finding.explanation,
