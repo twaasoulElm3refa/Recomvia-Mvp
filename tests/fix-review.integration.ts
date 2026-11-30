@@ -457,3 +457,72 @@ test("review intake replays never recreate missing audit entries", async () => {
     db.close();
   }
 });
+
+test("proposal decision reads and replays reject inconsistent organization or fix associations", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staff = {
+    userId: "staff-decision-scope",
+    email: "scope-staff@example.test", displayName: "Staff", fullName: "Review Staff",
+  };
+  const fixId = "review_review-finding-a";
+  const scanId = "review-scan-a";
+  const comment = "Private decision text for scope regression.";
+  try {
+    assert.equal((await requestReview(request({ scanId, findingId: "review-finding-a" }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const draft = await saveProposal(proposalRequest({
+      fixId, scope: "Service page metadata",
+      proposedText: "Draft a precise description for the submitted service.",
+      rationale: "The saved finding shows incomplete metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    }));
+    assert.equal(draft.status, 201);
+    const { proposal } = await draft.json() as { proposal: { id: string } };
+    state.user = userA;
+    const payload = { scanId, proposalId: proposal.id, decision: "changes_requested", comment };
+    assert.equal((await decideOnProposal(decisionRequest(payload))).status, 201);
+
+    db.exec(`
+      INSERT INTO users (id, email, display_name) VALUES ('target-test-b','b@example.test','Tester B');
+      INSERT INTO organizations (id, name, owner_user_id) VALUES ('review-org-b','Other Organization','target-test-b');
+      INSERT INTO fixes (id, organization_id, site_id, scan_id, finding_id, kind, status, credits)
+      VALUES ('other-fix','review-org-a','review-site-a','review-scan-a','review-finding-passed','finding_review','review_requested',0);
+    `);
+    // Independently valid foreign keys do not guarantee a consistent association.
+    // Simulate inconsistent rows only inside the disposable test fixture.
+    for (const [organizationId, associatedFixId] of [
+      ["review-org-b", fixId], ["review-org-a", "other-fix"],
+    ]) {
+      db.prepare("UPDATE fix_proposal_decisions SET organization_id = ?, fix_id = ? WHERE proposal_id = ?")
+        .run(organizationId, associatedFixId, proposal.id);
+      const latest = await listFixReviewRequests(userA.userId, scanId);
+      const current = latest.find((entry) => entry.id === fixId);
+      assert.equal(current?.proposalId, proposal.id);
+      assert.equal(current?.decision, null);
+      assert.equal(current?.decisionComment, null);
+      for (const history of [
+        await listFixProposalHistoryForScan(userA.userId, scanId),
+        await listFixProposalHistoryForStaff(staff.userId),
+      ]) {
+        const entry = history.find((item) => item.proposalId === proposal.id);
+        assert.ok(entry);
+        assert.deepEqual([entry.decision, entry.decisionComment, entry.decisionAt], [null, null, null]);
+      }
+      assert.equal((await decideOnProposal(decisionRequest(payload))).status, 409);
+      const exported = await exportReviewEvidence(new Request("https://recomvia.test/api/fix-reviews/export?scan=review-scan-a"));
+      assert.equal(exported.status, 200);
+      assert.ok(!(await exported.text()).includes(comment));
+    }
+    db.prepare("UPDATE fix_proposal_decisions SET organization_id = ?, fix_id = ? WHERE proposal_id = ?")
+      .run("review-org-a", fixId, proposal.id);
+    assert.equal((await decideOnProposal(decisionRequest(payload))).status, 200);
+    assert.equal((await listFixProposalHistoryForScan(userA.userId, scanId))[0].decisionComment, comment);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
