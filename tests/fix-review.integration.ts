@@ -431,3 +431,29 @@ test("rejected decision replays cannot change status or recreate an audit from a
     db.close();
   }
 });
+
+test("review intake replays never recreate missing audit entries", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const payload = { scanId: "review-scan-a", findingId: "review-finding-a" };
+  try {
+    assert.equal((await requestReview(request(payload))).status, 201);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_review_requested'").get()?.n, 1);
+    assert.equal((await requestReview(request(payload))).status, 200);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_review_requested'").get()?.n, 1);
+
+    // Simulate a missing audit in a restored, disposable SQLite snapshot.
+    // Repeating an existing request is not a new audit-worthy action.
+    db.exec("DELETE FROM audit_logs WHERE action = 'fix_review_requested'");
+    const before = db.prepare("SELECT id, status, updated_at FROM fixes").all();
+    const repeated = await requestReview(request(payload));
+    assert.equal(repeated.status, 200);
+    const body = await repeated.json() as { alreadyRequested: boolean; creditsCharged: number };
+    assert.deepEqual([body.alreadyRequested, body.creditsCharged], [true, 0]);
+    assert.deepEqual(db.prepare("SELECT id, status, updated_at FROM fixes").all(), before);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_review_requested'").get()?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    db.close();
+  }
+});
