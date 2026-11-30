@@ -316,6 +316,8 @@ export async function recordFixProposalDecision(
   const id = `decision_${proposalId}`;
   const newStatus = decision === "accepted_for_planning" ? "proposal_reviewed" : "changes_requested";
   const db = database();
+  // D1 batch statements run sequentially in one transaction. Only a newly
+  // inserted decision may change the fix; only that change may create its audit.
   const [insert] = await db.batch([
     db.prepare(`
       INSERT INTO fix_proposal_decisions
@@ -344,6 +346,7 @@ export async function recordFixProposalDecision(
     db.prepare(`
       UPDATE fixes SET status = ?, updated_at = CURRENT_TIMESTAMP
       WHERE id = (SELECT fix_id FROM fix_proposal_decisions WHERE id = ?)
+        AND changes() = 1
         AND status = 'proposal_ready' AND kind = 'finding_review'
         AND EXISTS (
           SELECT 1 FROM fix_proposal_versions p
@@ -355,7 +358,7 @@ export async function recordFixProposalDecision(
       INSERT INTO audit_logs
         (id, organization_id, actor_user_id, action, target_type, target_id, metadata_json)
       SELECT ?, d.organization_id, ?, 'fix_proposal_decision', 'fix', d.fix_id, ?
-      FROM fix_proposal_decisions d WHERE d.id = ?
+      FROM fix_proposal_decisions d WHERE d.id = ? AND changes() = 1
       ON CONFLICT(id) DO NOTHING
     `).bind(
       `audit_${id}`, userId,
