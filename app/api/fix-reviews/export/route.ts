@@ -38,7 +38,9 @@ export async function GET(request: Request) {
 
   try {
     const report = await getReportForUser(user.userId, scanId);
-    if (!report || !report.entitlement.canViewFullReport ||
+    // Never combine a report returned for a different scan with the requested
+    // scan's review history, even if the storage lookup is unexpectedly wrong.
+    if (!report || report.scan.id !== scanId || !report.entitlement.canViewFullReport ||
         !report.entitlement.canUseFixCredits ||
         !("findings" in report.scan) ||
         report.scan.status !== "completed" ||

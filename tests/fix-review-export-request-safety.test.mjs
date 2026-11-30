@@ -13,6 +13,7 @@ const compiled = ts.transpileModule(
 let user = { userId: "owner-1" };
 let identityError = null;
 let entitled = true;
+let returnedScanId = null;
 const reportReads = [];
 const reviewReads = [];
 const historyReads = [];
@@ -33,7 +34,7 @@ new Function("require", "module", "exports", compiled)((name) => {
       return {
         entitlement: { canViewFullReport: entitled, canUseFixCredits: entitled },
         scan: {
-          id: scanId, status: "completed", readinessScore: 80, siteId: "site_1",
+          id: returnedScanId ?? scanId, status: "completed", readinessScore: 80, siteId: "site_1",
           findings: [ownedFinding, secondOwnedFinding], target: { websiteUrl: "https://example.org" },
         },
       };
@@ -221,4 +222,32 @@ test("evidence export identity outage is private and prevents selector and evide
   assert.equal(payload.creditsCharged, 0);
   assert.deepEqual([reportReads.length, reviewReads.length, historyReads.length], before.map((count) => count + 1));
   assert.deepEqual(reportReads.at(-1), ["owner-1", "scan_1"]);
+});
+
+test("evidence export fails closed on a mismatched report identity before reading review history", async () => {
+  const before = [reportReads.length, reviewReads.length, historyReads.length];
+  try {
+    for (const wrongId of ["scan_other", "SCAN_1", ""]) {
+      returnedScanId = wrongId;
+      const response = await GET(request("?scan=scan_1"));
+      assert.equal(response.status, 404);
+      privateResponse(response);
+      assert.equal(response.headers.get("Content-Disposition"), null);
+      assert.deepEqual(await response.json(), { code: "not_found" });
+    }
+    assert.deepEqual([reportReads.length, reviewReads.length, historyReads.length],
+      [before[0] + 3, before[1], before[2]]);
+  } finally {
+    returnedScanId = null;
+  }
+  const recovered = await GET(request("?scan=scan_1"));
+  assert.equal(recovered.status, 200);
+  privateResponse(recovered);
+  const payload = await recovered.json();
+  assert.equal(payload.scanId, "scan_1");
+  assert.equal(payload.reviews[0].reviewId, "review_owned");
+  assert.equal(payload.executionEnabled, false);
+  assert.equal(payload.creditsCharged, 0);
+  assert.deepEqual([reportReads.length, reviewReads.length, historyReads.length],
+    [before[0] + 4, before[1] + 1, before[2] + 1]);
 });
