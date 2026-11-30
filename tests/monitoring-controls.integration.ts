@@ -292,3 +292,50 @@ test("a committed resume revalidates authorization and state before returning pr
     }
   }
 });
+
+test("monitoring controls cannot mutate a schedule reassigned after the authorized snapshot", async () => {
+  for (const action of ["pause", "resume"] as const) {
+    const { sqlite, workspace } = await seed();
+    const db = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+    const originalBatch = db.batch.bind(db);
+    const initialState = action === "pause" ? "active" : "paused";
+    const otherOrg = "monitor-other-org";
+    try {
+      sqlite.prepare("INSERT INTO organizations (id,name,owner_user_id) VALUES (?, ?, ?)")
+        .run(otherOrg, "Other workspace", userA.userId);
+      sqlite.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?,'owner')")
+        .run(otherOrg, userA.userId);
+      sqlite.prepare(`
+        INSERT INTO subscriptions (id,organization_id,plan,status,current_period_end)
+        VALUES ('monitor-other-sub',?,'essential','active','2099-01-01T00:00:00.000Z')
+      `).run(otherOrg);
+      sqlite.prepare("UPDATE monitoring_schedules SET state = ? WHERE id = ?").run(initialState, id);
+      const before = sqlite.prepare("SELECT state, next_run_at FROM monitoring_schedules WHERE id = ?").get(id);
+      let injected = false;
+      db.batch = async (statements) => {
+        injected = true;
+        sqlite.prepare("UPDATE monitoring_schedules SET organization_id = ? WHERE id = ?").run(otherOrg, id);
+        return originalBatch(statements);
+      };
+      const rejected = await POST(request(action));
+      assert.equal(injected, true, action);
+      assert.equal(rejected.status, 404, action);
+      assert.deepEqual(await rejected.json(), { code: "not_found" });
+      assert.deepEqual(sqlite.prepare("SELECT state, next_run_at FROM monitoring_schedules WHERE id = ?").get(id), before);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+      db.batch = originalBatch;
+      sqlite.prepare("UPDATE monitoring_schedules SET organization_id = ? WHERE id = ?").run(workspace.organizationId, id);
+      const recovered = await POST(request(action));
+      assert.equal(recovered.status, 200, action);
+      assert.equal((await recovered.json() as { changed: boolean }).changed, true);
+      assert.deepEqual(sqlite.prepare("SELECT organization_id FROM audit_logs").all(), [
+        { organization_id: workspace.organizationId },
+      ]);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+    } finally {
+      db.batch = originalBatch;
+      sqlite.close();
+    }
+  }
+});
