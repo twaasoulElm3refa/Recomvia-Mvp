@@ -346,10 +346,13 @@ export async function recordFixProposalDecision(
       FROM fix_proposal_versions p
       JOIN fixes f ON f.id = p.fix_id AND f.organization_id = p.organization_id
       JOIN scans scan ON scan.id = f.scan_id AND scan.organization_id = f.organization_id
+      JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
+        AND site.id = scan.site_id
       JOIN organization_members m ON m.organization_id = f.organization_id
       JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = scan.id
       WHERE p.id = ? AND scan.id = ? AND m.user_id = ?
         AND f.kind = 'finding_review' AND f.status = 'proposal_ready'
+        AND scan.status = 'completed' AND scan.readiness_score IS NOT NULL
         AND finding.status != 'pass'
         AND p.version = (
           SELECT MAX(latest.version) FROM fix_proposal_versions latest WHERE latest.fix_id = f.id
@@ -394,7 +397,13 @@ export async function recordFixProposalDecision(
     JOIN fix_proposal_versions p ON p.id = d.proposal_id
       AND p.fix_id = f.id AND p.organization_id = f.organization_id
     JOIN organization_members m ON m.organization_id = f.organization_id
+    JOIN scans scan ON scan.id = f.scan_id AND scan.organization_id = f.organization_id
+    JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
+      AND site.id = scan.site_id
+    JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = scan.id
     WHERE d.id = ? AND d.proposal_id = ? AND f.scan_id = ?
+      AND f.kind = 'finding_review' AND scan.status = 'completed'
+      AND scan.readiness_score IS NOT NULL AND finding.status != 'pass'
       AND p.version = (SELECT MAX(v.version) FROM fix_proposal_versions v WHERE v.fix_id = f.id)
       AND m.user_id = ? LIMIT 1
   `).bind(id, proposalId, scanId, userId).first<{
