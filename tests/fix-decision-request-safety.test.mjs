@@ -265,11 +265,17 @@ test("completed fix decision clears the upload deadline and records only once", 
 test("proposal decision identity outage blocks request access and writes, then recovers", async () => {
   const before = writes.length;
   let requestReads = 0;
-  const blocked = new Proxy(request(), {
+  let pulls = 0;
+  let cancelled = false;
+  const upload = request(new ReadableStream({
+    pull() { pulls++; },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }));
+  const blocked = new Proxy(upload, {
     get(target, property) {
-      if (property === "headers" || property === "url" || property === "body") {
+      if (property === "headers" || property === "url") {
         requestReads++;
-        throw new Error("request must not be read");
+        throw new Error("request metadata must not be read");
       }
       return Reflect.get(target, property, target);
     },
@@ -282,6 +288,8 @@ test("proposal decision identity outage blocks request access and writes, then r
     assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
     assert.deepEqual(await response.json(), { code: "temporarily_unavailable" });
     assert.equal(requestReads, 0);
+    assert.equal(pulls, 0);
+    assert.equal(cancelled, true);
     assert.equal(writes.length, before);
   } finally {
     identityUnavailable = false;
@@ -297,4 +305,70 @@ test("proposal decision identity outage blocks request access and writes, then r
   assert.deepEqual(writes.at(-1), [
     "owner", validData.scanId, validData.proposalId, validData.decision, comment,
   ]);
+});
+
+test("client decision preflight releases unread uploads without waiting for cleanup", async () => {
+  const before = writes.length;
+  const cases = [
+    [{}, false, false, 401, "sign_in"],
+    [{}, true, true, 503, "temporarily_unavailable"],
+    [{ Origin: "https://foreign.example" }, true, false, 403, "invalid_origin"],
+    [{ "Content-Type": "text/plain" }, true, false, 415, "invalid_request"],
+    [{ "Content-Length": "01" }, true, false, 400, "invalid_request"],
+    [{ "Content-Length": "4097" }, true, false, 413, "invalid_request"],
+  ];
+  for (const [headers, signedIn, outage, status, code] of cases) {
+    authenticated = signedIn;
+    identityUnavailable = outage;
+    let pulls = 0;
+    let cancelled = false;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const body = new ReadableStream({
+      pull() { pulls++; },
+      cancel() { cancelled = true; return cleanup; },
+    }, { highWaterMark: 0 });
+    const pending = POST(request(body, headers));
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "preflight must not await cancellation");
+      assert.equal(response.status, status);
+      assert.deepEqual(await response.json(), { code });
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 0);
+      assert.equal(writes.length, before);
+    } finally {
+      finishCleanup();
+      authenticated = true;
+      identityUnavailable = false;
+      await pending;
+    }
+  }
+  const response = await POST(request());
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {
+    proposalId: validData.proposalId, alreadyRecorded: false,
+    applied: false, approvedForExecution: false, creditsCharged: 0,
+  });
+  assert.equal(writes.length, before + 1);
+});
+
+test("client decision rejection stays private when upstream cancellation fails", async () => {
+  const before = writes.length;
+  authenticated = false;
+  try {
+    const body = new ReadableStream({
+      cancel() { return Promise.reject(new Error("private transport diagnostic")); },
+    }, { highWaterMark: 0 });
+    const response = await POST(request(body));
+    assert.equal(response.status, 401);
+    assert.deepEqual(await response.json(), { code: "sign_in" });
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(writes.length, before);
+  } finally {
+    authenticated = true;
+  }
 });
