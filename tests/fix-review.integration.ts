@@ -773,3 +773,56 @@ test("customer decisions and replays reject inconsistent review targets without 
     db.close();
   }
 });
+
+test("proposal readers and evidence export hide inconsistent targets without deleting history", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const scanId = "review-scan-a";
+  const fixId = "review_review-finding-a";
+  const staff = {
+    userId: "staff-history-target", email: "history-target@example.test",
+    displayName: "Staff", fullName: "Review Staff",
+  };
+  const proposedText = "Private proposal for the verified target only.";
+  try {
+    assert.equal((await requestReview(request({ scanId, findingId: "review-finding-a" }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    assert.equal((await saveProposal(proposalRequest({
+      fixId, scope: "Service page metadata", proposedText,
+      rationale: "The stored evidence shows incomplete metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    }))).status, 201);
+    state.user = userA;
+    const readAll = () => Promise.all([
+      listFixReviewRequests(userA.userId, scanId),
+      listFixProposalHistoryForScan(userA.userId, scanId),
+      listFixProposalHistoryForStaff(staff.userId),
+    ]);
+    const before = await readAll();
+    assert.ok(before.every((rows) => rows.length === 1 && rows[0].proposedText === proposedText));
+    const audits = db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get();
+    db.exec(`
+      INSERT INTO sites (id, organization_id, host, normalized_url, display_name)
+      VALUES ('review-site-other', 'review-org-a', 'other.test', 'https://other.test', 'Other');
+    `);
+    for (const [corrupt, restore] of [
+      ["UPDATE fixes SET site_id = 'review-site-other' WHERE id = ?", "UPDATE fixes SET site_id = 'review-site-a' WHERE id = ?"],
+      ["UPDATE fixes SET finding_id = 'review-finding-passed' WHERE id = ?", "UPDATE fixes SET finding_id = 'review-finding-a' WHERE id = ?"],
+    ]) {
+      db.prepare(corrupt).run(fixId);
+      assert.deepEqual(await readAll(), [[], [], []]);
+      const exported = await exportReviewEvidence(new Request("https://recomvia.test/api/fix-reviews/export?scan=review-scan-a"));
+      assert.equal(exported.status, 200);
+      assert.deepEqual((await exported.json() as { reviews: unknown[] }).reviews, []);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_versions").get()?.n, 1);
+      assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get(), audits);
+      db.prepare(restore).run(fixId);
+      assert.deepEqual(await readAll(), before);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
