@@ -208,6 +208,8 @@ export async function listPendingFixReviews(adminUserId: string): Promise<Array<
     JOIN scans scan ON scan.id = f.scan_id AND scan.organization_id = f.organization_id
     JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = scan.id
     WHERE f.kind = 'finding_review' AND f.status IN ('review_requested', 'proposal_ready', 'proposal_reviewed', 'changes_requested')
+      AND site.id = scan.site_id AND scan.status = 'completed'
+      AND scan.readiness_score IS NOT NULL AND finding.status != 'pass'
     ORDER BY f.created_at DESC
     LIMIT 100
   `).all<{
