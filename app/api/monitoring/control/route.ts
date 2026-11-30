@@ -78,7 +78,14 @@ export async function POST(request: Request) {
 
   try {
     const result = await setMonitoringScheduleState(user.userId, scheduleId, action);
-    return respond({ ...result, scanStarted: false }, 200);
+    // Keep the client contract separate from the storage projection: future
+    // internal schedule fields must not be serialized into a customer response.
+    return respond({
+      state: result.state,
+      nextRunAt: result.nextRunAt,
+      changed: result.changed,
+      scanStarted: false,
+    }, 200);
   } catch (error) {
     if (error instanceof MonitoringControlError) {
       return respond({ code: error.code }, error.code === "subscription_required" ? 403 : 404);
