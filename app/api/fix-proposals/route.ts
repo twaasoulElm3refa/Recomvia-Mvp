@@ -16,30 +16,36 @@ function bounded(value: unknown, min: number, max: number): string | null {
     !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/.test(text) ? text : null;
 }
 
+// Cancel rejected drafts without reading bytes or delaying the private response.
+function rejectUpload(request: Request, code: string, status: number) {
+  void request.body?.cancel().catch(() => undefined);
+  return json({ code }, status);
+}
+
 export async function POST(request: Request) {
   let user: Awaited<ReturnType<typeof getAuthenticatedUser>>;
   try {
     user = await getAuthenticatedUser();
   } catch {
     // Identity outages must not read drafts or register staff workspace records.
-    return json({ code: "temporarily_unavailable" }, 503);
+    return rejectUpload(request, "temporarily_unavailable", 503);
   }
-  if (!user) return json({ code: "sign_in" }, 401);
+  if (!user) return rejectUpload(request, "sign_in", 401);
   if (!env.RECOMVIA_ADMIN_USER_ID || user.userId !== env.RECOMVIA_ADMIN_USER_ID) {
-    return json({ code: "not_found" }, 404);
+    return rejectUpload(request, "not_found", 404);
   }
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) return json({ code: "invalid_origin" }, 403);
+  if (!origin || origin !== new URL(request.url).origin) return rejectUpload(request, "invalid_origin", 403);
   if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get("content-type") ?? "")) {
-    return json({ code: "invalid_request" }, 415);
+    return rejectUpload(request, "invalid_request", 415);
   }
   // A full-length Unicode draft can exceed 7,000 UTF-8 bytes while each
   // individual field still satisfies the form's character limits.
   const maxBodyBytes = 24 * 1_024;
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return json({ code: "invalid_request" }, 400);
-    if (Number(declaredLength) > maxBodyBytes) return json({ code: "invalid_request" }, 413);
+    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return rejectUpload(request, "invalid_request", 400);
+    if (Number(declaredLength) > maxBodyBytes) return rejectUpload(request, "invalid_request", 413);
   }
 
   let body: unknown;
