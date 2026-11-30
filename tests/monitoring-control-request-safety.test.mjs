@@ -24,7 +24,18 @@ new Function("require", "module", "exports", compiled)((name) => {
   };
   if (name === "@/db/monitoring-controls") return {
     MonitoringControlError: class MonitoringControlError extends Error {},
-    setMonitoringScheduleState: async () => { changes++; return { status: "paused" }; },
+    setMonitoringScheduleState: async (_userId, _scheduleId, action) => {
+      changes++;
+      return {
+        state: action === "pause" ? "paused" : "active",
+        nextRunAt: "2026-12-01 09:00:00",
+        changed: action === "pause",
+        organizationId: "private-organization",
+        leaseUntil: "private-lease",
+        targetJson: "private-target",
+        scanStarted: true,
+      };
+    },
   };
   throw new Error("Unexpected import " + name);
 }, loaded, loaded.exports);
@@ -242,4 +253,19 @@ test("early monitoring control rejections cancel unread uploads without waiting 
   }
   assert.equal((await POST(request())).status, 200);
   assert.deepEqual([changes, entitlements], [before[0] + 1, before[1]]);
+});
+
+
+test("monitoring control exposes only its customer contract for pause and resume", async () => {
+  const before = changes;
+  for (const [action, state, changed] of [["pause", "paused", true], ["resume", "active", false]]) {
+    const response = await POST(request(JSON.stringify({ scheduleId: "schedule_1", action })));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(await response.json(), {
+      state, nextRunAt: "2026-12-01 09:00:00", changed, scanStarted: false,
+    });
+  }
+  assert.equal(changes, before + 2);
 });
