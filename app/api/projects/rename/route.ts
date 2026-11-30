@@ -93,7 +93,14 @@ export async function POST(request: Request) {
 
   try {
     const updated = await renameProjectSlot(user, projectId, expectedName, name);
-    return respond({ ...updated, projectKeyUnchanged: true, quotasReset: false }, 200);
+    // Only expose the public rename contract, never additional storage fields.
+    return respond({
+      projectId: updated.projectId,
+      displayName: updated.displayName,
+      changed: updated.changed,
+      projectKeyUnchanged: true,
+      quotasReset: false,
+    }, 200);
   } catch (error) {
     if (error instanceof ProjectSlotError) {
       return respond({ code: error.code }, error.code === "forbidden" ? 403 : error.code === "conflict" ? 409 : 404);
