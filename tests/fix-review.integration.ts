@@ -681,3 +681,40 @@ test("staff proposal drafting rejects inconsistent review targets without modify
     db.close();
   }
 });
+
+test("staff queue hides inconsistent or ineligible review targets without changing saved requests", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staffId = "staff-queue-target";
+  const fixId = "review_review-finding-a";
+  try {
+    assert.equal((await requestReview(request({
+      scanId: "review-scan-a", findingId: "review-finding-a",
+    }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staffId;
+    db.exec(`
+      INSERT INTO sites (id, organization_id, host, normalized_url, display_name)
+      VALUES ('review-site-other', 'review-org-a', 'other.test', 'https://other.test', 'Other');
+    `);
+    const visible = async () => (await listPendingFixReviews(staffId)).some((entry) => entry.id === fixId);
+    assert.equal(await visible(), true);
+    const before = db.prepare("SELECT * FROM fixes WHERE id = ?").get(fixId);
+    const auditsBefore = db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get();
+    for (const [corrupt, restore] of [
+      ["UPDATE fixes SET site_id = 'review-site-other' WHERE id = 'review_review-finding-a'", "UPDATE fixes SET site_id = 'review-site-a' WHERE id = 'review_review-finding-a'"],
+      ["UPDATE fixes SET finding_id = 'review-finding-passed' WHERE id = 'review_review-finding-a'", "UPDATE fixes SET finding_id = 'review-finding-a' WHERE id = 'review_review-finding-a'"],
+      ["UPDATE scans SET readiness_score = NULL WHERE id = 'review-scan-a'", "UPDATE scans SET readiness_score = 70 WHERE id = 'review-scan-a'"],
+    ]) {
+      db.exec(corrupt);
+      assert.equal(await visible(), false);
+      db.exec(restore);
+      assert.equal(await visible(), true);
+    }
+    assert.deepEqual(db.prepare("SELECT * FROM fixes WHERE id = ?").get(fixId), before);
+    assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get(), auditsBefore);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
