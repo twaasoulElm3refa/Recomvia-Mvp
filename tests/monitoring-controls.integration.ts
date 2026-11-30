@@ -328,8 +328,8 @@ test("monitoring controls cannot mutate a schedule reassigned after the authoriz
       const recovered = await POST(request(action));
       assert.equal(recovered.status, 200, action);
       assert.equal((await recovered.json() as { changed: boolean }).changed, true);
-      assert.deepEqual(sqlite.prepare("SELECT organization_id FROM audit_logs").all(), [
-        { organization_id: workspace.organizationId },
+      assert.deepEqual(sqlite.prepare("SELECT organization_id FROM audit_logs").all().map((row) => row.organization_id), [
+        workspace.organizationId,
       ]);
       assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
       assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
