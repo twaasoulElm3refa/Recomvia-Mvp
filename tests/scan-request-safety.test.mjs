@@ -11,6 +11,7 @@ const compiled = ts.transpileModule(source, {
 let authenticated = true;
 let authFailure = null;
 let reportFailure = null;
+let reportOverride;
 let workspaceCalls = 0;
 let entitlementCalls = 0;
 const entitlementOrganizations = [];
@@ -57,6 +58,7 @@ new Function("require", "module", "exports", compiled)((specifier) => {
     getReportForUser: async (userId, scanId) => {
       reportReads.push([userId, scanId]);
       if (reportFailure) throw reportFailure;
+      if (reportOverride !== undefined) return reportOverride;
       return scanId === "scan_abc" ? { scan: { id: scanId }, entitlement: { reportLevel: "full" } } : null;
     },
   };
@@ -587,4 +589,31 @@ test("scan failure status write outages return private 503 without retrying rese
     offlineScan = false;
     failureWriteError = null;
   }
+});
+
+
+test("private scan lookup rejects a mismatched returned report without leaking its data", async () => {
+  reportReads = [];
+  const request = new Request("https://recomvia.test/api/scans?scan=scan_abc");
+  try {
+    for (const id of ["scan_other", "SCAN_ABC", ""]) {
+      reportOverride = {
+        scan: { id, findings: [{ text: "private report evidence" }] },
+        entitlement: { reportLevel: "full" },
+      };
+      const response = await GET(request);
+      assert.equal(response.status, 404);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { code: "not_found" });
+    }
+  } finally {
+    reportOverride = undefined;
+  }
+  const recovered = await GET(request);
+  assert.equal(recovered.status, 200);
+  assert.deepEqual(await recovered.json(), {
+    scan: { id: "scan_abc" }, entitlement: { reportLevel: "full" },
+  });
+  assert.deepEqual(reportReads, Array.from({ length: 4 }, () => ["customer-1", "scan_abc"]));
 });
