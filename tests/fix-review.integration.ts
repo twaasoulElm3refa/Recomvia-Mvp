@@ -77,10 +77,24 @@ test("paid owner can request review exactly once, retaining zero charges and a s
   const list = await listFixReviewRequests(userA.userId, payload.scanId);
   assert.equal(list.length, 1);
   assert.equal(list[0].findingId, payload.findingId);
-  const staffQueue = await listPendingFixReviews();
-  assert.equal(staffQueue.length, 1);
-  assert.equal(staffQueue[0].findingTitle, "Weak metadata");
-  assert.equal(staffQueue[0].website, "https://example.test");
+  const adminId = "staff-private-queue";
+  try {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    assert.deepEqual(await listPendingFixReviews(adminId), []);
+    assert.deepEqual(await listPendingFixReviews(""), []);
+    state.env.RECOMVIA_ADMIN_USER_ID = adminId;
+    assert.deepEqual(await listPendingFixReviews(userA.userId), []);
+    assert.deepEqual(await listPendingFixReviews(userB.userId), []);
+    assert.deepEqual(await listPendingFixReviews(""), []);
+    const staffQueue = await listPendingFixReviews(adminId);
+    assert.equal(staffQueue.length, 1);
+    assert.equal(staffQueue[0].findingTitle, "Weak metadata");
+    assert.equal(staffQueue[0].website, "https://example.test");
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    assert.deepEqual(await listPendingFixReviews(adminId), []);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+  }
   db.close();
 });
 
@@ -552,7 +566,7 @@ test("staff queue only previews proposal versions belonging to the fix organizat
     assert.equal((await saveProposal(proposalRequest(draft))).status, 201);
     assert.equal((await saveProposal(proposalRequest({ ...draft, proposedText: revised }))).status, 201);
     const preview = async () => {
-      const item = (await listPendingFixReviews()).find((entry) => entry.id === fixId);
+      const item = (await listPendingFixReviews(staff.userId)).find((entry) => entry.id === fixId);
       assert.ok(item);
       return [item.proposalVersion, item.proposedText];
     };
