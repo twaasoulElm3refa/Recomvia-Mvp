@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { POST } from "../app/api/monitoring/control/route";
 import { ensureWorkspace } from "../db/product";
-import { claimMonitoringJob, scheduleMonitoring } from "../db/analysis";
+import { claimMonitoringJob, releaseMonitoringJob, scheduleMonitoring } from "../db/analysis";
 import { listMonitoringSchedulesForUser, setMonitoringScheduleState } from "../db/monitoring-controls";
 import { analysisPolicy, analysisProjectKey } from "../lib/analysis-policy";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
@@ -373,5 +373,37 @@ test("monitoring list hides foreign scan references without changing saved sched
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
   } finally {
     sqlite.close();
+  }
+});
+
+test("a stale monitoring lease cannot release or pause a reassigned schedule", async () => {
+  for (const field of ["organization_id", "user_id"] as const) {
+    const { sqlite, workspace } = await seed();
+    try {
+      const other = await ensureWorkspace(userB);
+      const job = await claimMonitoringJob();
+      assert.ok(job);
+      assert.equal(job.id, id);
+      const replacement = field === "organization_id" ? other.organizationId : userB.userId;
+      const original = field === "organization_id" ? workspace.organizationId : userA.userId;
+      sqlite.prepare(`UPDATE monitoring_schedules SET ${field} = ? WHERE id = ?`).run(replacement, id);
+      const snapshot = () => sqlite.prepare(
+        "SELECT state, next_run_at, last_status, lease_token, lease_until, updated_at FROM monitoring_schedules WHERE id = ?",
+      ).get(id);
+      const before = { ...snapshot() };
+      await releaseMonitoringJob(job, "subscription_required", true);
+      assert.deepEqual({ ...snapshot() }, before, field);
+      sqlite.prepare(`UPDATE monitoring_schedules SET ${field} = ? WHERE id = ?`).run(original, id);
+      await releaseMonitoringJob(job, "subscription_required", true);
+      const after = snapshot();
+      assert.equal(after?.state, "paused", field);
+      assert.equal(after?.last_status, "subscription_required", field);
+      assert.equal(after?.lease_token, null, field);
+      assert.equal(after?.lease_until, null, field);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+    } finally {
+      sqlite.close();
+    }
   }
 });
