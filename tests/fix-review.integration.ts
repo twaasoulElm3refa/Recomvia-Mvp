@@ -526,3 +526,57 @@ test("proposal decision reads and replays reject inconsistent organization or fi
     db.close();
   }
 });
+
+test("staff queue only previews proposal versions belonging to the fix organization", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staff = {
+    userId: "staff-queue-scope",
+    email: "queue-staff@example.test", displayName: "Staff", fullName: "Review Staff",
+  };
+  const fixId = "review_review-finding-a";
+  const original = "Draft a clear description for the submitted public page.";
+  const revised = "Revised private proposal text for the scope regression.";
+  try {
+    assert.equal((await requestReview(request({
+      scanId: "review-scan-a", findingId: "review-finding-a",
+    }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const draft = {
+      fixId, scope: "Service page metadata",
+      proposedText: original,
+      rationale: "The saved finding shows incomplete metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    };
+    assert.equal((await saveProposal(proposalRequest(draft))).status, 201);
+    assert.equal((await saveProposal(proposalRequest({ ...draft, proposedText: revised }))).status, 201);
+    const preview = async () => {
+      const item = (await listPendingFixReviews()).find((entry) => entry.id === fixId);
+      assert.ok(item);
+      return [item.proposalVersion, item.proposedText];
+    };
+    assert.deepEqual(await preview(), [2, revised]);
+
+    // Simulate inconsistent foreign-key associations in an isolated restored snapshot.
+    db.exec(`
+      INSERT INTO users (id, email, display_name) VALUES ('target-test-b','b@example.test','Tester B');
+      INSERT INTO organizations (id, name, owner_user_id) VALUES ('review-org-b','Other Organization','target-test-b');
+    `);
+    db.prepare("UPDATE fix_proposal_versions SET organization_id = ? WHERE fix_id = ? AND version = 2")
+      .run("review-org-b", fixId);
+    assert.deepEqual(await preview(), [1, original]);
+    db.prepare("UPDATE fix_proposal_versions SET organization_id = ? WHERE fix_id = ? AND version = 1")
+      .run("review-org-b", fixId);
+    assert.deepEqual(await preview(), [null, null]);
+
+    db.prepare("UPDATE fix_proposal_versions SET organization_id = ? WHERE fix_id = ?")
+      .run("review-org-a", fixId);
+    assert.deepEqual(await preview(), [2, revised]);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_versions").get()?.n, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});

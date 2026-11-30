@@ -192,8 +192,11 @@ export async function listPendingFixReviews(): Promise<Array<{
            finding.title AS findingTitle, finding.explanation,
            finding.evidence, finding.source_url AS sourceUrl,
            finding.severity, f.created_at AS createdAt, f.status,
-           (SELECT MAX(version) FROM fix_proposal_versions WHERE fix_id = f.id) AS proposalVersion,
-           (SELECT proposed_text FROM fix_proposal_versions WHERE fix_id = f.id ORDER BY version DESC LIMIT 1) AS proposedText
+           (SELECT MAX(version) FROM fix_proposal_versions
+            WHERE fix_id = f.id AND organization_id = f.organization_id) AS proposalVersion,
+           (SELECT proposed_text FROM fix_proposal_versions
+            WHERE fix_id = f.id AND organization_id = f.organization_id
+            ORDER BY version DESC LIMIT 1) AS proposedText
     FROM fixes f
     JOIN organizations o ON o.id = f.organization_id
     JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
