@@ -92,8 +92,10 @@ export async function GET(request: Request) {
     // Report IDs must be unambiguous and bounded before an account-scoped database read.
     if (selectors.length !== 1 || !/^[a-zA-Z0-9_-]{1,100}$/.test(selectors[0]))
       return json({ code: "invalid_input" }, 400);
-    const report = await getReportForUser(user.userId, selectors[0]);
-    if (!report) return json({ code: "not_found" }, 404);
+    const scanId = selectors[0];
+    const report = await getReportForUser(user.userId, scanId);
+    // Never serialize a private report returned for a different scan.
+    if (!report || report.scan.id !== scanId) return json({ code: "not_found" }, 404);
     return json({ scan: report.scan, entitlement: report.entitlement });
   } catch {
     // Do not turn an identity or report-store outage into a missing report
