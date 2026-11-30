@@ -85,7 +85,14 @@ export async function POST(request: Request) {
   try {
     const result = await requestFindingReview(user.userId, scanId, findingId);
     return json({
-      ...result,
+      // Only expose the established customer-facing review contract.
+      request: {
+        id: result.request.id,
+        findingId: result.request.findingId,
+        status: result.request.status,
+        createdAt: result.request.createdAt,
+      },
+      alreadyRequested: result.alreadyRequested,
       executionEnabled: false,
       approved: false,
       creditsCharged: 0,
