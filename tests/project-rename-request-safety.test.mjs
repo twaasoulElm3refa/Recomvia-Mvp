@@ -23,7 +23,14 @@ new Function("require", "module", "exports", compiled)((name) => {
     ProjectSlotError: class ProjectSlotError extends Error {},
     renameProjectSlot: async (...args) => {
       writes.push(args);
-      return { projectId: args[1], displayName: args[3], changed: true };
+      return {
+        projectId: args[1], displayName: args[3], changed: args[2] !== args[3],
+        organizationId: "private-organization",
+        projectKey: "private-project-key",
+        auditMetadata: { actor: "private-actor" },
+        quotasReset: true,
+        projectKeyUnchanged: false,
+      };
     },
   };
   throw new Error("Unexpected import " + name);
@@ -376,4 +383,23 @@ test("project rename keeps authentication rejection private when transport cance
   } finally {
     authenticated = true;
   }
+});
+
+test("project rename never exposes internal fields for changed or unchanged labels", async () => {
+  const before = writes.length;
+  for (const changed of [true, false]) {
+    const displayName = changed ? "مشروع الرياض" : validData.expectedName;
+    const response = await POST(request(JSON.stringify({ ...validData, displayName })));
+    assert.equal(response.status, 200);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(await response.json(), {
+      projectId: validData.projectId, displayName, changed,
+      projectKeyUnchanged: true, quotasReset: false,
+    });
+    assert.deepEqual(writes.at(-1), [
+      { userId: "owner" }, validData.projectId, validData.expectedName, displayName,
+    ]);
+  }
+  assert.equal(writes.length, before + 2);
 });
