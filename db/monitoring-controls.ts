@@ -37,9 +37,10 @@ function targetName(value: string) {
 export async function listMonitoringSchedulesForUser(userId: string): Promise<MonitoringScheduleSummary[]> {
   const rows = await database().prepare(`
     SELECT m.id, m.target_json AS targetJson, m.state, m.next_run_at AS nextRunAt,
-           m.last_status AS lastStatus, m.last_scan_id AS lastScanId, m.lease_until AS leaseUntil
+           m.last_status AS lastStatus, last_scan.id AS lastScanId, m.lease_until AS leaseUntil
     FROM monitoring_schedules m
     JOIN organization_members member ON member.organization_id = m.organization_id
+    LEFT JOIN scans last_scan ON last_scan.id = m.last_scan_id AND last_scan.organization_id = m.organization_id
     WHERE member.user_id = ?
     ORDER BY m.updated_at DESC, m.id
     LIMIT 50
