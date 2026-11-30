@@ -79,8 +79,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     }
   }
 
-  const { id: rawId } = await context.params;
-  if (!/^[1-9][0-9]*$/.test(rawId) || rawId.length > 15) {
+  let rawId: unknown;
+  try {
+    ({ id: rawId } = await context.params);
+  } catch {
+    // Route resolution can fail before the upload is read. Keep the error
+    // private and release the unread body without attempting a staff write.
+    return rejectUpload(request, "Support is temporarily unavailable.", 503);
+  }
+  if (typeof rawId !== "string" || !/^[1-9][0-9]*$/.test(rawId) || rawId.length > 15) {
     return rejectUpload(request, "Invalid ticket.", 400);
   }
   const id = Number(rawId);

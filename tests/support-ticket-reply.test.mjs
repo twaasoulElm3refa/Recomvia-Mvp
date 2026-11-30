@@ -401,3 +401,59 @@ test("staff identity rejections release unread uploads without waiting for trans
   assert.equal(recovered.status, 200);
   assert.equal(writes.length, before + 1);
 });
+
+test("staff reply selector resolution failures stay private and release unread uploads", async () => {
+  const before = writes.length;
+  const contexts = [
+    { get params() { throw new Error("private route resolution diagnostic"); } },
+    { get params() { return Promise.reject(new Error("private asynchronous route diagnostic")); } },
+  ];
+  for (const failedContext of contexts) {
+    let reads = 0;
+    let cancelled = false;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const req = streamRequest(new ReadableStream({
+      pull() { reads++; },
+      cancel() { cancelled = true; return cleanup; },
+    }, { highWaterMark: 0 }));
+    const pending = POST(req, failedContext);
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "selector failure must not await transport cleanup");
+      assert.equal(response.status, 503);
+      assert.deepEqual(await response.json(), { error: "Support is temporarily unavailable." });
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(cancelled, true);
+      assert.equal(reads, 0);
+      assert.equal(writes.length, before);
+    } finally {
+      finishCleanup();
+      await pending;
+    }
+  }
+  const reply = "شكرًا لتواصلك معنا، سنراجع التقرير.";
+  const recovered = await POST(request(JSON.stringify({ reply })), context());
+  assert.equal(recovered.status, 200);
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
+});
+
+test("staff reply rejects non-string selectors without reading or writing", async () => {
+  const before = writes.length;
+  for (const id of [12, ["12"], undefined, null]) {
+    let reads = 0;
+    let cancelled = false;
+    const req = streamRequest(new ReadableStream({
+      pull() { reads++; },
+      cancel() { cancelled = true; },
+    }, { highWaterMark: 0 }));
+    const response = await POST(req, { params: Promise.resolve({ id }) });
+    assert.equal(response.status, 400);
+    assert.deepEqual(await response.json(), { error: "Invalid ticket." });
+    assert.equal(cancelled, true);
+    assert.equal(reads, 0);
+    assert.equal(writes.length, before);
+  }
+});
