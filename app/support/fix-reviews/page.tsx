@@ -20,7 +20,7 @@ export default async function FixReviewInboxPage() {
   const user = await requireAuthenticatedUser();
   if (!env.RECOMVIA_ADMIN_USER_ID || env.RECOMVIA_ADMIN_USER_ID !== user.userId) notFound();
   const [requests, proposalHistory] = await Promise.all([
-    listPendingFixReviews(),
+    listPendingFixReviews(user.userId),
     listFixProposalHistoryForStaff(user.userId),
   ]);
 
