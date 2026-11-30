@@ -16,8 +16,12 @@ export type FixReviewRequest = {
   decisionComment: string | null;
 };
 
-/** Only returns requests for a scan owned by the logged-in account. */
+/** Only returns requests for an eligible scan owned by the logged-in account. */
 export async function listFixReviewRequests(userId: string, scanId: string): Promise<FixReviewRequest[]> {
+  const report = await getReportForUser(userId, scanId);
+  if (!report || report.scan.id !== scanId || !report.entitlement.canViewFullReport ||
+      !report.entitlement.canUseFixCredits || !("findings" in report.scan) ||
+      report.scan.status !== "completed" || report.scan.readinessScore === null || !report.scan.siteId) return [];
   const result = await database().prepare(`
     SELECT f.id, f.finding_id AS findingId, f.status, f.created_at AS createdAt,
            proposal.id AS proposalId, proposal.version AS proposalVersion,
