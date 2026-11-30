@@ -339,3 +339,39 @@ test("monitoring controls cannot mutate a schedule reassigned after the authoriz
     }
   }
 });
+
+test("monitoring list hides foreign scan references without changing saved schedules", async () => {
+  const { sqlite, workspace } = await seed();
+  try {
+    const other = await ensureWorkspace(userB);
+    const insertScan = sqlite.prepare(`
+      INSERT INTO scans
+        (id,organization_id,site_id,requested_by_user_id,status,scan_kind,
+         methodology_version,language,country,source_url,cache_key)
+      VALUES (?,?,NULL,?,'completed','entity_visibility',
+              'entity-visibility-v1','en','Global','',?)
+    `);
+    insertScan.run("monitor-own-scan", workspace.organizationId, userA.userId, "monitor-own-cache");
+    insertScan.run("monitor-foreign-scan", other.organizationId, userB.userId, "monitor-foreign-cache");
+    const setLastScan = sqlite.prepare("UPDATE monitoring_schedules SET last_scan_id = ? WHERE id = ?");
+    setLastScan.run("monitor-own-scan", id);
+    assert.equal((await listMonitoringSchedulesForUser(userA.userId))[0]?.lastScanId, "monitor-own-scan");
+
+    setLastScan.run("monitor-foreign-scan", id);
+    const schedules = await listMonitoringSchedulesForUser(userA.userId);
+    assert.equal(schedules.length, 1);
+    assert.equal(schedules[0].id, id);
+    assert.equal(schedules[0].lastScanId, null);
+    assert.deepEqual(await listMonitoringSchedulesForUser(userB.userId), []);
+    assert.equal(sqlite.prepare("SELECT last_scan_id FROM monitoring_schedules WHERE id = ?").get(id)?.last_scan_id,
+      "monitor-foreign-scan");
+
+    setLastScan.run("monitor-own-scan", id);
+    assert.equal((await listMonitoringSchedulesForUser(userA.userId))[0]?.lastScanId, "monitor-own-scan");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 2);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
