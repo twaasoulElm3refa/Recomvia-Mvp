@@ -99,6 +99,7 @@ export async function setMonitoringScheduleState(
   // An already-leased run may finish; pausing prevents *future* job claims.
   // In this transaction, changes() reflects the preceding guarded UPDATE.
   // A concurrent request that loses that update must not write an audit event.
+  // Bind the organization from the authorized snapshot to both statements.
   const [updated] = await databaseRef.batch([
     databaseRef.prepare(`
       UPDATE monitoring_schedules SET state = ?,
@@ -106,7 +107,7 @@ export async function setMonitoringScheduleState(
           WHEN ? = 'active' AND next_run_at <= datetime('now')
           THEN datetime('now', '+1 day') ELSE next_run_at END,
         updated_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND state = ?
+      WHERE id = ? AND organization_id = ? AND state = ?
         AND EXISTS (
           SELECT 1 FROM organization_members member
           WHERE member.organization_id = monitoring_schedules.organization_id
@@ -119,18 +120,18 @@ export async function setMonitoringScheduleState(
             AND sub.status IN ('active', 'trialing')
             AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
         ))
-    `).bind(desired, desired, scheduleId, existing.state, userId, desired),
+    `).bind(desired, desired, scheduleId, existing.organizationId, existing.state, userId, desired),
     databaseRef.prepare(`
       INSERT INTO audit_logs
         (id, organization_id, actor_user_id, action, target_type, target_id, metadata_json)
       SELECT ?, m.organization_id, ?, ?, 'monitoring_schedule', m.id, ?
       FROM monitoring_schedules m
       JOIN organization_members member ON member.organization_id = m.organization_id
-      WHERE m.id = ? AND member.user_id = ? AND m.state = ?
+      WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ? AND m.state = ?
         AND changes() = 1
     `).bind(
       createId("audit"), userId, action === "pause" ? "monitoring_paused" : "monitoring_resumed",
-      JSON.stringify({ executionTriggered: false, action }), scheduleId, userId, desired,
+      JSON.stringify({ executionTriggered: false, action }), scheduleId, existing.organizationId, userId, desired,
     ),
   ]);
   if (updated.meta.changes === 0) throw new MonitoringControlError("not_found");
