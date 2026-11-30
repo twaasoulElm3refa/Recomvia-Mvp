@@ -11,27 +11,33 @@ const json = (data: unknown, status: number) => Response.json(data, {
   status, headers: { "Cache-Control": "no-store", "X-Content-Type-Options": "nosniff" },
 });
 
+// Release rejected uploads before reading them; transport cleanup cannot delay the reply.
+function rejectUpload(request: Request, code: string, status: number) {
+  void request.body?.cancel().catch(() => undefined);
+  return json({ code }, status);
+}
+
 export async function POST(request: Request) {
   let user: Awaited<ReturnType<typeof getAuthenticatedUser>>;
   try {
     user = await getAuthenticatedUser();
   } catch {
     // Do not read or record a planning decision if identity lookup fails.
-    return json({ code: "temporarily_unavailable" }, 503);
+    return rejectUpload(request, "temporarily_unavailable", 503);
   }
-  if (!user) return json({ code: "sign_in" }, 401);
+  if (!user) return rejectUpload(request, "sign_in", 401);
   const origin = request.headers.get("origin");
-  if (!origin || origin !== new URL(request.url).origin) return json({ code: "invalid_origin" }, 403);
+  if (!origin || origin !== new URL(request.url).origin) return rejectUpload(request, "invalid_origin", 403);
   if (!/^application\/json(?:\s*;|\s*$)/i.test(request.headers.get("content-type") ?? ""))
-    return json({ code: "invalid_request" }, 415);
+    return rejectUpload(request, "invalid_request", 415);
 
   // Bound approval/comment submissions before parsing or any database writes.
   // 4 KiB accommodates permitted Unicode comments and identifiers.
   const maxBodyBytes = 4_096;
   const declaredLength = request.headers.get("content-length");
   if (declaredLength !== null) {
-    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return json({ code: "invalid_request" }, 400);
-    if (Number(declaredLength) > maxBodyBytes) return json({ code: "invalid_request" }, 413);
+    if (!/^(0|[1-9]\d*)$/.test(declaredLength)) return rejectUpload(request, "invalid_request", 400);
+    if (Number(declaredLength) > maxBodyBytes) return rejectUpload(request, "invalid_request", 413);
   }
 
   let body: unknown;
