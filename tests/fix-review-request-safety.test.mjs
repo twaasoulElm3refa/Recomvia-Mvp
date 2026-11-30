@@ -10,6 +10,7 @@ const compiled = ts.transpileModule(readFileSync("app/api/fix-reviews/route.ts",
 let user = { userId: "customer-1" };
 let identityUnavailable = false;
 const writes = [];
+let alreadyRequested = false;
 class FixReviewNotAllowed extends Error {}
 const loaded = { exports: {} };
 new Function("require", "module", "exports", compiled)((name) => {
@@ -21,7 +22,15 @@ new Function("require", "module", "exports", compiled)((name) => {
     FixReviewNotAllowed,
     requestFindingReview: async (...args) => {
       writes.push(args);
-      return { request: { id: "review-1", status: "review_requested" }, alreadyRequested: false };
+      return {
+        request: {
+          id: "review-1", findingId: "finding_1", status: "review_requested",
+          createdAt: "2026-11-30 00:00:00", organizationId: "private-org",
+          internalAudit: "private-audit",
+        },
+        alreadyRequested, internalActor: "private-actor",
+        executionEnabled: true, approved: true, creditsCharged: 42,
+      };
     },
   };
   throw new Error("Unexpected import " + name);
@@ -262,4 +271,27 @@ test("early review rejection cancels unread uploads without awaiting transport c
   assert.equal(result.creditsCharged, 0);
   assert.equal(writes.length, before + 1);
   assert.deepEqual(writes.at(-1), ["customer-1", "scan-1", "finding_1"]);
+});
+
+test("new and repeated human review responses expose only the planning contract", async () => {
+  const before = writes.length;
+  try {
+    for (const repeated of [false, true]) {
+      alreadyRequested = repeated;
+      const response = await POST(request());
+      assert.equal(response.status, repeated ? 200 : 201);
+      privateResponse(response);
+      assert.deepEqual(await response.json(), {
+        request: {
+          id: "review-1", findingId: "finding_1", status: "review_requested",
+          createdAt: "2026-11-30 00:00:00",
+        },
+        alreadyRequested: repeated,
+        executionEnabled: false, approved: false, creditsCharged: 0,
+      });
+    }
+    assert.equal(writes.length, before + 2);
+  } finally {
+    alreadyRequested = false;
+  }
 });
