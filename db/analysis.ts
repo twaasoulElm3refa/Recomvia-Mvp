@@ -80,6 +80,6 @@ export async function releaseMonitoringJob(job: MonitoringJob, status: string, p
     last_status=CASE WHEN last_scan_id IS NOT ? THEN last_status ELSE ? END,
     state=CASE WHEN last_scan_id IS NOT ? THEN state WHEN ?=1 THEN 'paused' ELSE state END,
     next_run_at=CASE WHEN last_scan_id IS NOT ? OR ?='completed' THEN next_run_at ELSE datetime('now','+1 day') END,
-    updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=?`)
-    .bind(job.lastScanId, status.slice(0,80), job.lastScanId, Number(pause), job.lastScanId, status, job.id, job.leaseToken).run();
+    updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND organization_id=? AND user_id=?`)
+    .bind(job.lastScanId, status.slice(0,80), job.lastScanId, Number(pause), job.lastScanId, status, job.id, job.leaseToken, job.organizationId, job.userId).run();
 }
