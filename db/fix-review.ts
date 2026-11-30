@@ -148,6 +148,7 @@ export async function requestFindingReview(userId: string, scanId: string, findi
       FROM fixes f
       JOIN organization_members m ON m.organization_id = f.organization_id
       WHERE f.id = ? AND f.kind = 'finding_review' AND m.user_id = ?
+        AND changes() = 1
       ON CONFLICT(id) DO NOTHING
     `).bind(
       `audit_${id}`, userId,
