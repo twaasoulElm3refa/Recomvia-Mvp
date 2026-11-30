@@ -34,6 +34,7 @@ export async function listFixReviewRequests(userId: string, scanId: string): Pro
         ORDER BY version.version DESC LIMIT 1
       )
     LEFT JOIN fix_proposal_decisions decision ON decision.proposal_id = proposal.id
+      AND decision.fix_id = f.id AND decision.organization_id = f.organization_id
     WHERE s.id = ? AND m.user_id = ? AND f.kind = 'finding_review'
     ORDER BY f.created_at DESC
     LIMIT 100
@@ -73,6 +74,7 @@ export async function listFixProposalHistoryForScan(
     JOIN scans s ON s.id = f.scan_id AND s.organization_id = f.organization_id
     JOIN organization_members m ON m.organization_id = s.organization_id
     LEFT JOIN fix_proposal_decisions d ON d.proposal_id = p.id
+      AND d.fix_id = f.id AND d.organization_id = f.organization_id
     WHERE s.id = ? AND m.user_id = ? AND f.kind = 'finding_review'
     ORDER BY f.id ASC, p.version DESC
     LIMIT 200
@@ -93,6 +95,7 @@ export async function listFixProposalHistoryForStaff(
     FROM fix_proposal_versions p
     JOIN fixes f ON f.id = p.fix_id AND f.organization_id = p.organization_id
     LEFT JOIN fix_proposal_decisions d ON d.proposal_id = p.id
+      AND d.fix_id = f.id AND d.organization_id = f.organization_id
     WHERE f.kind = 'finding_review'
       AND f.status IN ('review_requested', 'proposal_ready', 'proposal_reviewed', 'changes_requested')
     ORDER BY p.created_at DESC, p.version DESC
@@ -371,8 +374,9 @@ export async function recordFixProposalDecision(
     SELECT d.id, d.proposal_id AS proposalId, d.decision, d.comment,
            d.actor_user_id AS actorUserId, d.created_at AS createdAt
     FROM fix_proposal_decisions d
-    JOIN fixes f ON f.id = d.fix_id
+    JOIN fixes f ON f.id = d.fix_id AND f.organization_id = d.organization_id
     JOIN fix_proposal_versions p ON p.id = d.proposal_id
+      AND p.fix_id = f.id AND p.organization_id = f.organization_id
     JOIN organization_members m ON m.organization_id = f.organization_id
     WHERE d.id = ? AND d.proposal_id = ? AND f.scan_id = ?
       AND p.version = (SELECT MAX(v.version) FROM fix_proposal_versions v WHERE v.fix_id = f.id)
