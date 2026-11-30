@@ -378,3 +378,56 @@ test("Fix Center export is account-scoped, no-store and includes only saved prop
     db.close();
   }
 });
+
+test("rejected decision replays cannot change status or recreate an audit from an existing decision", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staff = {
+    userId: "staff-replay-guard",
+    email: "replay-staff@example.test", displayName: "Staff", fullName: "Review Staff",
+  };
+  const fixId = "review_review-finding-a";
+  try {
+    assert.equal((await requestReview(request({
+      scanId: "review-scan-a", findingId: "review-finding-a",
+    }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const draft = await saveProposal(proposalRequest({
+      fixId, scope: "Service page metadata",
+      proposedText: "Draft a clear description for the submitted service.",
+      rationale: "The stored evidence shows missing useful metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    }));
+    assert.equal(draft.status, 201);
+    const { proposal } = await draft.json() as { proposal: { id: string } };
+    state.user = userA;
+    const payload = {
+      scanId: "review-scan-a", proposalId: proposal.id, decision: "accepted_for_planning",
+    };
+    assert.equal((await decideOnProposal(decisionRequest(payload))).status, 201);
+    assert.equal((await decideOnProposal(decisionRequest(payload))).status, 200);
+    assert.equal(db.prepare("SELECT status FROM fixes WHERE id = ?").get(fixId)?.status, "proposal_reviewed");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_proposal_decision'").get()?.n, 1);
+
+    // Simulate an inconsistent restored snapshot in the disposable fixture.
+    // An existing immutable decision must not authorize any replay side effects.
+    db.prepare("UPDATE fixes SET status = 'proposal_ready' WHERE id = ?").run(fixId);
+    db.exec("DELETE FROM audit_logs WHERE action = 'fix_proposal_decision'");
+    const before = db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId);
+    const conflict = await decideOnProposal(decisionRequest({
+      ...payload, decision: "changes_requested", comment: "Please revise the proposed wording.",
+    }));
+    assert.equal(conflict.status, 409);
+    assert.deepEqual(db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId), before);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_proposal_decision'").get()?.n, 0);
+    assert.equal((await decideOnProposal(decisionRequest(payload))).status, 200);
+    assert.deepEqual(db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId), before);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_proposal_decision'").get()?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
