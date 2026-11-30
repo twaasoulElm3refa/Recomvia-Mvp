@@ -98,6 +98,40 @@ test("paid owner can request review exactly once, retaining zero charges and a s
   db.close();
 });
 
+test("review reader hides saved proposals when Fix Center entitlement expires and restores them on renewal", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const scanId = "review-scan-a";
+  const staff = { userId: "staff-reader-entitlement", email: "reader-staff@example.test",
+    displayName: "Staff", fullName: "Review Staff" };
+  try {
+    assert.equal((await requestReview(request({ scanId, findingId: "review-finding-a" }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    assert.equal((await saveProposal(proposalRequest({
+      fixId: "review_review-finding-a",
+      scope: "Service page metadata",
+      proposedText: "Draft a clear description based on the stored evidence.",
+      rationale: "The saved finding identifies missing useful metadata.",
+      rollbackPlan: "Restore the verified original metadata from backup.",
+    }))).status, 201);
+    state.user = userA;
+    const before = await listFixReviewRequests(userA.userId, scanId);
+    assert.equal(before.length, 1);
+    assert.equal(before[0].proposalVersion, 1);
+    db.exec("UPDATE subscriptions SET current_period_end = '2000-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+    assert.deepEqual(await listFixReviewRequests(userA.userId, scanId), []);
+    db.exec("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+    assert.deepEqual(await listFixReviewRequests(userA.userId, scanId), before);
+    assert.deepEqual(await listFixReviewRequests(userB.userId, scanId), []);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_versions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
+
 test("free users and failed findings are never eligible", async () => {
   const db = createFixture(false, false);
   seed(db, false);
