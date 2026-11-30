@@ -628,3 +628,56 @@ test("staff queue only previews proposal versions belonging to the fix organizat
     db.close();
   }
 });
+
+test("staff proposal drafting rejects inconsistent review targets without modifying saved state", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staff = {
+    userId: "staff-target-integrity", email: "target-staff@example.test",
+    displayName: "Staff", fullName: "Review Staff",
+  };
+  const fixId = "review_review-finding-a";
+  try {
+    assert.equal((await requestReview(request({
+      scanId: "review-scan-a", findingId: "review-finding-a",
+    }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const draft = {
+      fixId, scope: "Service page metadata",
+      proposedText: "Draft a precise description for the submitted service.",
+      rationale: "The saved finding identifies incomplete metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    };
+    assert.equal((await saveProposal(proposalRequest(draft))).status, 201);
+    db.exec(`
+      INSERT INTO sites (id, organization_id, host, normalized_url, display_name)
+      VALUES ('review-site-other', 'review-org-a', 'other.test', 'https://other.test', 'Other');
+    `);
+    const before = db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId);
+    // Valid individual foreign keys can still point to inconsistent review targets.
+    for (const [corrupt, restore] of [
+      ["UPDATE fixes SET site_id = 'review-site-other' WHERE id = ?", "UPDATE fixes SET site_id = 'review-site-a' WHERE id = ?"],
+      ["UPDATE fixes SET finding_id = 'review-finding-passed' WHERE id = ?", "UPDATE fixes SET finding_id = 'review-finding-a' WHERE id = ?"],
+    ]) {
+      db.prepare(corrupt).run(fixId);
+      assert.equal((await saveProposal(proposalRequest(draft))).status, 404);
+      assert.deepEqual(db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId), before);
+      db.prepare(restore).run(fixId);
+    }
+    db.exec("UPDATE scans SET readiness_score = NULL WHERE id = 'review-scan-a'");
+    assert.equal((await saveProposal(proposalRequest(draft))).status, 404);
+    assert.deepEqual(db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId), before);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_versions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_proposal_drafted'").get()?.n, 1);
+    db.exec("UPDATE scans SET readiness_score = 70 WHERE id = 'review-scan-a'");
+    const restored = await saveProposal(proposalRequest(draft));
+    assert.equal(restored.status, 201);
+    const body = await restored.json() as { proposal: { version: number } };
+    assert.equal(body.proposal.version, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
