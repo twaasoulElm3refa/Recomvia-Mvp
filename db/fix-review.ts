@@ -260,8 +260,14 @@ export async function createFixProposalVersion(
         COALESCE((SELECT MAX(version) FROM fix_proposal_versions WHERE fix_id = fix.id), 0) + 1,
         ?, ?, ?, ?, ?
       FROM fixes fix
+      JOIN scans scan ON scan.id = fix.scan_id AND scan.organization_id = fix.organization_id
+      JOIN sites site ON site.id = fix.site_id AND site.organization_id = fix.organization_id
+        AND site.id = scan.site_id
+      JOIN scan_findings finding ON finding.id = fix.finding_id AND finding.scan_id = scan.id
       WHERE fix.id = ? AND fix.kind = 'finding_review'
         AND fix.status IN ('review_requested','proposal_ready','proposal_reviewed','changes_requested')
+        AND scan.status = 'completed' AND scan.readiness_score IS NOT NULL
+        AND finding.status != 'pass'
     `).bind(
       id, draft.scope, draft.proposedText, draft.rationale,
       draft.rollbackPlan, authorUserId, fixId,
