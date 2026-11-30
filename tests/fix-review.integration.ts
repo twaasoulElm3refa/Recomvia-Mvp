@@ -718,3 +718,58 @@ test("staff queue hides inconsistent or ineligible review targets without changi
     db.close();
   }
 });
+
+
+test("customer decisions and replays reject inconsistent review targets without side effects", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const staff = {
+    userId: "staff-customer-target", email: "customer-target@example.test",
+    displayName: "Staff", fullName: "Review Staff",
+  };
+  const fixId = "review_review-finding-a";
+  try {
+    assert.equal((await requestReview(request({
+      scanId: "review-scan-a", findingId: "review-finding-a",
+    }))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const drafted = await saveProposal(proposalRequest({
+      fixId, scope: "Service page metadata",
+      proposedText: "Draft a precise description for the submitted service.",
+      rationale: "The saved finding identifies incomplete metadata.",
+      rollbackPlan: "Restore the verified original description.",
+    }));
+    assert.equal(drafted.status, 201);
+    const { proposal } = await drafted.json() as { proposal: { id: string } };
+    state.user = userA;
+    const payload = { scanId: "review-scan-a", proposalId: proposal.id, decision: "accepted_for_planning" };
+    db.exec(`
+      INSERT INTO sites (id, organization_id, host, normalized_url, display_name)
+      VALUES ('review-site-other', 'review-org-a', 'other.test', 'https://other.test', 'Other');
+    `);
+    const corruptions = [
+      ["UPDATE fixes SET site_id = 'review-site-other' WHERE id = ?", "UPDATE fixes SET site_id = 'review-site-a' WHERE id = ?"],
+      ["UPDATE fixes SET finding_id = 'review-finding-passed' WHERE id = ?", "UPDATE fixes SET finding_id = 'review-finding-a' WHERE id = ?"],
+    ];
+    for (const expectedCount of [0, 1]) {
+      const before = db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId);
+      const audits = db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get();
+      for (const [corrupt, restore] of corruptions) {
+        db.prepare(corrupt).run(fixId);
+        assert.equal((await decideOnProposal(decisionRequest(payload))).status, 409);
+        assert.deepEqual(db.prepare("SELECT status, updated_at FROM fixes WHERE id = ?").get(fixId), before);
+        assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, expectedCount);
+        assert.deepEqual(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get(), audits);
+        db.prepare(restore).run(fixId);
+      }
+      assert.equal((await decideOnProposal(decisionRequest(payload))).status, expectedCount === 0 ? 201 : 200);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs WHERE action = 'fix_proposal_decision'").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
