@@ -24,6 +24,7 @@ let claimFailure = false;
 let releaseFailure = false;
 let releaseAttempts = 0;
 let digests = 0;
+let digestFailure = null;
 let pendingJob = null;
 let scanResponse = null;
 const releases = [];
@@ -31,6 +32,8 @@ const crypto = {
   subtle: {
     digest: (...args) => {
       digests++;
+      if (digestFailure === "sync") throw new Error("private crypto diagnostics");
+      if (digestFailure === "async") return Promise.reject(new Error("private crypto diagnostics"));
       return webcrypto.subtle.digest(...args);
     },
   },
@@ -225,4 +228,43 @@ test("bounded monitor outcomes preserve recognized decisions and Unicode", async
   assert.equal(await monitoringScanStatus(Response.json({
     code: "subscription_required",
   }, { status: 200 })), "monitor_failed");
+});
+
+
+test("monitor authentication digest outage fails closed without holding uploads or claiming jobs", async () => {
+  const before = [claimCalls, scanCalls, releaseAttempts];
+  for (const mode of ["sync", "async"]) {
+    digestFailure = mode;
+    let pulls = 0;
+    let cancelled = 0;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const body = new ReadableStream({
+      pull() { pulls++; },
+      cancel() { cancelled++; return cleanup; },
+    }, { highWaterMark: 0 });
+    const upload = new Request("https://recomvia.test/api/internal/monitor", {
+      method: "POST",
+      headers: { Authorization: "Bearer " + env.MONITORING_SECRET },
+      body, duplex: "half",
+    });
+    const pending = POST(upload);
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "crypto failure must not wait for transport cleanup");
+      privateResponse(response, 503);
+      assert.deepEqual(await response.json(), { code: "monitor_unavailable" });
+      assert.equal(pulls, 0);
+      assert.equal(cancelled, 1);
+      assert.deepEqual([claimCalls, scanCalls, releaseAttempts], before);
+    } finally {
+      finishCleanup();
+      digestFailure = null;
+      await pending;
+    }
+  }
+  const recovery = await POST(request("Bearer " + env.MONITORING_SECRET));
+  privateResponse(recovery, 200);
+  assert.deepEqual(await recovery.json(), { processed: 0 });
+  assert.deepEqual([claimCalls, scanCalls, releaseAttempts], [before[0] + 1, before[1], before[2]]);
 });
