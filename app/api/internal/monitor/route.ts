@@ -26,9 +26,14 @@ export async function POST(request: Request) {
   }
   // Digest first: compare fixed-length values without logging either credential.
   const digest = async (text: string) => new Uint8Array(await crypto.subtle.digest("SHA-256", new TextEncoder().encode(text)));
-  const [a, b] = await Promise.all([digest(supplied), digest(expected)]);
-  let difference = 0; for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
-  if (difference) return reject(request, "unauthorized", 401);
+  try {
+    const [a, b] = await Promise.all([digest(supplied), digest(expected)]);
+    let difference = 0; for (let i = 0; i < a.length; i++) difference |= a[i] ^ b[i];
+    if (difference) return reject(request, "unauthorized", 401);
+  } catch {
+    // Authentication infrastructure failure must not claim a lease or expose diagnostics.
+    return reject(request, "monitor_unavailable", 503);
+  }
   // The authenticated scheduler sends only a Bearer credential, never a payload.
   // Reject unexpected uploads before claiming a lease or starting billable work.
   const length = request.headers.get("content-length");
