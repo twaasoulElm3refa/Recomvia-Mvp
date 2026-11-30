@@ -301,23 +301,23 @@ test("completed staff proposal clears its deadline and remains a free planning d
   }
 });
 
-test("staff proposal identity outages reject drafts before request access or writes and recover", async () => {
+test("staff proposal identity outages cancel drafts before body pulls or writes and recover", async () => {
   const beforeWorkspaces = workspaces;
   const beforeSaves = saves.length;
-  let requestReads = 0;
-  const blocked = new Proxy(request(), {
-    get() {
-      requestReads++;
-      throw new Error("request must not be read");
-    },
-  });
+  let pulls = 0;
+  let cancelled = false;
+  const blocked = request(new ReadableStream({
+    pull() { pulls++; },
+    cancel() { cancelled = true; },
+  }, { highWaterMark: 0 }));
   identityUnavailable = true;
   try {
     const response = await POST(blocked);
     assert.equal(response.status, 503);
     assertPrivate(response);
     assert.deepEqual(await response.json(), { code: "temporarily_unavailable" });
-    assert.equal(requestReads, 0);
+    assert.equal(pulls, 0);
+    assert.equal(cancelled, true);
     assert.equal(workspaces, beforeWorkspaces);
     assert.equal(saves.length, beforeSaves);
   } finally {
@@ -338,4 +338,74 @@ test("staff proposal identity outages reject drafts before request access or wri
     { scope, proposedText: draft.proposedText,
       rationale: draft.rationale, rollbackPlan: draft.rollbackPlan },
   ]);
+});
+
+test("staff proposal preflight rejections release unread drafts without waiting for transport cleanup", async () => {
+  const initialWorkspaces = workspaces;
+  const initialSaves = saves.length;
+  const cases = [
+    [{}, null, false, 401, "sign_in"],
+    [{}, { userId: "unrelated-user" }, false, 404, "not_found"],
+    [{}, { userId: "staff-owner" }, true, 503, "temporarily_unavailable"],
+    [{ Origin: "https://foreign.test" }, { userId: "staff-owner" }, false, 403, "invalid_origin"],
+    [{ "Content-Type": "text/plain" }, { userId: "staff-owner" }, false, 415, "invalid_request"],
+    [{ "Content-Length": "01" }, { userId: "staff-owner" }, false, 400, "invalid_request"],
+    [{ "Content-Length": "24577" }, { userId: "staff-owner" }, false, 413, "invalid_request"],
+  ];
+  for (const [headers, identity, outage, status, code] of cases) {
+    user = identity;
+    identityUnavailable = outage;
+    let pulls = 0;
+    let cancelled = false;
+    let finishCleanup;
+    const cleanup = new Promise((resolve) => { finishCleanup = resolve; });
+    const body = new ReadableStream({
+      pull() { pulls++; },
+      cancel() { cancelled = true; return cleanup; },
+    }, { highWaterMark: 0 });
+    const pending = POST(request(body, headers));
+    try {
+      const response = await Promise.race([pending, new Promise((resolve) => setImmediate(() => resolve(null)))]);
+      assert.ok(response, "preflight must not await cancellation");
+      assert.equal(response.status, status);
+      assertPrivate(response);
+      assert.deepEqual(await response.json(), { code });
+      assert.equal(cancelled, true);
+      assert.equal(pulls, 0);
+      assert.equal(workspaces, initialWorkspaces);
+      assert.equal(saves.length, initialSaves);
+    } finally {
+      finishCleanup();
+      user = { userId: "staff-owner" };
+      identityUnavailable = false;
+      await pending;
+    }
+  }
+  const response = await POST(request());
+  assert.equal(response.status, 201);
+  assert.deepEqual(await response.json(), {
+    proposal: { id: "proposal_1", version: 1 },
+    applied: false, approved: false, creditsCharged: 0,
+  });
+  assert.equal(workspaces, initialWorkspaces + 1);
+  assert.equal(saves.length, initialSaves + 1);
+});
+
+test("staff proposal rejection remains private when cancellation fails", async () => {
+  const initialWorkspaces = workspaces;
+  const initialSaves = saves.length;
+  user = { userId: "unrelated-user" };
+  try {
+    const body = new ReadableStream({
+      cancel() { return Promise.reject(new Error("private transport diagnostic")); },
+    }, { highWaterMark: 0 });
+    const response = await POST(request(body));
+    assert.equal(response.status, 404);
+    assertPrivate(response);
+    assert.deepEqual(await response.json(), { code: "not_found" });
+    assert.equal(workspaces, initialWorkspaces);
+    assert.equal(saves.length, initialSaves);
+  } finally {
+    user = { userId: "staff-owner" };
+  }
 });
