@@ -441,3 +441,64 @@ test("a stale monitoring outcome releases its lease without pausing or delaying 
     }
   }
 });
+
+test("monitoring controls reject an inconsistent legacy owner without mutating schedules", async () => {
+  const { sqlite, workspace } = await seed();
+  try {
+    await ensureWorkspace(userB);
+    const owner = sqlite.prepare("UPDATE organizations SET owner_user_id=? WHERE id=?");
+    const snapshot = () => ({ ...sqlite.prepare("SELECT state, next_run_at, updated_at FROM monitoring_schedules WHERE id=?").get(id) });
+    const before = snapshot();
+    owner.run(userB.userId, workspace.organizationId);
+    assert.deepEqual(await listMonitoringSchedulesForUser(userA.userId), []);
+    for (const action of ["pause", "resume"] as const) {
+      await assert.rejects(setMonitoringScheduleState(userA.userId, id, action), /not_found/);
+    }
+    assert.deepEqual(snapshot(), before);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+    owner.run(userA.userId, workspace.organizationId);
+    assert.equal((await listMonitoringSchedulesForUser(userA.userId))[0]?.id, id);
+    assert.equal((await setMonitoringScheduleState(userA.userId, id, "pause")).changed, true);
+    assert.equal((await setMonitoringScheduleState(userA.userId, id, "resume")).changed, true);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
+
+test("monitoring mutations recheck owner identity in the guarded transaction", async () => {
+  for (const action of ["pause", "resume"] as const) {
+    const { sqlite, workspace } = await seed();
+    const db = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+    const originalBatch = db.batch.bind(db);
+    try {
+      await ensureWorkspace(userB);
+      sqlite.prepare("UPDATE monitoring_schedules SET state=? WHERE id=?")
+        .run(action === "pause" ? "active" : "paused", id);
+      const snapshot = () => ({ ...sqlite.prepare("SELECT state, next_run_at, updated_at FROM monitoring_schedules WHERE id=?").get(id) });
+      const before = snapshot();
+      const owner = sqlite.prepare("UPDATE organizations SET owner_user_id=? WHERE id=?");
+      let injected = false;
+      db.batch = async (statements) => {
+        injected = true;
+        owner.run(userB.userId, workspace.organizationId);
+        return originalBatch(statements);
+      };
+      await assert.rejects(setMonitoringScheduleState(userA.userId, id, action), /not_found/);
+      assert.equal(injected, true);
+      assert.deepEqual(snapshot(), before);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+      db.batch = originalBatch;
+      owner.run(userA.userId, workspace.organizationId);
+      assert.equal((await setMonitoringScheduleState(userA.userId, id, action)).changed, true);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+    } finally {
+      db.batch = originalBatch;
+      sqlite.close();
+    }
+  }
+});
