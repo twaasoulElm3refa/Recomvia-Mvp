@@ -1519,6 +1519,25 @@ test("planning decisions block duplicates and conflicting actions, preserve fail
 });
 
 
+test("a changed planning proposal gives actionable recovery without losing the customer comment", async () => {
+  const h = proposalDecisionHarness();
+  h.open(0).onClick();
+  const note = "يرجى مراجعة المقترح قبل اعتماده";
+  h.comment().onChange({ target: { value: note } });
+  h.changes().onClick();
+  h.pending[0].finish({ code: "proposal_changed" }, 409);
+  await settleAssistantFetch();
+  assert.match(h.alert(), /أعد تحميل الصفحة وراجع النسخة الأحدث/);
+  assert.equal(h.comment().value, note);
+  assert.equal(h.comment().disabled, false);
+  assert.equal(h.pending.length, 1, "never automatically resubmit a conflicting decision");
+  assert.equal(h.accept().disabled, false, "no false confirmation");
+  h.dialog().onOpenChange(false);
+  h.open(1).onClick();
+  assert.equal(h.alert(), undefined);
+  assert.equal(h.comment().value, "");
+});
+
 test("human review requests serialize submissions and reject callbacks from closed evidence dialogs", async () => {
   const h = proposalDecisionHarness([]);
   h.open(0).onClick();
