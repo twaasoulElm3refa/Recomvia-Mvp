@@ -941,3 +941,49 @@ test("monitoring never provisions a workspace after membership is removed follow
     assert.equal(requests.length, 24);
   });
 });
+
+for (const scenario of ["paused", "target changed", "lease replaced", "lease expired"] as const) test(`monitoring skips an obsolete claimed lease when ${scenario}`, async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    state.env.MONITORING_SECRET = secret;
+    const fixture = state.env.DB as { prepare: (query: string) => unknown };
+    const original = fixture.prepare;
+    const ledgerCount = count(db, "cost_ledger");
+    const schedule = () => ({ ...db.prepare("SELECT state, target_json, next_run_at, last_scan_id, last_status, lease_token, lease_until FROM monitoring_schedules").get()! });
+    let expected: ReturnType<typeof schedule> | undefined;
+    fixture.prepare = (query) => {
+      if (!expected && query.includes("SELECT 1 AS current_job FROM monitoring_schedules")) {
+        assert.ok(schedule().lease_token);
+        if (scenario === "paused")
+          db.exec("UPDATE monitoring_schedules SET state='paused'");
+        else if (scenario === "target changed")
+          db.exec("UPDATE monitoring_schedules SET target_json=target_json || ' '");
+        else if (scenario === "lease replaced")
+          db.exec("UPDATE monitoring_schedules SET lease_token='replacement', lease_until=datetime('now','+15 minutes')");
+        else
+          db.exec("UPDATE monitoring_schedules SET lease_until=datetime('now','-1 minute')");
+        expected = schedule();
+      }
+      return original.call(fixture, query);
+    };
+    try {
+      const result = await tick();
+      assert.equal(result.status, 200);
+      assert.deepEqual(await result.json(), { processed: 0 });
+      assert.ok(expected);
+      assert.deepEqual(schedule(), scenario === "lease replaced" ? expected : { ...expected, lease_token: null, lease_until: null });
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(count(db, "cost_ledger"), ledgerCount);
+      assert.equal(requests.length, 12);
+    } finally {
+      fixture.prepare = original;
+    }
+    db.exec("UPDATE monitoring_schedules SET state='active', lease_token=NULL, lease_until=NULL");
+    const fresh = await claimMonitoringJob();
+    assert.ok(fresh);
+    await releaseMonitoringJob(fresh, "monitor_failed");
+    assert.equal(schedule().lease_token, null);
+    assert.equal(requests.length, 12);
+  });
+});
