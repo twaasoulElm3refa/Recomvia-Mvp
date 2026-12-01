@@ -54,9 +54,13 @@ export function FixProposalForm({ fixId, currentVersion }: { fixId: string; curr
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ fixId, scope, proposedText, rationale, rollbackPlan }),
       });
-      const payload: { proposal?: { fixId?: string; version?: number }; applied?: boolean; approved?: boolean; creditsCharged?: number } = await response.json();
+      const payload: { proposal?: { fixId?: string; version?: number; scope?: string; proposedText?: string; rationale?: string; rollbackPlan?: string }; applied?: boolean; approved?: boolean; creditsCharged?: number } = await response.json();
       const version = payload.proposal?.version;
-      if (!response.ok || payload.proposal?.fixId !== fixId || typeof version !== "number" ||
+      // Only a creation response echoing the submitted, normalized draft may clear it.
+      if (response.status !== 201 || payload.proposal?.fixId !== fixId ||
+          payload.proposal.scope !== scope.trim() || payload.proposal.proposedText !== proposedText.trim() ||
+          payload.proposal.rationale !== rationale.trim() || payload.proposal.rollbackPlan !== rollbackPlan.trim() ||
+          typeof version !== "number" ||
           !Number.isSafeInteger(version) || version <= Math.max(savedVersion ?? 0, currentVersion ?? 0) ||
           payload.applied !== false || payload.approved !== false || payload.creditsCharged !== 0) {
         throw new Error("Draft confirmation invalid");
