@@ -43,7 +43,9 @@ export async function listProjectSlotsForUser(
               ORDER BY m.updated_at DESC LIMIT 1) AS monitoringState
     FROM subscription_projects p
     JOIN organization_members member ON member.organization_id = p.organization_id
+    JOIN organizations o ON o.id=p.organization_id
     WHERE p.organization_id=? AND member.user_id=?
+      AND (member.role <> 'owner' OR o.owner_user_id=member.user_id)
     ORDER BY p.created_at ASC, p.rowid ASC
     LIMIT 100
   `).bind(workspace.organizationId, user.userId).all<ProjectSlotRow>();
@@ -77,7 +79,9 @@ export async function renameProjectSlot(
     SELECT p.display_name AS displayName, member.role
     FROM subscription_projects p
     JOIN organization_members member ON member.organization_id=p.organization_id
-    WHERE p.id=? AND p.organization_id=? AND member.user_id=? LIMIT 1
+    JOIN organizations o ON o.id=p.organization_id
+    WHERE p.id=? AND p.organization_id=? AND member.user_id=?
+      AND (member.role <> 'owner' OR o.owner_user_id=member.user_id) LIMIT 1
   `).bind(projectId, workspace.organizationId, user.userId).first<{
     displayName: string; role: string;
   }>();
@@ -90,8 +94,9 @@ export async function renameProjectSlot(
     UPDATE subscription_projects SET display_name=?
     WHERE id=? AND organization_id=? AND display_name=?
       AND EXISTS (SELECT 1 FROM organization_members member
+        JOIN organizations o ON o.id=member.organization_id
         WHERE member.organization_id=subscription_projects.organization_id
-          AND member.user_id=? AND member.role='owner')
+          AND member.user_id=? AND member.role='owner' AND o.owner_user_id=member.user_id)
   `).bind(displayName, projectId, workspace.organizationId, expectedName, user.userId).run();
   if (result.meta.changes !== 1) throw new ProjectSlotError("conflict");
 

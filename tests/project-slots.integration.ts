@@ -1,7 +1,7 @@
 import assert from "node:assert/strict";
 import test from "node:test";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
-import { listProjectSlotsForUser } from "../db/project-slots";
+import { listProjectSlotsForUser, renameProjectSlot } from "../db/project-slots";
 import {
   ensureWorkspace, getMonitoringWorkspace, getScanForUser, getLatestScanForUser,
   getReportForUser, getLatestReportForUser, getLatestWebsiteReportForUser,
@@ -218,6 +218,52 @@ test("legacy inconsistent owner membership cannot expose another workspace or re
     assert.equal((await listScansForUser(viewer.userId))[0]?.id, "slot-scan-one");
     assert.equal(db.prepare("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?")
       .get(organizationId, userB.userId)?.role, "owner");
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("project slot reads and label writes recheck ownership after workspace resolution", async () => {
+  const db = createFixture();
+  try {
+    seedProjects(db);
+    await ensureWorkspace(userB);
+    const runtime = state.env.DB as { prepare: (query: string) => unknown };
+    const prepare = runtime.prepare.bind(runtime);
+    let intercept = "";
+    const changeOwner = (userId: string) => db.prepare(
+      "UPDATE organizations SET owner_user_id=? WHERE id='org-target-test-a'",
+    ).run(userId);
+    runtime.prepare = (query: string) => {
+      if (intercept && query.includes(intercept)) {
+        intercept = "";
+        changeOwner(userB.userId);
+      }
+      return prepare(query);
+    };
+
+    intercept = "FROM subscription_projects p";
+    assert.deepEqual(await listProjectSlotsForUser(userA, 1, true), []);
+    assert.equal(intercept, "");
+    changeOwner(userA.userId);
+
+    intercept = "FROM subscription_projects p";
+    await assert.rejects(renameProjectSlot(userA, "project-one", "First topic", "Blocked"), /not_found/);
+    assert.equal(intercept, "");
+    changeOwner(userA.userId);
+
+    intercept = "UPDATE subscription_projects SET display_name";
+    await assert.rejects(renameProjectSlot(userA, "project-one", "First topic", "Blocked"), /conflict/);
+    assert.equal(intercept, "");
+    assert.equal(db.prepare("SELECT display_name FROM subscription_projects WHERE id='project-one'").get()?.display_name, "First topic");
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 0);
+
+    changeOwner(userA.userId);
+    assert.equal((await listProjectSlotsForUser(userA, 1, true))[0]?.canRename, true);
+    assert.equal((await renameProjectSlot(userA, "project-one", "First topic", "Restored")).changed, true);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM subscription_projects").get()?.total, 3);
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 1);
   } finally {
     db.close();
