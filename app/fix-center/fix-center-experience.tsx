@@ -64,6 +64,8 @@ const copy = {
     proposal: "Draft proposal", proposalScope: "Affected area", proposalReason: "Reason", proposalRollback: "Rollback plan",
     proposalNotice: "Proposed text has NOT been applied to your site. Viewing it does not approve a change or purchase Fix Credits.",
     acceptDraft: "Accept for planning only", changeDraft: "Request changes", decisionPending: "Saving your decision…",
+    decisionInstructions: "Choose a planning decision only. Neither option authorizes implementation or a charge.",
+    decisionCommentLabel: "Decision comment (required when requesting changes)",
     decisionSuccess: "Your decision has been recorded. It does not authorize implementation or a charge.",
     decisionError: "Unable to record this decision. Please try again.",
     decisionConflict: "This proposal or its decision may have changed. Copy your comment if needed, then reload the page and review the latest version before deciding.",
@@ -87,6 +89,8 @@ const copy = {
     proposal: "مسودة التعديل المقترح", proposalScope: "النطاق المستهدف", proposalReason: "أسباب المقترح", proposalRollback: "خطة التراجع",
     proposalNotice: "لم يُنفذ هذا المقترح على موقعك. والاطلاع عليه لا يُعد موافقة على التغيير أو شراء نقاط الإصلاح.",
     acceptDraft: "أقبل المسودة لأغراض التخطيط فقط", changeDraft: "اطلب تعديل المسودة", decisionPending: "جارٍ حفظ القرار…",
+    decisionInstructions: "اختر قرارًا لأغراض التخطيط فقط، ولا يسمح أي من الخيارين بتنفيذ تعديل أو تحصيل رسوم.",
+    decisionCommentLabel: "تعليق القرار (مطلوب عند طلب التعديل)",
     decisionSuccess: "حُفظ قرارك، وهو لا يسمح بتنفيذ تعديل أو تحصيل رسوم.",
     decisionError: "تعذر حفظ قرارك، حاول مرة أخرى.",
     decisionConflict: "ربما تغيّر المقترح أو القرار المرتبط به، انسخ تعليقك إن لزم، ثم أعد تحميل الصفحة وراجع النسخة الأحدث قبل اتخاذ القرار.",
@@ -387,8 +391,8 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
                     </p>
                   ) : (
                     <div className="space-y-3 rounded-xl border border-blue-200 bg-white p-3">
-                      <p className="text-xs font-bold text-slate-700">{t.decisionSuccess}</p>
-                      <textarea value={decisionComment} disabled={decisionSending} onChange={(event) => {
+                      <p className="text-xs font-bold text-slate-700">{t.decisionInstructions}</p>
+                      <textarea aria-label={t.decisionCommentLabel} value={decisionComment} disabled={decisionSending} onChange={(event) => {
                         if (!decisionInFlight.current && currentSelection.current === selected) setDecisionComment(event.target.value);
                       }}
                         maxLength={800} placeholder={t.decisionNote} dir="auto"
