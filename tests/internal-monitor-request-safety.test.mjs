@@ -23,6 +23,11 @@ let scanCalls = 0;
 let claimFailure = false;
 let releaseFailure = false;
 let releaseAttempts = 0;
+let preflightCurrent = true;
+let preflightFailure = false;
+let discardFailure = false;
+let preflightCalls = 0;
+let discardCalls = 0;
 let digests = 0;
 let digestFailure = null;
 let pendingJob = null;
@@ -47,6 +52,17 @@ new Function("require", "module", "exports", "crypto", compiled)((name) => {
       claimCalls++;
       if (claimFailure) throw new Error("private claim diagnostics");
       return pendingJob;
+    },
+    isMonitoringJobCurrent: async (job) => {
+      preflightCalls++;
+      assert.equal(job, pendingJob);
+      if (preflightFailure) throw new Error("private preflight diagnostics");
+      return preflightCurrent;
+    },
+    discardMonitoringLease: async (job) => {
+      discardCalls++;
+      assert.equal(job, pendingJob);
+      if (discardFailure) throw new Error("private discard diagnostics");
     },
     releaseMonitoringJob: async (job, status, pause) => {
       releaseAttempts++;
@@ -158,6 +174,42 @@ test("monitoring claim outage returns a private 503 without scanning or retrying
   const recovery = await POST(request("Bearer " + env.MONITORING_SECRET));
   privateResponse(recovery, 200);
   assert.deepEqual(await recovery.json(), { processed: 0 });
+});
+
+test("monitor preflight rejects stale leases and fails closed on storage errors", async () => {
+  pendingJob = {
+    userId: "test-user", email: "test@example.invalid", displayName: "Test",
+    organizationId: "test-org",
+    inputJson: JSON.stringify({ input: "Example", kind: "entity", language: "en" }),
+    targetJson: "{}",
+  };
+  const before = [preflightCalls, discardCalls, scanCalls, releaseAttempts];
+  try {
+    preflightCurrent = false;
+    const stale = await POST(request("Bearer " + env.MONITORING_SECRET));
+    privateResponse(stale, 200);
+    assert.deepEqual(await stale.json(), { processed: 0 });
+    assert.deepEqual([preflightCalls, discardCalls, scanCalls, releaseAttempts],
+      [before[0] + 1, before[1] + 1, before[2], before[3]]);
+    preflightFailure = true;
+    const unavailable = await POST(request("Bearer " + env.MONITORING_SECRET));
+    privateResponse(unavailable, 503);
+    assert.deepEqual(await unavailable.json(), { code: "monitor_unavailable" });
+    assert.deepEqual([preflightCalls, discardCalls, scanCalls, releaseAttempts],
+      [before[0] + 2, before[1] + 1, before[2], before[3]]);
+    preflightFailure = false;
+    discardFailure = true;
+    const discardUnavailable = await POST(request("Bearer " + env.MONITORING_SECRET));
+    privateResponse(discardUnavailable, 503);
+    assert.deepEqual(await discardUnavailable.json(), { code: "monitor_unavailable" });
+    assert.deepEqual([preflightCalls, discardCalls, scanCalls, releaseAttempts],
+      [before[0] + 3, before[1] + 2, before[2], before[3]]);
+  } finally {
+    pendingJob = null;
+    preflightCurrent = true;
+    preflightFailure = false;
+    discardFailure = false;
+  }
 });
 
 test("monitoring release outage never repeats a scan or reports success", async () => {
