@@ -2,6 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 import { listProjectSlotsForUser } from "../db/project-slots";
+import { ensureWorkspace } from "../db/product";
 import { POST as rename } from "../app/api/projects/rename/route";
 
 function request(body: unknown, origin = "https://recomvia.test") {
@@ -145,6 +146,33 @@ test("latest project report remains the newest completed scan after failed or in
     assert.equal(recovered[0].latestScanId, "slot-incomplete");
     assert.equal(recovered[0].completedScans, 2);
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 4);
+  } finally {
+    db.close();
+  }
+});
+
+test("colliding legacy workspace IDs cannot grant another identity owner access", async () => {
+  const db = createFixture();
+  try {
+    const owner = await ensureWorkspace(userB);
+    db.prepare(`
+      INSERT INTO subscription_projects (id, organization_id, project_key, display_name)
+      VALUES ('private-project', ?, 'topic:private', 'Private project')
+    `).run(owner.organizationId);
+    const collision = {
+      ...userB,
+      userId: "target.test.b",
+      email: "collision@example.test",
+    };
+    await assert.rejects(ensureWorkspace(collision), /Workspace provisioning conflict/);
+    await assert.rejects(listProjectSlotsForUser(collision, 3, true), /Workspace provisioning conflict/);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM organization_members WHERE user_id=?")
+      .get(collision.userId)?.total, 0);
+    assert.equal(db.prepare("SELECT owner_user_id FROM organizations WHERE id=?")
+      .get(owner.organizationId)?.owner_user_id, userB.userId);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM organizations").get()?.total, 2);
+    assert.equal((await ensureWorkspace(userB)).organizationId, owner.organizationId);
+    assert.equal((await listProjectSlotsForUser(userB, 1, true))[0].id, "private-project");
   } finally {
     db.close();
   }

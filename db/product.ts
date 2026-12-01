@@ -195,12 +195,21 @@ export async function ensureWorkspace(user: AuthUser): Promise<Workspace> {
         .prepare(
           `
         INSERT INTO organization_members (organization_id, user_id, role)
-        VALUES (?, ?, 'owner')
+        SELECT id, ?, 'owner' FROM organizations
+        WHERE id=? AND owner_user_id=?
         ON CONFLICT(organization_id, user_id) DO NOTHING
       `,
         )
-        .bind(organizationId, user.userId),
+        .bind(user.userId, organizationId, user.userId),
     ]);
+    // Legacy deterministic IDs can collide after punctuation removal or truncation.
+    // Never grant membership or return a workspace owned by another identity.
+    const provisioned = await db.prepare(`
+      SELECT 1 AS allowed FROM organization_members m
+      JOIN organizations o ON o.id=m.organization_id
+      WHERE m.organization_id=? AND m.user_id=? AND o.owner_user_id=?
+    `).bind(organizationId, user.userId, user.userId).first<{ allowed: number }>();
+    if (!provisioned) throw new Error("Workspace provisioning conflict");
   }
   return {
     organizationId,
