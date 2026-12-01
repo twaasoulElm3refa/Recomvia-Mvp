@@ -32,7 +32,9 @@ export default async function FixCenterPage({
   const report = requested === undefined
     ? await getLatestWebsiteReportForUser(user.userId)
     : scanId ? await getReportForUser(user.userId, scanId) : null;
+  // An explicitly selected report must match the requested scan before loading review history.
   const scan = report?.entitlement.canViewFullReport &&
+    (requested === undefined || report.scan.id === scanId) &&
     "findings" in report.scan &&
     report.scan.status === "completed" &&
     report.scan.readinessScore !== null
