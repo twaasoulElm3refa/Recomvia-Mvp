@@ -97,7 +97,7 @@ test("Fix Center exposes immutable proposal history only through scoped data", (
 test("private report and print selectors are bounded before database lookups", async () => {
   const calls = [];
   const report = {
-    scan: { engineRuns: [], language: "en" },
+    scan: { id: "scan-1", engineRuns: [], language: "en" },
     entitlement: { canViewStarterReport: true, reportLevel: "full", planId: "growth" },
   };
   const routeMocks = {
@@ -147,6 +147,18 @@ test("private report and print selectors are bounded before database lookups", a
     ["scan", "account-1", "scan-1"],
     ["scan", "account-1", "scan-1"],
   ], "valid selectors still request only the authenticated user's report");
+
+  // A store returning a different ID must never render its private contents.
+  report.scan.id = "another-scan";
+  for (const page of [ReportPage, PrintReportPage]) {
+    await assert.rejects(
+      () => page({ searchParams: Promise.resolve({ scan: "scan-1" }) }),
+      /not_found/,
+    );
+  }
+  report.scan.id = "scan-1";
+  await ReportPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+  await PrintReportPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
 });
 
 test("Fix Center rejects malformed and repeated report IDs without private report reads", async () => {
