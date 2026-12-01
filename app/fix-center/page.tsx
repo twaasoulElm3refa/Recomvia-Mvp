@@ -52,6 +52,8 @@ export default async function FixCenterPage({
 
   return (
     <FixCenterExperience
+      // Scope client-side evidence, draft comments and pending review state to this audit.
+      key={scan ? `scan:${scan.id}` : "no-scan"}
       proposalHistory={proposalHistory}
       reviewProposals={requestedReviews.filter((item) => item.proposalVersion !== null).map((item) => ({
         findingId: item.findingId,
