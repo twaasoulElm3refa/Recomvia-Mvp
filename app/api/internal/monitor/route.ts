@@ -1,6 +1,6 @@
 import { env } from "cloudflare:workers";
 import { monitoringScanStatus } from "@/lib/monitoring-scan-status";
-import { claimMonitoringJob, releaseMonitoringJob } from "@/db/analysis";
+import { claimMonitoringJob, discardMonitoringLease, isMonitoringJobCurrent, releaseMonitoringJob } from "@/db/analysis";
 import { runScanForUser } from "@/app/api/scans/route";
 import type { AnalysisTarget, TargetInput } from "@/lib/analysis-target";
 export const runtime = "edge";
@@ -47,6 +47,15 @@ export async function POST(request: Request) {
     return respond({ code: "monitor_unavailable" }, 503);
   }
   if (!job) return respond({ processed: 0 });
+  try {
+    if (!(await isMonitoringJobCurrent(job))) {
+      await discardMonitoringLease(job);
+      return respond({ processed: 0 });
+    }
+  } catch {
+    // Do not start a scan when the lease cannot be verified.
+    return respond({ code: "monitor_unavailable" }, 503);
+  }
   let status = "monitor_failed", pause = false;
   try {
     const user = { userId: job.userId, email: job.email, displayName: job.displayName, fullName: job.displayName };
