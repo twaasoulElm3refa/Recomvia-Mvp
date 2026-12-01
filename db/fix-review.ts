@@ -34,6 +34,8 @@ export async function listFixReviewRequests(userId: string, scanId: string): Pro
       AND site.id = s.site_id
     JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = s.id
     JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organizations o ON o.id = m.organization_id
+      AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
     LEFT JOIN fix_proposal_versions proposal
       ON proposal.id = (
         SELECT version.id FROM fix_proposal_versions version
@@ -85,6 +87,8 @@ export async function listFixProposalHistoryForScan(
       AND site.id = s.site_id
     JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = s.id
     JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organizations o ON o.id = m.organization_id
+      AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
     LEFT JOIN fix_proposal_decisions d ON d.proposal_id = p.id
       AND d.fix_id = f.id AND d.organization_id = f.organization_id
     WHERE s.id = ? AND m.user_id = ? AND f.kind = 'finding_review'
@@ -150,6 +154,8 @@ export async function requestFindingReview(userId: string, scanId: string, findi
       FROM scan_findings finding
       JOIN scans s ON s.id = finding.scan_id
       JOIN organization_members m ON m.organization_id = s.organization_id
+      JOIN organizations o ON o.id = m.organization_id
+        AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
       WHERE finding.id = ? AND s.id = ? AND m.user_id = ?
         AND s.status = 'completed' AND s.site_id IS NOT NULL
         AND s.readiness_score IS NOT NULL AND finding.status != 'pass'
@@ -168,6 +174,8 @@ export async function requestFindingReview(userId: string, scanId: string, findi
       SELECT ?, f.organization_id, ?, 'fix_review_requested', 'fix', f.id, ?
       FROM fixes f
       JOIN organization_members m ON m.organization_id = f.organization_id
+      JOIN organizations o ON o.id = m.organization_id
+        AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
       WHERE f.id = ? AND f.kind = 'finding_review' AND m.user_id = ?
         AND changes() = 1
       ON CONFLICT(id) DO NOTHING
@@ -182,6 +190,8 @@ export async function requestFindingReview(userId: string, scanId: string, findi
     SELECT f.id, f.finding_id AS findingId, f.status, f.created_at AS createdAt
     FROM fixes f
     JOIN organization_members m ON m.organization_id = f.organization_id
+    JOIN organizations o ON o.id = m.organization_id
+      AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
     WHERE f.id = ? AND f.scan_id = ? AND f.finding_id = ?
       AND m.user_id = ? AND f.kind = 'finding_review'
     LIMIT 1
@@ -363,6 +373,8 @@ export async function recordFixProposalDecision(
       JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
         AND site.id = scan.site_id
       JOIN organization_members m ON m.organization_id = f.organization_id
+      JOIN organizations o ON o.id = m.organization_id
+        AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
       JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = scan.id
       WHERE p.id = ? AND scan.id = ? AND m.user_id = ?
         AND f.kind = 'finding_review' AND f.status = 'proposal_ready'
@@ -411,6 +423,8 @@ export async function recordFixProposalDecision(
     JOIN fix_proposal_versions p ON p.id = d.proposal_id
       AND p.fix_id = f.id AND p.organization_id = f.organization_id
     JOIN organization_members m ON m.organization_id = f.organization_id
+    JOIN organizations o ON o.id = m.organization_id
+      AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
     JOIN scans scan ON scan.id = f.scan_id AND scan.organization_id = f.organization_id
     JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
       AND site.id = scan.site_id
