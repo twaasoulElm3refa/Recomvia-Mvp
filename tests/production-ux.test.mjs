@@ -1673,7 +1673,12 @@ function staffProposalHarness() {
   const fill = (values) => values.forEach((value, index) => fields()[index].onChange({ target: { value } }));
   const button = () => findAssistantElement(render(), (node) => node.type === Button).props;
   const confirmation = (version = 3) => ({
-    proposal: { fixId: "review_one", version }, applied: false, approved: false, creditsCharged: 0,
+    proposal: {
+      fixId: "review_one", version,
+      ...Object.fromEntries(["scope", "proposedText", "rationale", "rollbackPlan"].map(
+        (key) => [key, pending.length ? pending.at(-1).body[key].trim() : staffDraftValues[["scope", "proposedText", "rationale", "rollbackPlan"].indexOf(key)]],
+      )),
+    }, applied: false, approved: false, creditsCharged: 0,
   });
   const alert = () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children;
   return { pending, fields, submit, fill, button, alert, confirmation, refreshes: () => refreshes };
@@ -1749,6 +1754,17 @@ test("staff proposal validates trimmed fields and invisible controls locally, th
   assert.deepEqual(h.fields().map((field) => field.value), ["", "", "", ""]);
 });
 
+test("staff proposal accepts a confirmed normalized Arabic draft", async () => {
+  const h = staffProposalHarness();
+  const values = staffDraftValues.map((value) => "  " + value + "  ");
+  h.fill(values);
+  const save = h.submit()(staffSubmitEvent);
+  h.pending.at(-1).finish(h.confirmation());
+  await save;
+  assert.equal(h.refreshes(), 1);
+  assert.deepEqual(h.fields().map((field) => field.value), ["", "", "", ""]);
+});
+
 test("staff proposal preserves drafts on failure or unsafe confirmation and permits retry", async () => {
   const h = staffProposalHarness();
   h.fill(["    ", ...staffDraftValues.slice(1)]);
@@ -1762,6 +1778,12 @@ test("staff proposal preserves drafts on failure or unsafe confirmation and perm
     [{ ...h.confirmation(), applied: true }, 201],
     [{ ...h.confirmation(), proposal: { fixId: "review_other", version: 3 } }, 201],
     [h.confirmation(2), 201],
+    [h.confirmation(), 200],
+    [h.confirmation(), 202],
+    ...["scope", "proposedText", "rationale", "rollbackPlan"].flatMap((key) => [
+      [{ ...h.confirmation(), proposal: { ...h.confirmation().proposal, [key]: "Different draft content" } }, 201],
+      [{ ...h.confirmation(), proposal: { ...h.confirmation().proposal, [key]: undefined } }, 201],
+    ]),
   ];
   for (const [payload, status] of invalid) {
     const save = h.submit()(staffSubmitEvent);
