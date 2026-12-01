@@ -114,3 +114,38 @@ test("foreign project and malformed or cross-origin requests never alter any lab
     db.close();
   }
 });
+
+test("latest project report remains the newest completed scan after failed or incomplete attempts", async () => {
+  const db = createFixture();
+  try {
+    seedProjects(db);
+    db.exec(`
+      UPDATE scans SET created_at='2026-11-01 12:00:00' WHERE id='slot-scan-one';
+      INSERT INTO scans
+        (id,organization_id,requested_by_user_id,scan_kind,methodology_version,
+         language,country,source_url,cache_key,project_key,status,created_at)
+      VALUES
+        ('slot-failed','org-target-test-a','target-test-a','entity_visibility',
+         'entity-visibility-v1','en','Global','','failed-cache','topic:first-topic','failed','2026-11-02 12:00:00'),
+        ('slot-incomplete','org-target-test-a','target-test-a','entity_visibility',
+         'entity-visibility-v1','en','Global','','incomplete-cache','topic:first-topic','awaiting_identity','2026-11-03 12:00:00'),
+        ('slot-second-failed','org-target-test-a','target-test-a','entity_visibility',
+         'entity-visibility-v1','en','Global','','second-failed-cache','entity:second-topic','failed','2026-11-04 12:00:00');
+    `);
+    const slots = await listProjectSlotsForUser(userA, 3, true);
+    assert.equal(slots[0].latestScanId, "slot-scan-one");
+    assert.equal(slots[0].completedScans, 1);
+    assert.equal(slots[1].latestScanId, null, "a failed-only project has no completed report");
+    assert.equal(slots[1].completedScans, 0);
+    assert.equal(slots[2].latestScanId, null);
+
+    // A later successful attempt becomes the latest report without deleting history.
+    db.exec("UPDATE scans SET status='completed' WHERE id='slot-incomplete'");
+    const recovered = await listProjectSlotsForUser(userA, 3, true);
+    assert.equal(recovered[0].latestScanId, "slot-incomplete");
+    assert.equal(recovered[0].completedScans, 2);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 4);
+  } finally {
+    db.close();
+  }
+});
