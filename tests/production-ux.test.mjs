@@ -1308,7 +1308,8 @@ test("monitoring controls never request a resume without the plan entitlement", 
 });
 
 
-function proposalDecisionHarness(requestedFindingIds = ["one", "two"]) {
+function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext) {
+  const effects = [];
   const state = [];
   const refs = [];
   const pending = [];
@@ -1326,7 +1327,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"]) {
     useRef: (initial) => refs[refIndex++] ??= { current: initial },
     useMemo: (factory) => factory(),
     useCallback: (callback) => callback,
-    useEffect: () => {},
+    useEffect: (effect) => { effects.push(effect); },
   };
   const js = ts.transpileModule(source("app/fix-center/fix-center-experience.tsx"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
@@ -1349,8 +1350,8 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"]) {
     "@/lib/analysis-target": { safeSourceUrl: () => null },
     "@/app/components/fix-proposal-history": { FixProposalHistory: () => null },
   };
-  new Function("require", "module", "exports", "fetch", js)((id) =>
-    localMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
+  new Function("require", "module", "exports", "fetch", "document", js)((id) =>
+    localMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch, { modelContext });
   const findings = ["one", "two"].map((id) => ({
     id, title: id, code: id, category: "content", severity: "high", status: "fail",
     explanation: "Finding", evidence: "Evidence", sourceUrl: null,
@@ -1385,6 +1386,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"]) {
   };
   return {
     pending, render, open,
+    registerTool: () => { effects.length = 0; render(); return effects[0](); },
     dialog: () => props((node) => typeof node.props.onOpenChange === "function"),
     comment: () => props((node) => node.type === "textarea"),
     changes: () => props((node) => node.type === Button && node.props.children === "اطلب تعديل المسودة"),
@@ -1393,6 +1395,46 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"]) {
     alert: () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children,
   };
 }
+
+test("Fix Center survives optional browser tool registration failure and revokes obsolete previews", async () => {
+  for (const fail of [
+    () => { throw new Error("registration unavailable"); },
+    () => Promise.reject(new Error("registration denied")),
+  ]) {
+    let tool, signal;
+    const h = proposalDecisionHarness([], { registerTool: (registered, options) => {
+      tool = registered;
+      signal = options.signal;
+      return fail();
+    } });
+    const cleanup = h.registerTool();
+    await Promise.resolve();
+    assert.equal(signal.aborted, true);
+    assert.throws(() => tool.execute({ issueId: "one" }), /no longer available/);
+    h.open(0).onClick();
+    assert.equal(h.review().disabled, false, "manual evidence review remains usable");
+    assert.equal(h.pending.length, 0, "opening evidence cannot trigger a write");
+    cleanup();
+  }
+  let tool, signal;
+  const h = proposalDecisionHarness([], { registerTool: (registered, options) => {
+    tool = registered;
+    signal = options.signal;
+  } });
+  const cleanup = h.registerTool();
+  assert.equal(signal.aborted, false);
+  assert.equal(tool.name, "stage_fix_preview");
+  assert.throws(() => tool.execute({ issueId: "other" }), /not present/);
+  assert.deepEqual(tool.execute({ issueId: "one" }), {
+    issueId: "one", scanId: "scan-1", title: "one", status: "evidence_opened",
+    applicationEnabled: false, creditsCharged: 0,
+  });
+  cleanup();
+  assert.equal(signal.aborted, true);
+  assert.throws(() => tool.execute({ issueId: "two" }), /no longer available/);
+  assert.equal(h.pending.length, 0);
+  assert.equal(proposalDecisionHarness().registerTool(), undefined);
+});
 
 test("planning decision comments never carry across findings or reopened dialogs", () => {
   const h = proposalDecisionHarness();
