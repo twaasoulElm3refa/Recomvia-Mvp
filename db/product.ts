@@ -144,6 +144,14 @@ function workspaceName(user: AuthUser) {
   return `${base} workspace`.slice(0, 100);
 }
 
+// An old provisioning collision could have left an owner membership for a
+// different identity. Do not trust that role unless the organization agrees.
+// Keep legacy rows intact and preserve legitimate non-owner memberships.
+const validOwnerMembership = `(m.role <> 'owner' OR EXISTS (
+  SELECT 1 FROM organizations owner_check
+  WHERE owner_check.id=m.organization_id AND owner_check.owner_user_id=m.user_id
+))`;
+
 export async function ensureWorkspace(user: AuthUser): Promise<Workspace> {
   const db = database();
   await db
@@ -169,7 +177,7 @@ export async function ensureWorkspace(user: AuthUser): Promise<Workspace> {
       `
     SELECT m.organization_id AS organizationId
     FROM organization_members m
-    WHERE m.user_id = ?
+    WHERE m.user_id = ? AND ${validOwnerMembership}
     ORDER BY m.created_at ASC
     LIMIT 1
   `,
@@ -222,7 +230,7 @@ export async function ensureWorkspace(user: AuthUser): Promise<Workspace> {
 // The scheduler must not recreate a removed membership or provision a new workspace.
 export async function getMonitoringWorkspace(user: AuthUser, organizationId: string): Promise<Workspace | null> {
   const existing = await database().prepare(`SELECT m.organization_id AS organizationId
-    FROM organization_members m WHERE m.user_id=? ORDER BY m.created_at ASC LIMIT 1`)
+    FROM organization_members m WHERE m.user_id=? AND ${validOwnerMembership} ORDER BY m.created_at ASC LIMIT 1`)
     .bind(user.userId).first<{ organizationId: string }>();
   if (existing?.organizationId !== organizationId) return null;
   return { organizationId, userId: user.userId, email: user.email, displayName: user.displayName };
@@ -1190,7 +1198,7 @@ export async function getScanForUser(userId: string, scanId: string) {
   const row = await database()
     .prepare(
       `${scanSelect()}
-    JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
     WHERE s.id = ? AND m.user_id = ? LIMIT 1
   `,
     )
@@ -1208,7 +1216,7 @@ export async function getLatestScanForUser(userId: string) {
   const row = await database()
     .prepare(
       `${scanSelect()}
-    JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
     WHERE m.user_id = ? AND s.status = 'completed'
     ORDER BY s.created_at DESC LIMIT 1
   `,
@@ -1227,7 +1235,7 @@ async function getReportSummaryRowForUser(userId: string, scanId: string) {
   return database()
     .prepare(
       `${reportSummarySelect()}
-      JOIN organization_members m ON m.organization_id = s.organization_id
+      JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
       WHERE s.id = ? AND m.user_id = ? LIMIT 1
     `,
     )
@@ -1273,7 +1281,7 @@ export async function getLatestReportForUser(
   const row = await database()
     .prepare(
       `${reportSummarySelect()}
-      JOIN organization_members m ON m.organization_id = s.organization_id
+      JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
       WHERE m.user_id = ? AND s.status = 'completed'
       ORDER BY s.created_at DESC LIMIT 1
     `,
@@ -1292,7 +1300,7 @@ export async function getLatestWebsiteReportForUser(
   const row = await database()
     .prepare(
       `${reportSummarySelect()}
-      JOIN organization_members m ON m.organization_id = s.organization_id
+      JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
       WHERE m.user_id = ? AND s.status = 'completed'
         AND s.readiness_score IS NOT NULL
       ORDER BY s.created_at DESC LIMIT 1
@@ -1307,7 +1315,7 @@ export async function getLatestScanSummaryForUser(userId: string) {
   const row = await database()
     .prepare(
       `${reportSummarySelect()}
-      JOIN organization_members m ON m.organization_id = s.organization_id
+      JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
       WHERE m.user_id = ? AND s.status = 'completed'
       ORDER BY s.created_at DESC LIMIT 1
     `,
@@ -1321,7 +1329,7 @@ export async function listScansForUser(userId: string, limit = 20) {
   const result = await database()
     .prepare(
       `${reportSummarySelect()}
-    JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
     WHERE m.user_id = ?
     ORDER BY s.created_at DESC LIMIT ?
   `,
