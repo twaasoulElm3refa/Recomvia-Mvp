@@ -2,7 +2,11 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 import { listProjectSlotsForUser } from "../db/project-slots";
-import { ensureWorkspace } from "../db/product";
+import {
+  ensureWorkspace, getMonitoringWorkspace, getScanForUser, getLatestScanForUser,
+  getReportForUser, getLatestReportForUser, getLatestWebsiteReportForUser,
+  getLatestScanSummaryForUser, listScansForUser,
+} from "../db/product";
 import { POST as rename } from "../app/api/projects/rename/route";
 
 function request(body: unknown, origin = "https://recomvia.test") {
@@ -173,6 +177,48 @@ test("colliding legacy workspace IDs cannot grant another identity owner access"
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM organizations").get()?.total, 2);
     assert.equal((await ensureWorkspace(userB)).organizationId, owner.organizationId);
     assert.equal((await listProjectSlotsForUser(userB, 1, true))[0].id, "private-project");
+  } finally {
+    db.close();
+  }
+});
+
+test("legacy inconsistent owner membership cannot expose another workspace or reports", async () => {
+  const db = createFixture();
+  try {
+    seedProjects(db);
+    db.exec(`
+      INSERT INTO users (id,email,display_name) VALUES
+        ('target-test-b','b@example.test','Tester B'),
+        ('legitimate-viewer','viewer@example.test','Viewer');
+      INSERT INTO organization_members (organization_id,user_id,role) VALUES
+        ('org-target-test-a','target-test-b','owner'),
+        ('org-target-test-a','legitimate-viewer','viewer');
+      UPDATE scans SET readiness_score=77 WHERE id='slot-scan-one';
+    `);
+    const organizationId = "org-target-test-a";
+    assert.equal(await getMonitoringWorkspace(userB, organizationId), null);
+    assert.notEqual((await ensureWorkspace(userB)).organizationId, organizationId);
+    assert.deepEqual(await listProjectSlotsForUser(userB, 3, true), []);
+    assert.equal(await getScanForUser(userB.userId, "slot-scan-one"), null);
+    assert.equal(await getLatestScanForUser(userB.userId), null);
+    assert.equal(await getReportForUser(userB.userId, "slot-scan-one"), null);
+    assert.equal(await getLatestReportForUser(userB.userId), null);
+    assert.equal(await getLatestWebsiteReportForUser(userB.userId), null);
+    assert.equal(await getLatestScanSummaryForUser(userB.userId), null);
+    assert.deepEqual(await listScansForUser(userB.userId), []);
+
+    // Legitimate owners and non-owner members keep access. Preserve the
+    // inconsistent historical row for a separate, explicitly approved audit.
+    assert.equal((await ensureWorkspace(userA)).organizationId, organizationId);
+    assert.equal((await getMonitoringWorkspace(userA, organizationId))?.organizationId, organizationId);
+    assert.equal((await getReportForUser(userA.userId, "slot-scan-one"))?.scan.id, "slot-scan-one");
+    const viewer = { userId: "legitimate-viewer", email: "viewer@example.test", fullName: "Viewer", displayName: "Viewer" };
+    assert.equal((await ensureWorkspace(viewer)).organizationId, organizationId);
+    assert.equal((await getReportForUser(viewer.userId, "slot-scan-one"))?.scan.id, "slot-scan-one");
+    assert.equal((await listScansForUser(viewer.userId))[0]?.id, "slot-scan-one");
+    assert.equal(db.prepare("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?")
+      .get(organizationId, userB.userId)?.role, "owner");
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 1);
   } finally {
     db.close();
   }
