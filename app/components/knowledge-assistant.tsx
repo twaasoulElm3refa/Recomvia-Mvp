@@ -67,6 +67,18 @@ type StoredTicket = {
   updatedAt?: string;
 };
 
+// D1 returns UTC timestamps in a fixed, lexically sortable format. Do not
+// treat an arbitrary browser-storage string as proof of a newer status.
+function hasNewerTicketStatus(candidate: StoredTicket, current: StoredTicket): boolean {
+  const timestamp = (ticket: StoredTicket) =>
+    ticket.updatedAt && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(ticket.updatedAt)
+      ? ticket.updatedAt : "";
+  const next = timestamp(candidate);
+  const previous = timestamp(current);
+  return !!next && (next > previous ||
+    (next === previous && candidate.status === "answered" && current.status === "open"));
+}
+
 const suggestionsEn = [
   "What does the free score include?",
   "What is the difference between subscriptions and Fix Credits?",
@@ -153,8 +165,10 @@ export function KnowledgeAssistant() {
         const saved = window.localStorage.getItem(ticketStorageKey);
         if (!saved || (!replaceActive && activeTicket.current)) return;
         const restored = parseStoredTicket(saved);
-        if (!restored || (activeTicket.current?.reference === restored.reference &&
-            activeTicket.current.accessKey === restored.accessKey)) return;
+        if (!restored) return;
+        const current = activeTicket.current;
+        if (current?.reference === restored.reference && current.accessKey === restored.accessKey &&
+            !hasNewerTicketStatus(restored, current)) return;
         // A contact submission may replace a ticket while its status is loading.
         // Invalidate that request before changing the visible ticket or storage.
         ++latestTicketStatusRequest.current;
@@ -373,13 +387,15 @@ export function KnowledgeAssistant() {
           typeof data.updatedAt !== "string" || !data.updatedAt.trim()) {
         throw new Error("The ticket could not be checked.");
       }
-      // Never write an older ticket over a newly saved ticket in another tab,
+      const updated: StoredTicket = { ...currentTicket, status: data.status, humanReply: data.humanReply, updatedAt: data.updatedAt };
+      // Never write over a newer ticket or status saved in another tab,
       // even when its storage event has not yet been delivered.
       try {
         const saved = window.localStorage.getItem(ticketStorageKey);
         if (savedAtStart !== undefined && saved && saved !== savedAtStart) {
           const newer = parseStoredTicket(saved);
-          if (newer && (newer.reference !== currentTicket.reference || newer.accessKey !== currentTicket.accessKey)) {
+          if (newer && (newer.reference !== currentTicket.reference || newer.accessKey !== currentTicket.accessKey ||
+              (hasNewerTicketStatus(newer, currentTicket) && !hasNewerTicketStatus(updated, newer)))) {
             activeTicket.current = newer;
             setTicket(newer);
             return;
@@ -388,7 +404,7 @@ export function KnowledgeAssistant() {
       } catch {
         // Damaged or blocked storage cannot replace a valid active ticket.
       }
-      const updated: StoredTicket = { ...currentTicket, status: data.status, humanReply: data.humanReply, updatedAt: data.updatedAt };
+      if (hasNewerTicketStatus(currentTicket, updated)) return;
       activeTicket.current = updated;
       setTicket(updated);
       try {
