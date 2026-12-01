@@ -68,8 +68,9 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
   const result = await db().prepare(`UPDATE monitoring_schedules SET lease_token=?, lease_until=datetime('now','+15 minutes')
     WHERE id=? AND state='active' AND next_run_at<=datetime('now') AND (lease_until IS NULL OR lease_until<datetime('now'))
       AND organization_id=? AND user_id=? AND last_scan_id IS ?
+      AND project_key=? AND input_json=? AND target_json=?
       AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id=monitoring_schedules.organization_id AND om.user_id=monitoring_schedules.user_id)`)
-    .bind(token, job.id, job.organizationId, job.userId, job.lastScanId).run();
+    .bind(token, job.id, job.organizationId, job.userId, job.lastScanId, job.projectKey, job.inputJson, job.targetJson).run();
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
 export async function releaseMonitoringJob(job: MonitoringJob, status: string, pause = false) {

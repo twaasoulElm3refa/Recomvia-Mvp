@@ -844,7 +844,7 @@ test("a monitoring failure without a newer measurement still delays and pauses i
   });
 });
 
-for (const scenario of ["membership removed", "snapshot changed"] as const) test(`monitoring does not lease a stale selection when ${scenario}`, async () => {
+for (const scenario of ["membership removed", "snapshot changed", "input changed", "target changed", "project changed"] as const) test(`monitoring does not lease a stale selection when ${scenario}`, async () => {
   await setup("essential", async (db, requests) => {
     const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
     assert.equal(initial.status, 201);
@@ -860,8 +860,14 @@ for (const scenario of ["membership removed", "snapshot changed"] as const) test
         interleaved = true;
         if (scenario === "membership removed")
           db.prepare("DELETE FROM organization_members WHERE user_id=?").run(userA.userId);
-        else
+        else if (scenario === "snapshot changed")
           db.exec("UPDATE monitoring_schedules SET last_scan_id=NULL");
+        else if (scenario === "input changed")
+          db.exec("UPDATE monitoring_schedules SET input_json=input_json || ' '");
+        else if (scenario === "target changed")
+          db.exec("UPDATE monitoring_schedules SET target_json=target_json || ' '");
+        else
+          db.exec("UPDATE monitoring_schedules SET project_key=project_key || '-updated'");
       }
       return original.call(fixture, query);
     };
@@ -873,7 +879,7 @@ for (const scenario of ["membership removed", "snapshot changed"] as const) test
       const schedule = db.prepare("SELECT lease_token, lease_until, last_scan_id FROM monitoring_schedules").get()!;
       assert.equal(schedule.lease_token, null);
       assert.equal(schedule.lease_until, null);
-      assert.equal(schedule.last_scan_id, scenario === "membership removed" ? scanId : null);
+      assert.equal(schedule.last_scan_id, scenario === "snapshot changed" ? null : scanId);
       assert.equal(count(db, "scans"), 1);
       assert.equal(requests.length, 12);
     } finally {
@@ -884,7 +890,11 @@ for (const scenario of ["membership removed", "snapshot changed"] as const) test
       db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
     const recovered = await claimMonitoringJob();
     assert.ok(recovered);
-    assert.equal(recovered.lastScanId, scenario === "membership removed" ? scanId : null);
+    assert.equal(recovered.lastScanId, scenario === "snapshot changed" ? null : scanId);
+    const current = db.prepare("SELECT input_json, target_json, project_key FROM monitoring_schedules").get()!;
+    assert.equal(recovered.inputJson, current.input_json);
+    assert.equal(recovered.targetJson, current.target_json);
+    assert.equal(recovered.projectKey, current.project_key);
     await releaseMonitoringJob(recovered, "monitor_failed");
     assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null);
     assert.equal(requests.length, 12);
