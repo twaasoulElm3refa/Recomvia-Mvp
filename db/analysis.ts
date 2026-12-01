@@ -54,12 +54,21 @@ export async function scheduleMonitoring(workspace: Workspace, scanId: string, i
     .bind(createId("monitor"), workspace.organizationId, workspace.userId, analysisProjectKey(input), JSON.stringify(input), JSON.stringify(target), scanId, `+${policy.monitoringDays} days`).run();
 }
 export type MonitoringJob = { id: string; organizationId: string; userId: string; email: string; displayName: string; inputJson: string; targetJson: string; projectKey: string; lastScanId: string | null; leaseToken: string };
+// Match the workspace guard: a legacy owner membership is only valid if
+// the organization's authoritative owner agrees. Non-owner members remain valid.
+const validMonitoringMembership = `(om.role <> 'owner' OR EXISTS (
+  SELECT 1 FROM organizations o WHERE o.id=om.organization_id AND o.owner_user_id=om.user_id
+))`;
+const currentMonitoringMembership = `EXISTS (SELECT 1 FROM organization_members om
+  WHERE om.organization_id=monitoring_schedules.organization_id AND om.user_id=monitoring_schedules.user_id
+  AND ${validMonitoringMembership})`;
+
 export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
   const job = await db().prepare(`SELECT m.id, m.organization_id AS organizationId, m.user_id AS userId, u.email, COALESCE(u.display_name,u.email) AS displayName,
       m.input_json AS inputJson, m.target_json AS targetJson, m.project_key AS projectKey, m.last_scan_id AS lastScanId
     FROM monitoring_schedules m JOIN users u ON u.id=m.user_id
     JOIN organization_members om ON om.organization_id=m.organization_id AND om.user_id=m.user_id
-    WHERE m.state='active' AND m.next_run_at<=datetime('now') AND (m.lease_until IS NULL OR m.lease_until<datetime('now'))
+    WHERE ${validMonitoringMembership} AND m.state='active' AND m.next_run_at<=datetime('now') AND (m.lease_until IS NULL OR m.lease_until<datetime('now'))
     ORDER BY m.next_run_at, m.rowid LIMIT 1`).first<Omit<MonitoringJob, "leaseToken">>();
   if (!job) return null;
   // Recheck the selected snapshot and membership atomically with the lease write.
@@ -69,7 +78,7 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
     WHERE id=? AND state='active' AND next_run_at<=datetime('now') AND (lease_until IS NULL OR lease_until<datetime('now'))
       AND organization_id=? AND user_id=? AND last_scan_id IS ?
       AND project_key=? AND input_json=? AND target_json=?
-      AND EXISTS (SELECT 1 FROM organization_members om WHERE om.organization_id=monitoring_schedules.organization_id AND om.user_id=monitoring_schedules.user_id)`)
+      AND ${currentMonitoringMembership}`)
     .bind(token, job.id, job.organizationId, job.userId, job.lastScanId, job.projectKey, job.inputJson, job.targetJson).run();
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
@@ -78,7 +87,8 @@ export async function isMonitoringJobCurrent(job: MonitoringJob): Promise<boolea
   const current = await db().prepare(`SELECT 1 AS current_job FROM monitoring_schedules
     WHERE id=? AND lease_token=? AND organization_id=? AND user_id=?
       AND state='active' AND next_run_at<=datetime('now') AND lease_until>datetime('now')
-      AND last_scan_id IS ? AND project_key=? AND input_json=? AND target_json=?`)
+      AND last_scan_id IS ? AND project_key=? AND input_json=? AND target_json=?
+      AND ${currentMonitoringMembership}`)
     .bind(job.id, job.leaseToken, job.organizationId, job.userId, job.lastScanId, job.projectKey, job.inputJson, job.targetJson).first();
   return Boolean(current);
 }

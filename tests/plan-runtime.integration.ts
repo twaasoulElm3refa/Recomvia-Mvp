@@ -844,11 +844,12 @@ test("a monitoring failure without a newer measurement still delays and pauses i
   });
 });
 
-for (const scenario of ["membership removed", "snapshot changed", "input changed", "target changed", "project changed"] as const) test(`monitoring does not lease a stale selection when ${scenario}`, async () => {
+for (const scenario of ["membership removed", "owner changed", "snapshot changed", "input changed", "target changed", "project changed"] as const) test(`monitoring does not lease a stale selection when ${scenario}`, async () => {
   await setup("essential", async (db, requests) => {
     const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
     assert.equal(initial.status, 201);
     const scanId = (await read(initial)).scan.id;
+    db.exec("INSERT INTO users (id,email) VALUES ('monitor-other','monitor-other@example.test')");
     db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
     state.env.MONITORING_SECRET = secret;
 
@@ -860,6 +861,8 @@ for (const scenario of ["membership removed", "snapshot changed", "input changed
         interleaved = true;
         if (scenario === "membership removed")
           db.prepare("DELETE FROM organization_members WHERE user_id=?").run(userA.userId);
+        else if (scenario === "owner changed")
+          db.exec("UPDATE organizations SET owner_user_id='monitor-other'");
         else if (scenario === "snapshot changed")
           db.exec("UPDATE monitoring_schedules SET last_scan_id=NULL");
         else if (scenario === "input changed")
@@ -888,6 +891,10 @@ for (const scenario of ["membership removed", "snapshot changed", "input changed
 
     if (scenario === "membership removed")
       db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
+    if (scenario === "owner changed") {
+      assert.equal(await claimMonitoringJob(), null);
+      db.prepare("UPDATE organizations SET owner_user_id=?").run(userA.userId);
+    }
     const recovered = await claimMonitoringJob();
     assert.ok(recovered);
     assert.equal(recovered.lastScanId, scenario === "snapshot changed" ? null : scanId);
@@ -942,13 +949,14 @@ test("monitoring never provisions a workspace after membership is removed follow
   });
 });
 
-for (const scenario of ["paused", "target changed", "lease replaced", "lease expired"] as const) test(`monitoring skips an obsolete claimed lease when ${scenario}`, async () => {
+for (const scenario of ["paused", "target changed", "lease replaced", "lease expired", "owner changed", "membership removed"] as const) test(`monitoring skips an obsolete claimed lease when ${scenario}`, async () => {
   await setup("essential", async (db, requests) => {
     assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
     db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
     state.env.MONITORING_SECRET = secret;
     const fixture = state.env.DB as { prepare: (query: string) => unknown };
     const original = fixture.prepare;
+    db.exec("INSERT INTO users (id,email) VALUES ('monitor-other','monitor-other@example.test')");
     const ledgerCount = count(db, "cost_ledger");
     const schedule = () => ({ ...db.prepare("SELECT state, target_json, next_run_at, last_scan_id, last_status, lease_token, lease_until FROM monitoring_schedules").get()! });
     let expected: ReturnType<typeof schedule> | undefined;
@@ -961,6 +969,10 @@ for (const scenario of ["paused", "target changed", "lease replaced", "lease exp
           db.exec("UPDATE monitoring_schedules SET target_json=target_json || ' '");
         else if (scenario === "lease replaced")
           db.exec("UPDATE monitoring_schedules SET lease_token='replacement', lease_until=datetime('now','+15 minutes')");
+        else if (scenario === "owner changed")
+          db.exec("UPDATE organizations SET owner_user_id='monitor-other'");
+        else if (scenario === "membership removed")
+          db.prepare("DELETE FROM organization_members WHERE user_id=?").run(userA.userId);
         else
           db.exec("UPDATE monitoring_schedules SET lease_until=datetime('now','-1 minute')");
         expected = schedule();
@@ -980,10 +992,32 @@ for (const scenario of ["paused", "target changed", "lease replaced", "lease exp
       fixture.prepare = original;
     }
     db.exec("UPDATE monitoring_schedules SET state='active', lease_token=NULL, lease_until=NULL");
+    if (scenario === "owner changed") db.prepare("UPDATE organizations SET owner_user_id=?").run(userA.userId);
+    if (scenario === "membership removed") db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
     const fresh = await claimMonitoringJob();
     assert.ok(fresh);
     await releaseMonitoringJob(fresh, "monitor_failed");
     assert.equal(schedule().lease_token, null);
     assert.equal(requests.length, 12);
+  });
+});
+
+test("monitoring skips invalid legacy owners but preserves legitimate non-owner members", async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    db.exec("INSERT INTO users (id,email) VALUES ('monitor-other','monitor-other@example.test')");
+    db.exec("UPDATE organizations SET owner_user_id='monitor-other'");
+    const before = count(db, "cost_ledger");
+    state.env.MONITORING_SECRET = secret;
+    assert.deepEqual(await (await tick()).json(), { processed: 0 });
+    assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null);
+    assert.equal(count(db, "scans"), 1);
+    assert.equal(count(db, "cost_ledger"), before);
+    assert.equal(requests.length, 12);
+    db.exec("UPDATE organization_members SET role='member'");
+    const job = await claimMonitoringJob();
+    assert.ok(job);
+    await releaseMonitoringJob(job, "monitor_failed");
   });
 });
