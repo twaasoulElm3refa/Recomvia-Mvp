@@ -16,7 +16,7 @@ export default async function PrintReportPage({ searchParams }: { searchParams: 
   // Reject malformed and repeated query selectors before reading private reports.
   if (typeof scanId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(scanId)) notFound();
   const report = await getReportForUser(user.userId, scanId);
-  if (!report || !report.entitlement.canViewStarterReport || !("engineRuns" in report.scan)) notFound();
+  if (!report || report.scan.id !== scanId || !report.entitlement.canViewStarterReport || !("engineRuns" in report.scan)) notFound();
   const ar = lang === "ar" || (lang !== "en" && report.scan.language.toLowerCase().startsWith("ar"));
   return <main className="print-page"><PrintControls scanId={scanId} ar={ar} /><PrintableReport scan={report.scan} starter={report.entitlement.reportLevel === "starter"} ar={ar} plan={report.entitlement.planId || "Free"} /></main>;
 }

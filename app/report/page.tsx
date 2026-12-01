@@ -23,5 +23,7 @@ export default async function ReportPage({
   const report = scanId === undefined
     ? await getLatestReportForUser(user.userId)
     : await getReportForUser(user.userId, scanId);
+  // Never render a different report for an explicitly selected scan.
+  if (scanId !== undefined && report && report.scan.id !== scanId) notFound();
   return <ReportContent report={report} displayName={user.displayName} />;
 }
