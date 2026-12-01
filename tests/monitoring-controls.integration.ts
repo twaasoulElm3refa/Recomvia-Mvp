@@ -407,3 +407,37 @@ test("a stale monitoring lease cannot release or pause a reassigned schedule", a
     }
   }
 });
+
+test("a stale monitoring outcome releases its lease without pausing or delaying a changed target", async () => {
+  for (const field of ["project_key", "input_json", "target_json"] as const) {
+    const { sqlite } = await seed();
+    try {
+      const job = await claimMonitoringJob();
+      assert.ok(job);
+      const replacement = field === "project_key" ? "replacement-project"
+        : field === "input_json" ? JSON.stringify({ ...input, context: "New context" })
+          : JSON.stringify({ ...target, name: "Updated Brand" });
+      sqlite.prepare(`UPDATE monitoring_schedules SET ${field} = ? WHERE id = ?`).run(replacement, id);
+      const snapshot = () => sqlite.prepare(
+        "SELECT project_key, input_json, target_json, last_scan_id, state, next_run_at, last_status FROM monitoring_schedules WHERE id = ?",
+      ).get(id);
+      const before = { ...snapshot() };
+      await releaseMonitoringJob(job, "subscription_required", true);
+      assert.deepEqual({ ...snapshot() }, before, field);
+      const lease = sqlite.prepare("SELECT lease_token, lease_until FROM monitoring_schedules WHERE id = ?").get(id);
+      assert.equal(lease?.lease_token, null, field);
+      assert.equal(lease?.lease_until, null, field);
+      const fresh = await claimMonitoringJob();
+      assert.ok(fresh, field);
+      assert.equal(field === "project_key" ? fresh.projectKey : field === "input_json" ? fresh.inputJson : fresh.targetJson, replacement);
+      assert.notEqual(fresh.leaseToken, job.leaseToken);
+      await releaseMonitoringJob(fresh, "subscription_required", true);
+      assert.equal(snapshot()?.state, "paused", field);
+      assert.equal(snapshot()?.last_status, "subscription_required", field);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+    } finally {
+      sqlite.close();
+    }
+  }
+});
