@@ -163,6 +163,8 @@ test("private report and print selectors are bounded before database lookups", a
 
 test("Fix Center rejects malformed and repeated report IDs without private report reads", async () => {
   const calls = [];
+  const reviewCalls = [];
+  let report = null;
   const routeMocks = {
     "@/app/auth": { requireAuthenticatedUser: async () => ({ userId: "account-1" }) },
     "@/db/product": {
@@ -173,12 +175,12 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
       },
       getReportForUser: async (userId, scanId) => {
         calls.push(["scan", userId, scanId]);
-        return null;
+        return report;
       },
     },
     "@/db/fix-review": {
-      listFixReviewRequests: async () => [],
-      listFixProposalHistoryForScan: async () => [],
+      listFixReviewRequests: async (...args) => { reviewCalls.push(["requests", ...args]); return []; },
+      listFixProposalHistoryForScan: async (...args) => { reviewCalls.push(["history", ...args]); return []; },
     },
     "./fix-access-gate": { FixAccessGate: () => null },
     "./fix-center-experience": { FixCenterExperience: () => null },
@@ -198,6 +200,25 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
   assert.deepEqual(calls, [["scan", "account-1", "scan-1"]],
     "a valid selector must remain scoped to the authenticated account");
+
+  report = {
+    entitlement: { canViewFullReport: true },
+    scan: { id: "other-scan", status: "completed", readinessScore: 42,
+      displayName: "Private target", findings: [{ status: "fail" }] },
+  };
+  const rejected = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+  assert.equal(rejected.props.scanId, null);
+  assert.equal(rejected.props.targetName, null);
+  assert.equal(rejected.props.hasWebsiteAudit, false);
+  assert.deepEqual(rejected.props.findings, []);
+  assert.deepEqual(reviewCalls, [], "mismatched report must not trigger review history reads");
+
+  report.scan.id = "scan-1";
+  const accepted = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+  assert.equal(accepted.props.scanId, "scan-1");
+  assert.equal(accepted.props.hasWebsiteAudit, true);
+  assert.deepEqual(accepted.props.findings, report.scan.findings);
+  assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
 });
 
 
