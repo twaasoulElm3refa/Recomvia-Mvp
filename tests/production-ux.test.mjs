@@ -78,8 +78,47 @@ test("Fix Center shows report-owned evidence, not fabricated brands or credit pr
   assert.match(ui, /applicationEnabled: false/);
   assert.doesNotMatch(ui, /Acme|provisional credits|Illustrative confidence|const issues:/);
   const report = source("app/report/report-content.tsx");
-  assert.match(report, /canUseFixCredits && fullScan\?\.readinessScore/);
+  assert.match(report, /canUseFixCredits && report\.entitlement\.canViewFullReport/);
   assert.match(report, /\/fix-center\?scan=/);
+});
+
+
+test("report offers Fix Center only for completed eligible saved website audits", () => {
+  const { ReportContent } = load("app/report/report-content.tsx", {
+    ...mocks,
+    "./analysis-insights-view": { AnalysisInsightsView: () => null },
+    "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
+    "@/app/components/safe-markdown": { SafeMarkdown: () => null },
+    "@/hooks/use-site-locale": { useSiteLocale: () => locale },
+    "@/lib/analysis-target": { safeSourceUrl: () => null },
+    "@/lib/answer-text": { normalizeDisplayText: (value) => value },
+    "@/lib/report-copy": { REPORT_PAYWALL_COPY: {} },
+    "@/lib/report-print": { printReportHref: () => "/report/print" },
+  });
+  const scan = {
+    id: "scan-1", displayName: "Example", status: "completed", siteId: "site-1",
+    readinessScore: 0, issueCount: 2, criticalCount: 1, engineRunCount: 0,
+    engineRuns: [], findings: [], categoryScores: {}, methodologyVersion: "entity-v1",
+    language: "en", country: "US",
+  };
+  const entitlement = { canViewStarterReport: true, canViewFullReport: true,
+    canUseFixCredits: true, reportLevel: "full" };
+  const render = (scanChanges = {}, entitlementChanges = {}) =>
+    renderToStaticMarkup(React.createElement(ReportContent, {
+      displayName: "Tester",
+      report: { scan: { ...scan, ...scanChanges }, entitlement: { ...entitlement, ...entitlementChanges } },
+    }));
+  for (const language of ["en", "ar"]) {
+    locale = language;
+    for (const changes of [{ siteId: null }, { siteId: "" }, { status: "failed" },
+      { status: "awaiting_identity" }, { readinessScore: null }, { issueCount: 0 }]) {
+      assert.doesNotMatch(render(changes), /href="\/fix-center\?/);
+    }
+    for (const changes of [{ canUseFixCredits: false }, { canViewFullReport: false, reportLevel: "starter" }]) {
+      assert.doesNotMatch(render({}, changes), /href="\/fix-center\?/);
+    }
+    assert.match(render(), /href="\/fix-center\?scan=scan-1"/, "zero readiness is still a valid audit score");
+  }
 });
 
 test("Fix Center exposes immutable proposal history only through scoped data", () => {
