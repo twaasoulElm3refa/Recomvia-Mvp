@@ -225,10 +225,11 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
           decision, comment: decisionComment.trim(),
         }),
       });
-      const result: { decision?: { proposalId?: string; decision?: string }; applied?: boolean; creditsCharged?: number } =
+      const result: { decision?: { proposalId?: string; decision?: string }; applied?: boolean; approvedForExecution?: boolean; creditsCharged?: number } =
         await response.json();
       if (!response.ok || result.decision?.proposalId !== selectedProposal.proposalId ||
-          result.decision.decision !== decision || result.applied !== false || result.creditsCharged !== 0) {
+          result.decision.decision !== decision || result.applied !== false ||
+          result.approvedForExecution !== false || result.creditsCharged !== 0) {
         throw new Error("Review decision not confirmed");
       }
       confirmedDecisions.current.add(selectedProposal.proposalId);
