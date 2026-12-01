@@ -74,13 +74,14 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
 export async function releaseMonitoringJob(job: MonitoringJob, status: string, pause = false) {
-  // A newer completed measurement may have refreshed this schedule while the
-  // lease was held. Release our lease without overwriting that measurement's
-  // status, next interval or customer-selected state with a stale outcome.
+  // Release our lease without applying an obsolete outcome to a refreshed
+  // measurement or a changed project/target, even if its last scan is unchanged.
+  const snapshot = [job.lastScanId, job.projectKey, job.inputJson, job.targetJson];
+  const changed = "(last_scan_id, project_key, input_json, target_json) IS NOT (?, ?, ?, ?)";
   await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL,
-    last_status=CASE WHEN last_scan_id IS NOT ? THEN last_status ELSE ? END,
-    state=CASE WHEN last_scan_id IS NOT ? THEN state WHEN ?=1 THEN 'paused' ELSE state END,
-    next_run_at=CASE WHEN last_scan_id IS NOT ? OR ?='completed' THEN next_run_at ELSE datetime('now','+1 day') END,
+    last_status=CASE WHEN ${changed} THEN last_status ELSE ? END,
+    state=CASE WHEN ${changed} THEN state WHEN ?=1 THEN 'paused' ELSE state END,
+    next_run_at=CASE WHEN ${changed} OR ?='completed' THEN next_run_at ELSE datetime('now','+1 day') END,
     updated_at=CURRENT_TIMESTAMP WHERE id=? AND lease_token=? AND organization_id=? AND user_id=?`)
-    .bind(job.lastScanId, status.slice(0,80), job.lastScanId, Number(pause), job.lastScanId, status, job.id, job.leaseToken, job.organizationId, job.userId).run();
+    .bind(...snapshot, status.slice(0,80), ...snapshot, Number(pause), ...snapshot, status, job.id, job.leaseToken, job.organizationId, job.userId).run();
 }
