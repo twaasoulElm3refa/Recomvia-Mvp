@@ -1320,7 +1320,7 @@ test("monitoring controls never request a resume without the plan entitlement", 
 });
 
 
-function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext) {
+function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext, language = "ar") {
   const effects = [];
   const state = [];
   const refs = [];
@@ -1358,7 +1358,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
     "@/components/ui/card": { Card: wrap, CardContent: wrap },
     "@/components/ui/dialog": { ...mocks["@/components/ui/dialog"], DialogFooter: wrap },
-    "@/hooks/use-site-locale": { useSiteLocale: () => "ar" },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
     "@/lib/analysis-target": { safeSourceUrl: () => null },
     "@/app/components/fix-proposal-history": { FixProposalHistory: () => null },
   };
@@ -1389,7 +1389,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     const buttons = [];
     function walk(node) {
       if (!React.isValidElement(node)) return;
-      if (node.type === Button && React.Children.toArray(node.props.children).includes("راجع الدليل")) buttons.push(node.props);
+      if (node.type === Button && React.Children.toArray(node.props.children).includes(language === "ar" ? "راجع الدليل" : "Inspect evidence")) buttons.push(node.props);
       React.Children.toArray(node.props.children).forEach(walk);
     }
     walk(render());
@@ -1402,11 +1402,35 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     dialog: () => props((node) => typeof node.props.onOpenChange === "function"),
     comment: () => props((node) => node.type === "textarea"),
     changes: () => props((node) => node.type === Button && node.props.children === "اطلب تعديل المسودة"),
-    accept: () => props((node) => node.type === Button && node.props.children === "أقبل المسودة لأغراض التخطيط فقط"),
+    accept: () => props((node) => node.type === Button && node.props.children === (language === "ar" ? "أقبل المسودة لأغراض التخطيط فقط" : "Accept for planning only")),
     review: () => props((node) => node.type === Button && ["اطلب مراجعة بشرية", "جارٍ إرسال الطلب…", "طُلِبت المراجعة"].includes(node.props.children)),
     alert: () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children,
   };
 }
+
+test("planning controls never claim a decision was saved before a safe confirmation", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = proposalDecisionHarness(undefined, undefined, language);
+    const success = language === "ar" ? "حُفظ قرارك، وهو لا يسمح بتنفيذ تعديل أو تحصيل رسوم." : "Your decision has been recorded. It does not authorize implementation or a charge.";
+    const instructions = language === "ar" ? "اختر قرارًا لأغراض التخطيط فقط، ولا يسمح أي من الخيارين بتنفيذ تعديل أو تحصيل رسوم." : "Choose a planning decision only. Neither option authorizes implementation or a charge.";
+    const hasCopy = (value) => Boolean(findAssistantElement(h.render(), (node) => node.props.children === value));
+    h.open(0).onClick();
+    assert.equal(hasCopy(instructions), true);
+    assert.equal(hasCopy(success), false);
+    assert.equal(h.comment()["aria-label"], language === "ar" ? "تعليق القرار (مطلوب عند طلب التعديل)" : "Decision comment (required when requesting changes)");
+    h.accept().onClick();
+    assert.equal(hasCopy(success), false);
+    h.pending[0].finish({ code: "temporarily_unavailable" }, 503);
+    await settleAssistantFetch();
+    assert.equal(hasCopy(success), false);
+    assert.equal(hasCopy(instructions), true);
+    h.accept().onClick();
+    h.pending[1].finish({ decision: { proposalId: "proposal-one", decision: "accepted_for_planning" }, applied: false, approvedForExecution: false, creditsCharged: 0 });
+    await settleAssistantFetch();
+    assert.equal(hasCopy(success), true);
+    assert.equal(hasCopy(instructions), false);
+  }
+});
 
 test("Fix Center survives optional browser tool registration failure and revokes obsolete previews", async () => {
   for (const fail of [
