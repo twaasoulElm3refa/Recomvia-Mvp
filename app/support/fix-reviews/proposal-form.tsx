@@ -6,6 +6,20 @@ import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
 import { Textarea } from "@/components/ui/textarea";
 
+// Match the server's trimmed length and direction/control character rules.
+function validateDraft(fields: readonly [string, string, string, number, number][]): string | null {
+  for (const [value, en, ar, min, max] of fields) {
+    const trimmed = value.trim();
+    if (trimmed.length < min || trimmed.length > max) {
+      return en + ": enter " + min + "–" + max + " characters · " + ar + ": أدخل من " + min + " إلى " + max + " حرفًا";
+    }
+    if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/.test(trimmed)) {
+      return en + ": remove invisible control or direction characters · " + ar + ": احذف محارف التحكم أو الاتجاه غير المرئية";
+    }
+  }
+  return null;
+}
+
 export function FixProposalForm({ fixId, currentVersion }: { fixId: string; currentVersion: number | null }) {
   const router = useRouter();
   const [scope, setScope] = useState("");
@@ -21,8 +35,16 @@ export function FixProposalForm({ fixId, currentVersion }: { fixId: string; curr
   async function submit(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
     if (inFlight.current || lastSavedVersion.current !== savedVersion) return;
-    if (scope.trim().length < 4 || proposedText.trim().length < 10 ||
-        rationale.trim().length < 10 || rollbackPlan.trim().length < 10) return;
+    const validation = validateDraft([
+      [scope, "Scope", "نطاق التغيير", 4, 200],
+      [proposedText, "Proposed change", "نص التعديل", 10, 3000],
+      [rationale, "Reason and evidence", "أسباب التغيير", 10, 1200],
+      [rollbackPlan, "Rollback plan", "خطة التراجع", 10, 1200],
+    ]);
+    if (validation) {
+      setError(validation);
+      return;
+    }
     inFlight.current = true;
     setSending(true);
     setError("");
