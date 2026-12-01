@@ -315,6 +315,7 @@ test("customer decision is version-bound, idempotent and never authorizes execut
       ["accepted_for_planning", false, false, 0]);
     assert.equal((await decideOnProposal(decisionRequest(payload))).status, 200);
     assert.equal((await decideOnProposal(decisionRequest({ ...payload, decision: "changes_requested", comment: "Please revise." }))).status, 409);
+    assert.equal((await decideOnProposal(decisionRequest({ ...payload, comment: "ملاحظة جديدة" }))).status, 409);
     assert.equal(db.prepare("SELECT status FROM fixes WHERE id = ?").get(template.fixId)?.status, "proposal_reviewed");
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 3);
@@ -329,10 +330,25 @@ test("customer decision is version-bound, idempotent and never authorizes execut
     state.user = userA;
     assert.equal((await decideOnProposal(decisionRequest(payload))).status, 409);
     assert.equal(db.prepare("SELECT status FROM fixes WHERE id = ?").get(template.fixId)?.status, "proposal_ready");
-    assert.equal((await decideOnProposal(decisionRequest({
+    const revisionDecision = {
       scanId: "review-scan-a", proposalId: second.proposal.id,
-      decision: "changes_requested", comment: "Please clarify the intended audience and include source evidence.",
-    }))).status, 201);
+      decision: "changes_requested", comment: "Please clarify the intended audience and include source evidence. توضيح المصادر",
+    };
+    assert.equal((await decideOnProposal(decisionRequest(revisionDecision))).status, 201);
+    const beforeReplay = db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n;
+    const exactReplay = await decideOnProposal(decisionRequest({
+      ...revisionDecision, comment: "  " + revisionDecision.comment + "  ",
+    }));
+    assert.equal(exactReplay.status, 200);
+    const replayBody = await exactReplay.json() as { alreadyRecorded: boolean; decision: { comment: string } };
+    assert.equal(replayBody.alreadyRecorded, true);
+    assert.equal(replayBody.decision.comment, revisionDecision.comment);
+    const mismatchedReplay = await decideOnProposal(decisionRequest({
+      ...revisionDecision, comment: "يرجى تغيير خطة التراجع أيضًا",
+    }));
+    assert.equal(mismatchedReplay.status, 409);
+    assert.deepEqual(await mismatchedReplay.json(), { code: "proposal_changed" });
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, beforeReplay);
     assert.equal(db.prepare("SELECT status FROM fixes WHERE id = ?").get(template.fixId)?.status, "changes_requested");
     const latest = await listFixReviewRequests(userA.userId, "review-scan-a");
     assert.equal(latest[0].proposalVersion, 2);
