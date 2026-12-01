@@ -73,6 +73,23 @@ export async function claimMonitoringJob(): Promise<MonitoringJob | null> {
     .bind(token, job.id, job.organizationId, job.userId, job.lastScanId, job.projectKey, job.inputJson, job.targetJson).run();
   return result.meta.changes ? { ...job, leaseToken: token } : null;
 }
+// A claim is a snapshot, not permission to run after its lease or schedule changes.
+export async function isMonitoringJobCurrent(job: MonitoringJob): Promise<boolean> {
+  const current = await db().prepare(`SELECT 1 AS current_job FROM monitoring_schedules
+    WHERE id=? AND lease_token=? AND organization_id=? AND user_id=?
+      AND state='active' AND next_run_at<=datetime('now') AND lease_until>datetime('now')
+      AND last_scan_id IS ? AND project_key=? AND input_json=? AND target_json=?`)
+    .bind(job.id, job.leaseToken, job.organizationId, job.userId, job.lastScanId, job.projectKey, job.inputJson, job.targetJson).first();
+  return Boolean(current);
+}
+
+export async function discardMonitoringLease(job: MonitoringJob) {
+  // Do not change the schedule or another worker's replacement lease.
+  await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL
+    WHERE id=? AND lease_token=? AND organization_id=? AND user_id=?`)
+    .bind(job.id, job.leaseToken, job.organizationId, job.userId).run();
+}
+
 export async function releaseMonitoringJob(job: MonitoringJob, status: string, pause = false) {
   // Release our lease without applying an obsolete outcome to a refreshed
   // measurement or a changed project/target, even if its last scan is unchanged.
