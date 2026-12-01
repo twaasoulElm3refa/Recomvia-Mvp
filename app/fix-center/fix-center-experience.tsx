@@ -148,23 +148,29 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
     const context = (document as Document & { modelContext?: ModelContext }).modelContext;
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
-    const registration = context.registerTool({
-      name: "stage_fix_preview",
-      title: "Review evidence for a real Recomvia finding",
-      description: "Show saved evidence for an existing website finding; do not generate, approve or apply a change, and do not charge Fix Credits.",
-      inputSchema: {
-        type: "object",
-        properties: { issueId: { type: "string", enum: unresolved.map((item) => item.id) } },
-        required: ["issueId"], additionalProperties: false,
-      },
-      annotations: { readOnlyHint: true, untrustedContentHint: true },
-      execute: (input: unknown) => {
-        if (!input || typeof input !== "object" || typeof (input as { issueId?: unknown }).issueId !== "string")
-          throw new Error("issueId is required.");
-        return openEvidence((input as { issueId: string }).issueId);
-      },
-    }, { signal: lifecycle.signal });
-    Promise.resolve(registration).catch(() => undefined);
+    // Optional browser integration must not interrupt ordinary evidence review.
+    try {
+      const registration = context.registerTool({
+        name: "stage_fix_preview",
+        title: "Review evidence for a real Recomvia finding",
+        description: "Show saved evidence for an existing website finding; do not generate, approve or apply a change, and do not charge Fix Credits.",
+        inputSchema: {
+          type: "object",
+          properties: { issueId: { type: "string", enum: unresolved.map((item) => item.id) } },
+          required: ["issueId"], additionalProperties: false,
+        },
+        annotations: { readOnlyHint: true, untrustedContentHint: true },
+        execute: (input: unknown) => {
+          if (lifecycle.signal.aborted) throw new Error("Evidence preview is no longer available.");
+          if (!input || typeof input !== "object" || typeof (input as { issueId?: unknown }).issueId !== "string")
+            throw new Error("issueId is required.");
+          return openEvidence((input as { issueId: string }).issueId);
+        },
+      }, { signal: lifecycle.signal });
+      void Promise.resolve(registration).catch(() => lifecycle.abort());
+    } catch {
+      lifecycle.abort();
+    }
     return () => lifecycle.abort();
   }, [openEvidence, unresolved]);
 
