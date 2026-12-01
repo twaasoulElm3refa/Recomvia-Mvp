@@ -36,6 +36,7 @@ export async function listProjectSlotsForUser(
                 AND s.status='completed') AS completedScans,
            (SELECT s.id FROM scans s
               WHERE s.organization_id=p.organization_id AND s.project_key=p.project_key
+                AND s.status='completed'
               ORDER BY s.created_at DESC, s.rowid DESC LIMIT 1) AS latestScanId,
            (SELECT m.state FROM monitoring_schedules m
               WHERE m.organization_id=p.organization_id AND m.project_key=p.project_key
