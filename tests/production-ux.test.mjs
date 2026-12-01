@@ -171,7 +171,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
       getEntitlementForUser: async () => ({ canUseFixCredits: true }),
       getLatestWebsiteReportForUser: async (userId) => {
         calls.push(["latest", userId]);
-        return null;
+        return report;
       },
       getReportForUser: async (userId, scanId) => {
         calls.push(["scan", userId, scanId]);
@@ -202,8 +202,8 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
     "a valid selector must remain scoped to the authenticated account");
 
   report = {
-    entitlement: { canViewFullReport: true },
-    scan: { id: "other-scan", status: "completed", readinessScore: 42,
+    entitlement: { canViewFullReport: true, canUseFixCredits: true },
+    scan: { id: "other-scan", status: "completed", readinessScore: 42, siteId: "site-1",
       displayName: "Private target", findings: [{ status: "fail" }] },
   };
   const rejected = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
@@ -214,10 +214,32 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   assert.deepEqual(reviewCalls, [], "mismatched report must not trigger review history reads");
 
   report.scan.id = "scan-1";
+  // Account-level permission alone is insufficient: the report itself must
+  // permit Fix Center access and be tied to an actual saved website.
+  for (const [canUseFixCredits, siteId] of [[false, "site-1"], [true, null], [true, ""]]) {
+    report.entitlement.canUseFixCredits = canUseFixCredits;
+    report.scan.siteId = siteId;
+    for (const params of [{ scan: "scan-1" }, {}]) {
+      const unavailable = await FixCenterPage({ searchParams: Promise.resolve(params) });
+      assert.equal(unavailable.props.scanId, null);
+      assert.equal(unavailable.props.targetName, null);
+      assert.equal(unavailable.props.hasWebsiteAudit, false);
+      assert.deepEqual(unavailable.props.findings, []);
+      assert.deepEqual(unavailable.props.proposalHistory, []);
+      assert.deepEqual(reviewCalls, [], "ineligible reports must not load private review history");
+    }
+  }
+  report.entitlement.canUseFixCredits = true;
+  report.scan.siteId = "site-1";
   const accepted = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
   assert.equal(accepted.props.scanId, "scan-1");
   assert.equal(accepted.props.hasWebsiteAudit, true);
   assert.deepEqual(accepted.props.findings, report.scan.findings);
+  assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
+  reviewCalls.length = 0;
+  const latest = await FixCenterPage({ searchParams: Promise.resolve({}) });
+  assert.equal(latest.props.scanId, "scan-1");
+  assert.deepEqual(latest.props.findings, report.scan.findings);
   assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
 });
 
