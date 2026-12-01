@@ -66,6 +66,7 @@ const copy = {
     acceptDraft: "Accept for planning only", changeDraft: "Request changes", decisionPending: "Saving your decision…",
     decisionSuccess: "Your decision has been recorded. It does not authorize implementation or a charge.",
     decisionError: "Unable to record this decision. Please try again.",
+    decisionConflict: "This proposal or its decision may have changed. Copy your comment if needed, then reload the page and review the latest version before deciding.",
     decisionNote: "Explain the requested change (at least 10 characters).",
     decisionAccepted: "Accepted for planning — not for execution", decisionChanges: "Changes requested",
   },
@@ -88,6 +89,7 @@ const copy = {
     acceptDraft: "أقبل المسودة لأغراض التخطيط فقط", changeDraft: "اطلب تعديل المسودة", decisionPending: "جارٍ حفظ القرار…",
     decisionSuccess: "حُفظ قرارك، وهو لا يسمح بتنفيذ تعديل أو تحصيل رسوم.",
     decisionError: "تعذر حفظ قرارك، حاول مرة أخرى.",
+    decisionConflict: "ربما تغيّر المقترح أو القرار المرتبط به، انسخ تعليقك إن لزم، ثم أعد تحميل الصفحة وراجع النسخة الأحدث قبل اتخاذ القرار.",
     decisionNote: "وضح التعديل المطلوب (10 حروف على الأقل).",
     decisionAccepted: "مقبولة للتخطيط، وليست للتنفيذ", decisionChanges: "طُلِبت تعديلات",
   },
@@ -225,8 +227,12 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
           decision, comment: decisionComment.trim(),
         }),
       });
-      const result: { decision?: { proposalId?: string; decision?: string }; applied?: boolean; approvedForExecution?: boolean; creditsCharged?: number } =
+      const result: { code?: string; decision?: { proposalId?: string; decision?: string }; applied?: boolean; approvedForExecution?: boolean; creditsCharged?: number } =
         await response.json();
+      if (response.status === 409 && result?.code === "proposal_changed") {
+        setDecisionError(t.decisionConflict);
+        return;
+      }
       if (!response.ok || result.decision?.proposalId !== selectedProposal.proposalId ||
           result.decision.decision !== decision || result.applied !== false ||
           result.approvedForExecution !== false || result.creditsCharged !== 0) {
