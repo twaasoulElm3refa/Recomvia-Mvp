@@ -1675,7 +1675,8 @@ function staffProposalHarness() {
   const confirmation = (version = 3) => ({
     proposal: { fixId: "review_one", version }, applied: false, approved: false, creditsCharged: 0,
   });
-  return { pending, fields, submit, fill, button, confirmation, refreshes: () => refreshes };
+  const alert = () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children;
+  return { pending, fields, submit, fill, button, alert, confirmation, refreshes: () => refreshes };
 }
 
 const staffDraftValues = ["نطاق التغيير", "نص مقترح للتعديل", "سبب واضح للتعديل", "خطة تراجع واضحة"];
@@ -1712,6 +1713,40 @@ test("staff proposal draft saves once, protects edits and permits a deliberate n
   h.pending[1].finish(h.confirmation(4));
   await next;
   assert.equal(h.refreshes(), 2);
+});
+
+test("staff proposal validates trimmed fields and invisible controls locally, then permits Arabic retry", async () => {
+  const h = staffProposalHarness();
+  const names = ["Scope", "Proposed change", "Reason and evidence", "Rollback plan"];
+  const max = [200, 3000, 1200, 1200];
+  for (let i = 0; i < names.length; i++) {
+    for (const [value, expected] of [
+      ["    ", /characters/],
+      ["م".repeat(max[i] + 1), /characters/],
+      [staffDraftValues[i] + "\u202e hidden", /invisible control/],
+    ]) {
+      const values = staffDraftValues.map((text, index) => index === i ? value : text);
+      h.fill(values);
+      await h.submit()(staffSubmitEvent);
+      assert.equal(h.pending.length, 0);
+      assert.equal(h.refreshes(), 0);
+      assert.deepEqual(h.fields().map((field) => field.value), values);
+      assert.ok(h.alert().includes(names[i]));
+      assert.match(h.alert(), expected);
+      assert.match(h.alert(), /[\u0600-\u06ff]/);
+    }
+  }
+  const values = [...staffDraftValues];
+  values[1] += "\nمراجعة\tالنص";
+  h.fill(values);
+  const retry = h.submit()(staffSubmitEvent);
+  assert.equal(h.pending.length, 1);
+  assert.equal(h.pending[0].body.proposedText, values[1]);
+  assert.equal(h.alert(), undefined);
+  h.pending[0].finish(h.confirmation());
+  await retry;
+  assert.equal(h.refreshes(), 1);
+  assert.deepEqual(h.fields().map((field) => field.value), ["", "", "", ""]);
 });
 
 test("staff proposal preserves drafts on failure or unsafe confirmation and permits retry", async () => {
