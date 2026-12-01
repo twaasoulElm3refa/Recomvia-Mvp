@@ -40,6 +40,8 @@ export async function listMonitoringSchedulesForUser(userId: string): Promise<Mo
            m.last_status AS lastStatus, last_scan.id AS lastScanId, m.lease_until AS leaseUntil
     FROM monitoring_schedules m
     JOIN organization_members member ON member.organization_id = m.organization_id
+    JOIN organizations o ON o.id = member.organization_id
+      AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
     LEFT JOIN scans last_scan ON last_scan.id = m.last_scan_id AND last_scan.organization_id = m.organization_id
     WHERE member.user_id = ?
     ORDER BY m.updated_at DESC, m.id
@@ -67,6 +69,8 @@ export async function setMonitoringScheduleState(
     SELECT m.state, m.next_run_at AS nextRunAt, m.organization_id AS organizationId
     FROM monitoring_schedules m
     JOIN organization_members member ON member.organization_id = m.organization_id
+    JOIN organizations o ON o.id = member.organization_id
+      AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
     WHERE m.id = ? AND member.user_id = ? LIMIT 1
   `).bind(scheduleId, userId).first<{ state: string; nextRunAt: string; organizationId: string }>();
   if (!existing || !["active", "paused"].includes(existing.state)) throw new MonitoringControlError("not_found");
@@ -82,6 +86,8 @@ export async function setMonitoringScheduleState(
       SELECT m.next_run_at AS nextRunAt
       FROM monitoring_schedules m
       JOIN organization_members member ON member.organization_id = m.organization_id
+      JOIN organizations o ON o.id = member.organization_id
+        AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
       WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ? AND m.state = 'active'
         AND EXISTS (
           SELECT 1 FROM subscriptions sub
@@ -111,8 +117,10 @@ export async function setMonitoringScheduleState(
       WHERE id = ? AND organization_id = ? AND state = ?
         AND EXISTS (
           SELECT 1 FROM organization_members member
+          JOIN organizations o ON o.id = member.organization_id
           WHERE member.organization_id = monitoring_schedules.organization_id
             AND member.user_id = ?
+            AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
         )
         AND (? = 'paused' OR EXISTS (
           SELECT 1 FROM subscriptions sub
@@ -128,6 +136,8 @@ export async function setMonitoringScheduleState(
       SELECT ?, m.organization_id, ?, ?, 'monitoring_schedule', m.id, ?
       FROM monitoring_schedules m
       JOIN organization_members member ON member.organization_id = m.organization_id
+      JOIN organizations o ON o.id = member.organization_id
+        AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
       WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ? AND m.state = ?
         AND changes() = 1
     `).bind(
@@ -141,6 +151,8 @@ export async function setMonitoringScheduleState(
     SELECT m.state, m.next_run_at AS nextRunAt
     FROM monitoring_schedules m
     JOIN organization_members member ON member.organization_id = m.organization_id
+    JOIN organizations o ON o.id = member.organization_id
+      AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
     WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ?
       AND (? = 'paused' OR (
         m.state = 'active' AND EXISTS (
