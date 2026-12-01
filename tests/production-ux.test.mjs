@@ -2128,3 +2128,43 @@ test("assistant follows new tickets from another tab without saving obsolete rep
     assert.equal(h.writes.length, after, "storage listener must be removed on unmount");
   }
 });
+
+test("assistant preserves newer same-ticket replies across tabs even before storage notification", async () => {
+  for (const notify of [true, false]) {
+    const h = assistantHarness();
+    const cleanup = h.restoreTicket();
+    const reference = "RCV-SHARED-ABCDEF";
+    await createAssistantTicket(h, reference);
+    const old = startAssistantTicketCheck(h, reference);
+    const newer = { ...h.stored.at(-1)[1], status: "answered", humanReply: "New shared reply", updatedAt: "2026-12-01 04:00:00" };
+    h.storageTicket(JSON.stringify(newer), { notify });
+    old.finish({ publicId: reference, status: "open", humanReply: null, updatedAt: "2026-12-01 03:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.length, 1, "obsolete response must not overwrite shared storage");
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.children === newer.humanReply));
+    h.storageTicket(JSON.stringify({ ...newer, humanReply: "Older shared reply", updatedAt: "2026-12-01 02:00:00" }));
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.children === newer.humanReply));
+    const latest = startAssistantTicketCheck(h, reference);
+    latest.finish({ publicId: reference, status: "answered", humanReply: "Latest reply", updatedAt: "2026-12-01 05:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.at(-1)[1].humanReply, "Latest reply");
+    cleanup();
+  }
+});
+
+test("assistant accepts a newer server reply over an intermediate same-ticket storage update", async () => {
+  const h = assistantHarness();
+  const reference = "RCV-SHARED-ABCDEF";
+  await createAssistantTicket(h, reference);
+  const current = startAssistantTicketCheck(h, reference);
+  h.storageTicket(JSON.stringify({ ...h.stored.at(-1)[1], status: "answered", humanReply: "Intermediate reply", updatedAt: "2026-12-01 03:00:00" }), { notify: false });
+  current.finish({ publicId: reference, status: "answered", humanReply: "Latest server reply", updatedAt: "2026-12-01 04:00:00" });
+  await settleAssistantFetch();
+  assert.equal(h.stored.at(-1)[1].humanReply, "Latest server reply");
+  const stale = startAssistantTicketCheck(h, reference);
+  const count = h.stored.length;
+  stale.finish({ publicId: reference, status: "answered", humanReply: "Stale server reply", updatedAt: "2026-12-01 02:00:00" });
+  await settleAssistantFetch();
+  assert.equal(h.stored.length, count);
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === "Latest server reply"));
+});
