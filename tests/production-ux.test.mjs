@@ -247,6 +247,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   };
   const rejected = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
   assert.equal(rejected.props.scanId, null);
+  assert.equal(rejected.key, "no-scan");
   assert.equal(rejected.props.targetName, null);
   assert.equal(rejected.props.hasWebsiteAudit, false);
   assert.deepEqual(rejected.props.findings, []);
@@ -261,6 +262,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
     for (const params of [{ scan: "scan-1" }, {}]) {
       const unavailable = await FixCenterPage({ searchParams: Promise.resolve(params) });
       assert.equal(unavailable.props.scanId, null);
+      assert.equal(unavailable.key, rejected.key);
       assert.equal(unavailable.props.targetName, null);
       assert.equal(unavailable.props.hasWebsiteAudit, false);
       assert.deepEqual(unavailable.props.findings, []);
@@ -272,14 +274,24 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   report.scan.siteId = "site-1";
   const accepted = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
   assert.equal(accepted.props.scanId, "scan-1");
+  assert.equal(accepted.key, "scan:scan-1");
+  assert.notEqual(accepted.key, rejected.key);
   assert.equal(accepted.props.hasWebsiteAudit, true);
   assert.deepEqual(accepted.props.findings, report.scan.findings);
   assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
   reviewCalls.length = 0;
   const latest = await FixCenterPage({ searchParams: Promise.resolve({}) });
   assert.equal(latest.props.scanId, "scan-1");
+  assert.equal(latest.key, accepted.key, "same audit preserves client identity");
   assert.deepEqual(latest.props.findings, report.scan.findings);
   assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
+  reviewCalls.length = 0;
+  report.scan.id = "scan-2";
+  const switched = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-2" }) });
+  assert.equal(switched.props.scanId, "scan-2");
+  assert.equal(switched.key, "scan:scan-2");
+  assert.notEqual(switched.key, accepted.key, "different audit must remount client review state");
+  assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-2"], ["history", "account-1", "scan-2"]]);
 });
 
 
