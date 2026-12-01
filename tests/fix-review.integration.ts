@@ -826,3 +826,68 @@ test("proposal readers and evidence export hide inconsistent targets without del
     db.close();
   }
 });
+
+
+test("human review and planning decisions recheck ownership in the write transaction", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const d1 = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+  const originalBatch = d1.batch.bind(d1);
+  const scanId = "review-scan-a";
+  const payload = { scanId, findingId: "review-finding-a" };
+  const staff = { userId: "staff-owner-race", email: "owner-race@example.test",
+    displayName: "Staff", fullName: "Review Staff" };
+  const owner = db.prepare("UPDATE organizations SET owner_user_id=? WHERE id='review-org-a'");
+  let injected = false;
+  const transferBeforeBatch = () => {
+    injected = false;
+    d1.batch = async (statements) => {
+      injected = true;
+      owner.run(userB.userId);
+      return originalBatch(statements);
+    };
+  };
+  try {
+    db.exec("INSERT INTO users (id,email) VALUES ('target-test-b','b@example.test')");
+    transferBeforeBatch();
+    assert.equal((await requestReview(request(payload))).status, 404);
+    assert.equal(injected, true);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fixes").get()?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+    d1.batch = originalBatch;
+    owner.run(userA.userId);
+    assert.equal((await requestReview(request(payload))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const drafted = await saveProposal(proposalRequest({
+      fixId: "review_review-finding-a",
+      scope: "Service page metadata",
+      proposedText: "Draft a clear description based on the stored evidence.",
+      rationale: "The saved finding identifies missing useful metadata.",
+      rollbackPlan: "Restore the verified original metadata from backup.",
+    }));
+    assert.equal(drafted.status, 201);
+    const { proposal } = await drafted.json() as { proposal: { id: string } };
+    state.user = userA;
+    const decision = { scanId, proposalId: proposal.id, decision: "accepted_for_planning" };
+    transferBeforeBatch();
+    assert.equal((await decideOnProposal(decisionRequest(decision))).status, 409);
+    assert.equal(injected, true);
+    assert.deepEqual(await listFixReviewRequests(userA.userId, scanId), []);
+    assert.deepEqual(await listFixProposalHistoryForScan(userA.userId, scanId), []);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
+    assert.equal(db.prepare("SELECT status FROM fixes").get()?.status, "proposal_ready");
+    d1.batch = originalBatch;
+    owner.run(userA.userId);
+    assert.equal((await decideOnProposal(decisionRequest(decision))).status, 201);
+    assert.equal((await listFixProposalHistoryForScan(userA.userId, scanId))[0]?.decision, "accepted_for_planning");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 3);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+    assert.equal(db.prepare("SELECT approved_at FROM fixes").get()?.approved_at, null);
+  } finally {
+    d1.batch = originalBatch;
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
