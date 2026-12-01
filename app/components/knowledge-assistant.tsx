@@ -67,12 +67,17 @@ type StoredTicket = {
   updatedAt?: string;
 };
 
-// D1 returns UTC timestamps in a fixed, lexically sortable format. Do not
-// treat an arbitrary browser-storage string as proof of a newer status.
+// D1 returns UTC timestamps in a fixed, lexically sortable format.
+// Reject impossible calendar values as well as noncanonical strings.
+function isTicketTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return false;
+  const date = new Date(value.replace(" ", "T") + "Z");
+  return Number.isFinite(date.getTime()) && date.toISOString() === value.replace(" ", "T") + ".000Z";
+}
+
 function hasNewerTicketStatus(candidate: StoredTicket, current: StoredTicket): boolean {
   const timestamp = (ticket: StoredTicket) =>
-    ticket.updatedAt && /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(ticket.updatedAt)
-      ? ticket.updatedAt : "";
+    isTicketTimestamp(ticket.updatedAt) ? ticket.updatedAt : "";
   const next = timestamp(candidate);
   const previous = timestamp(current);
   return !!next && (next > previous ||
@@ -384,7 +389,7 @@ export function KnowledgeAssistant() {
       if (!data || data.publicId !== currentTicket.reference ||
           (data.status !== "open" && data.status !== "answered") ||
           (data.humanReply !== null && typeof data.humanReply !== "string") ||
-          typeof data.updatedAt !== "string" || !data.updatedAt.trim()) {
+          !isTicketTimestamp(data.updatedAt)) {
         throw new Error("The ticket could not be checked.");
       }
       const updated: StoredTicket = { ...currentTicket, status: data.status, humanReply: data.humanReply, updatedAt: data.updatedAt };

@@ -1629,7 +1629,11 @@ test("assistant rejects unrelated or malformed status replies and preserves the 
     null, [], {}, { ...valid, publicId: "RCV-OTHER-123ABC" },
     { ...valid, status: "unknown" }, { ...valid, humanReply: { unsafe: true } },
     { ...valid, humanReply: undefined }, { ...valid, updatedAt: 42 },
-    { ...valid, updatedAt: "" },
+    { ...valid, updatedAt: "" }, { ...valid, updatedAt: "not-a-timestamp" },
+    { ...valid, updatedAt: "2026-11-26T09:00:00Z" },
+    { ...valid, updatedAt: "2026-13-01 09:00:00" },
+    { ...valid, updatedAt: "2026-11-31 09:00:00" },
+    { ...valid, updatedAt: "2026-11-26 24:00:00" },
   ]) {
     await check(payload);
     assert.equal(h.stored.length, 0);
@@ -2167,4 +2171,17 @@ test("assistant accepts a newer server reply over an intermediate same-ticket st
   await settleAssistantFetch();
   assert.equal(h.stored.length, count);
   assert.ok(findAssistantElement(h.render(), (node) => node.props.children === "Latest server reply"));
+});
+
+test("assistant recovers a ticket with an impossible legacy timestamp without trusting it as newer", async () => {
+  const ticket = { reference: "RCV-ABC-123ABC", accessKey: "a".repeat(36), question: "A support question",
+    status: "answered", humanReply: "Legacy reply", updatedAt: "2026-12-99 09:00:00" };
+  const h = assistantHarness(JSON.stringify(ticket));
+  h.restoreTicket();
+  const valid = { publicId: ticket.reference, status: "answered", humanReply: "Verified reply", updatedAt: "2026-12-01 09:00:00" };
+  startAssistantTicketCheck(h, ticket.reference).finish(valid);
+  await settleAssistantFetch();
+  assert.equal(h.stored.length, 1);
+  assert.deepEqual(h.stored[0][1], { ...ticket, humanReply: valid.humanReply, updatedAt: valid.updatedAt });
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === valid.humanReply));
 });
