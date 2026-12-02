@@ -2501,3 +2501,44 @@ test("assistant ignores contradictory cross-tab ticket records while retaining a
     cleanup();
   }
 });
+
+
+test("assistant never reopens a verified answered ticket from a later open snapshot", async () => {
+  for (const notify of [true, false]) {
+    const ticket = { reference: "RCV-SHARED-ABCDEF", accessKey: "a".repeat(36), question: "A support question",
+      status: "answered", humanReply: "رد موثوق", updatedAt: "2026-12-01 03:00:00" };
+    const h = assistantHarness(JSON.stringify(ticket));
+    const cleanup = h.restoreTicket();
+    const current = startAssistantTicketCheck(h, ticket.reference, ticket.accessKey);
+    h.storageTicket(JSON.stringify({ ...ticket, status: "open", humanReply: null, updatedAt: "2026-12-01 05:00:00" }), { notify });
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply));
+    current.finish({ publicId: ticket.reference, status: "open", humanReply: null, updatedAt: "2026-12-01 06:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.length, 0, "open snapshots must not overwrite a confirmed reply");
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply));
+    const retry = startAssistantTicketCheck(h, ticket.reference, ticket.accessKey);
+    retry.finish({ publicId: ticket.reference, status: "answered", humanReply: "رد أحدث", updatedAt: "2026-12-01 04:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.at(-1)[1].humanReply, "رد أحدث");
+    cleanup();
+  }
+});
+
+test("assistant accepts a verified answer over a later open timestamp but recovers undated legacy state", async () => {
+  const ticket = { reference: "RCV-ABC-123ABC", accessKey: "a".repeat(36), question: "A support question",
+    status: "open", humanReply: null, updatedAt: "2026-12-01 06:00:00" };
+  const h = assistantHarness(JSON.stringify(ticket));
+  h.restoreTicket();
+  startAssistantTicketCheck(h, ticket.reference, ticket.accessKey).finish({ publicId: ticket.reference,
+    status: "answered", humanReply: "Verified answer", updatedAt: "2026-12-01 05:00:00" });
+  await settleAssistantFetch();
+  assert.equal(h.stored.at(-1)[1].humanReply, "Verified answer");
+
+  const legacy = assistantHarness(JSON.stringify({ ...ticket, status: "answered", humanReply: "Legacy reply", updatedAt: "invalid" }));
+  legacy.restoreTicket();
+  startAssistantTicketCheck(legacy, ticket.reference, ticket.accessKey).finish({ publicId: ticket.reference,
+    status: "open", humanReply: null, updatedAt: ticket.updatedAt });
+  await settleAssistantFetch();
+  assert.equal(legacy.stored.at(-1)[1].status, "open");
+  assert.equal(legacy.stored.at(-1)[1].humanReply, null);
+});
