@@ -230,7 +230,10 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
     "./fix-access-gate": { FixAccessGate: () => null },
     "./fix-center-experience": { FixCenterExperience: () => null },
   };
-  const { default: FixCenterPage } = load("app/fix-center/page.tsx", routeMocks);
+  const { default: FixCenterPage, metadata } = load("app/fix-center/page.tsx", routeMocks);
+  // A private scan ID can be present in the page URL even on invalid requests.
+  assert.equal(metadata.referrer, "origin");
+  assert.deepEqual(metadata.robots, { index: false, follow: false });
 
   for (const scan of ["", "../another-account", "bad?query", "a".repeat(101),
     ["scan-1", "scan-2"], ["scan-1"], 123, null]) {
