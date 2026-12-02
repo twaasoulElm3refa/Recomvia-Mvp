@@ -562,7 +562,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     const scanId = new URLSearchParams(window.location.search).get("resume");
     if (!scanId) return;
     let cancelled = false;
-    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`)
+    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { referrerPolicy: "origin" })
       .then(async (response) => {
         if (!response.ok) return;
         const data = (await response.json()) as {
