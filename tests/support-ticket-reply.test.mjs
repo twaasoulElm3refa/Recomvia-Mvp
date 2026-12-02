@@ -89,7 +89,7 @@ test("admin reply endpoint rejects declared and streamed byte overflows", async 
 test("valid admin reply saves once and keeps the existing success contract", async () => {
   const response = await POST(request(valid, { headers: { "Content-Type": "application/json; charset=utf-8" } }), context());
   assert.equal(response.status, 200);
-  assert.deepEqual(await response.json(), { ok: true, status: "answered" });
+  assert.deepEqual(await response.json(), { ok: true, status: "answered", ticketId: 12 });
   assert.equal(response.headers.get("Cache-Control"), "no-store");
   assert.deepEqual(writes.at(-1), [12, "A helpful, complete reply.", "admin-123"]);
   found = false;
@@ -256,7 +256,7 @@ test("completed Arabic admin reply clears its deadline and saves exactly once", 
     const req = request(JSON.stringify({ reply }));
     const response = await POST(req, context());
     assert.equal(response.status, 200);
-    assert.deepEqual(await response.json(), { ok: true, status: "answered" });
+    assert.deepEqual(await response.json(), { ok: true, status: "answered", ticketId: 12 });
     assert.equal(req.body.locked, false);
     t.mock.timers.tick(5000);
     assert.equal(writes.length, before + 1);
@@ -292,7 +292,7 @@ test("staff reply identity outages are private, prevent body access and writes, 
   const reply = "شكرًا لتواصلك معنا بشأن تقرير Recomvia.";
   const recovered = await POST(request(JSON.stringify({ reply })), context());
   assert.equal(recovered.status, 200);
-  assert.deepEqual(await recovered.json(), { ok: true, status: "answered" });
+  assert.deepEqual(await recovered.json(), { ok: true, status: "answered", ticketId: 12 });
   assert.equal(writes.length, before + 1);
   assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
 });
