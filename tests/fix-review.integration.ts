@@ -957,3 +957,73 @@ test("review intake rejects inconsistent site targets before creation and on rep
     db.close();
   }
 });
+
+test("review and decision replays recheck subscription expiry after initial authorization", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const scanId = "review-scan-a";
+  const review = { scanId, findingId: "review-finding-a" };
+  const staff = { userId: "staff-replay-expiry", email: "replay-expiry@example.test",
+    displayName: "Staff", fullName: "Review Staff" };
+  const d1 = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+  const originalBatch = d1.batch.bind(d1);
+  const setExpiry = db.prepare("UPDATE subscriptions SET current_period_end = ? WHERE id = 'review-paid-a'");
+  let injected = false;
+  const expireBeforeBatch = () => {
+    injected = false;
+    d1.batch = async (statements) => {
+      injected = true;
+      setExpiry.run("2000-01-01T00:00:00Z");
+      return originalBatch(statements);
+    };
+  };
+  const renew = () => {
+    d1.batch = originalBatch;
+    setExpiry.run("2099-01-01T00:00:00Z");
+  };
+  try {
+    assert.equal((await requestReview(request(review))).status, 201);
+    state.env.RECOMVIA_ADMIN_USER_ID = staff.userId;
+    state.user = staff;
+    const drafted = await saveProposal(proposalRequest({
+      fixId: "review_review-finding-a", scope: "Service page metadata",
+      proposedText: "Draft a clear description based on the stored evidence.",
+      rationale: "The saved finding identifies missing useful metadata.",
+      rollbackPlan: "Restore the verified original metadata from backup.",
+    }));
+    assert.equal(drafted.status, 201);
+    const { proposal } = await drafted.json() as { proposal: { id: string } };
+    state.user = userA;
+    const decision = { scanId, proposalId: proposal.id, decision: "accepted_for_planning", comment: "موافقة للتخطيط فقط" };
+    assert.equal((await decideOnProposal(decisionRequest(decision))).status, 201);
+    const savedFix = db.prepare("SELECT * FROM fixes").get();
+    const savedDecision = db.prepare("SELECT * FROM fix_proposal_decisions").get();
+
+    expireBeforeBatch();
+    const reviewReplay = await requestReview(request(review));
+    assert.equal(injected, true);
+    assert.equal(reviewReplay.status, 404);
+    assert.deepEqual(await reviewReplay.json(), { code: "not_found" });
+    renew();
+    assert.equal((await requestReview(request(review))).status, 200);
+
+    expireBeforeBatch();
+    const decisionReplay = await decideOnProposal(decisionRequest(decision));
+    assert.equal(injected, true);
+    assert.equal(decisionReplay.status, 409);
+    assert.deepEqual(await decisionReplay.json(), { code: "proposal_changed" });
+    renew();
+    assert.equal((await decideOnProposal(decisionRequest(decision))).status, 200);
+
+    assert.deepEqual(db.prepare("SELECT * FROM fixes").get(), savedFix);
+    assert.deepEqual(db.prepare("SELECT * FROM fix_proposal_decisions").get(), savedDecision);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fixes").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fix_proposal_decisions").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 3);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    d1.batch = originalBatch;
+    delete state.env.RECOMVIA_ADMIN_USER_ID;
+    db.close();
+  }
+});
