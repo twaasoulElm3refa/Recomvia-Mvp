@@ -318,7 +318,7 @@ test("staff inbox never renders legacy non-local support source links", () => {
 });
 
 
-function assistantHarness(savedTicket, modelContext) {
+function assistantHarness(savedTicket, modelContext, { storageFails = () => false } = {}) {
   const listeners = new Map();
   const effects = [];
   const timers = [];
@@ -354,6 +354,7 @@ function assistantHarness(savedTicket, modelContext) {
     }));
   };
   const localStorage = { getItem: () => savedTicket ?? null, setItem: (key, value) => {
+    if (storageFails()) throw new Error("Storage blocked");
     savedTicket = value;
     stored.push([key, JSON.parse(value)]);
   } };
@@ -822,6 +823,48 @@ test("assistant escalation sends one ticket even before rerender and after succe
   assert.equal(harness.stored.length, 1);
   await createAssistantTicket(harness, "RCV-NEXT-DDDDDD");
   assert.equal(harness.stored.length, 2, "a new question may create a new ticket");
+});
+
+test("assistant confirms a ticket and keeps session tracking available when storage fails", async () => {
+  let blocked = true;
+  const h = assistantHarness(undefined, undefined, { storageFails: () => blocked });
+  const reference = "RCV-SESSION-ABCDEF";
+  const status = () => findAssistantElement(h.render(), (node) =>
+    node.props.role === "status" && typeof node.props.children === "string");
+  await createAssistantTicket(h, reference);
+  assert.equal(h.stored.length, 0);
+  assert.match(status().props.children, /could not save the latest ticket details/);
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === reference));
+  assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+  assert.equal(findAssistantElement(h.render(), (node) => node.props.children === "a".repeat(36)), undefined);
+  assert.equal(findAssistantElement(h.render(), (node) =>
+    node.type === "form" && node.props.className.includes("space-y-3")), undefined);
+
+  startAssistantTicketCheck(h, reference).finish({ publicId: reference, status: "answered", humanReply: "Verified reply", updatedAt: "2026-12-02 10:00:00" });
+  await settleAssistantFetch();
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === "Verified reply"));
+  assert.match(status().props.children, /could not save/);
+  assert.equal(h.stored.length, 0);
+
+  blocked = false;
+  startAssistantTicketCheck(h, reference).finish({ publicId: reference, status: "answered", humanReply: "Verified reply", updatedAt: "2026-12-02 10:00:00" });
+  await settleAssistantFetch();
+  assert.equal(h.stored.length, 1);
+  assert.match(status().props.children, /private access key is stored/);
+  assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 1);
+});
+
+test("assistant clears a failed storage warning when a new stored ticket replaces the session ticket", async () => {
+  const h = assistantHarness(undefined, undefined, { storageFails: () => true });
+  const cleanup = h.restoreTicket();
+  await createAssistantTicket(h, "RCV-SESSION-ABCDEF");
+  const status = () => findAssistantElement(h.render(), (node) =>
+    node.props.role === "status" && typeof node.props.children === "string");
+  assert.match(status().props.children, /could not save/);
+  h.contactTicket(JSON.stringify({ reference: "RCV-CONTACT-ABCDEF", accessKey: "b".repeat(36), question: "New support request", status: "open" }));
+  assert.match(status().props.children, /private access key is stored/);
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === "RCV-CONTACT-ABCDEF"));
+  cleanup();
 });
 
 test("assistant escalation releases its lock after a rejected request", async () => {
