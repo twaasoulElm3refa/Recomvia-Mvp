@@ -1381,6 +1381,7 @@ function monitoringControlHarness(canMonitor = true) {
       }];
     },
     useRef: (initial) => refs[refIndex++] ??= { current: initial },
+    useLayoutEffect: (effect) => effect(),
   };
   const js = ts.transpileModule(source("app/dashboard/monitoring-controls.tsx"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
@@ -1401,7 +1402,7 @@ function monitoringControlHarness(canMonitor = true) {
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     controlMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
-  const initialSchedules = ["one", "two"].map((id, index) => ({
+  let initialSchedules = ["one", "two"].map((id, index) => ({
     id, targetName: id, state: index === 0 ? "active" : "paused",
     nextRunAt: "2026-11-27 00:00:00", lastStatus: null, lastScanId: null, leaseUntil: null,
   }));
@@ -1421,7 +1422,13 @@ function monitoringControlHarness(canMonitor = true) {
     assert.ok(buttons[index]);
     return buttons[index];
   };
-  return { pending, button, render, refreshes: () => refreshes };
+  return { pending, button, render, refreshes: () => refreshes,
+    update: (transform, entitled = canMonitor) => {
+      initialSchedules = transform(initialSchedules);
+      canMonitor = entitled;
+      render();
+    },
+  };
 }
 
 test("monitoring controls serialize actions and discard callbacks for a changed schedule", async () => {
@@ -1499,6 +1506,34 @@ test("monitoring controls never request a resume without the plan entitlement", 
   assert.equal(h.pending.length, 0);
 });
 
+
+test("monitoring controls use refreshed schedules and reject stale callbacks after entitlement changes", () => {
+  const h = monitoringControlHarness();
+  const stalePause = h.button(0).onClick;
+  const staleResume = h.button(1).onClick;
+  h.update((rows) => rows.map((row) => ({ ...row, state: "paused" })), false);
+  assert.equal(h.button(0).children, "استئناف المتابعة");
+  assert.equal(h.button(0).disabled, true);
+  stalePause();
+  staleResume();
+  h.button(0).onClick();
+  assert.equal(h.pending.length, 0);
+  h.update((rows) => rows, true);
+  h.button(0).onClick();
+  assert.deepEqual(h.pending[0].body, { scheduleId: "one", action: "resume" });
+});
+
+test("a late monitoring confirmation cannot replace a newer server snapshot", async () => {
+  const h = monitoringControlHarness();
+  h.button(0).onClick();
+  h.update((rows) => [{ ...rows[0], state: "active", nextRunAt: "2026-12-12 00:00:00" }]);
+  h.pending[0].finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+  await settleAssistantFetch();
+  assert.equal(h.refreshes(), 1);
+  assert.equal(h.button(0).children, "إيقاف المتابعة");
+  h.button(0).onClick();
+  assert.deepEqual(h.pending[1].body, { scheduleId: "one", action: "pause" });
+});
 
 function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext, language = "ar") {
   const effects = [];
