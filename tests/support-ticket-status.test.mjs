@@ -406,3 +406,40 @@ test("ticket tracking fails closed on contradictory stored status and recovers w
     storageResult = fixture;
   }
 });
+
+test("ticket status rejects invalid timestamps and impossible lifecycle ordering without leaking storage values", async () => {
+  const valid = JSON.stringify({ reference: fixture.publicId, accessKey });
+  const before = databaseLookups;
+  const malformed = [
+    { createdAt: { private: "unexpected storage value" } },
+    { createdAt: "2026-02-30 05:00:00" },
+    { updatedAt: "2026-11-28T05:10:00Z" },
+    { updatedAt: "2026-11-28 04:59:59" },
+    { answeredAt: null },
+    { answeredAt: "2026-11-28 04:59:59" },
+    { answeredAt: "2026-11-28 05:10:01" },
+    { status: "open", humanReply: null, answeredAt: fixture.answeredAt },
+  ];
+  try {
+    for (const changes of malformed) {
+      storageResult = { ...fixture, ...changes };
+      const response = await POST(request(valid));
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { error: "Support status is temporarily unavailable." });
+    }
+    // A ticket can be answered in the same second it was created.
+    storageResult = { ...fixture, updatedAt: fixture.createdAt, answeredAt: fixture.createdAt };
+    const immediate = await POST(request(valid));
+    assert.equal(immediate.status, 200);
+    assert.deepEqual(await immediate.json(), storageResult);
+    storageResult = { ...fixture, status: "open", humanReply: null, answeredAt: null, updatedAt: fixture.createdAt };
+    const open = await POST(request(valid));
+    assert.equal(open.status, 200);
+    assert.deepEqual(await open.json(), storageResult);
+    assert.equal(databaseLookups, before + malformed.length + 2);
+  } finally {
+    storageResult = fixture;
+  }
+});
