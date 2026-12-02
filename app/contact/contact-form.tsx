@@ -69,6 +69,8 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       const response = await fetch("/api/support/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Keep query parameters out of the Referer while retaining the POST Origin.
+        referrerPolicy: "origin",
         body: JSON.stringify({ name, email, question, pageUrl: "/contact", companyWebsite }),
       });
       const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
