@@ -502,3 +502,37 @@ test("monitoring mutations recheck owner identity in the guarded transaction", a
     }
   }
 });
+
+test("a committed pause rejects a superseding resume without losing its audit record", async () => {
+  const { sqlite } = await seed(false);
+  const db = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+  const originalBatch = db.batch.bind(db);
+  try {
+    let injected = false;
+    db.batch = async (statements) => {
+      const result = await originalBatch(statements);
+      injected = true;
+      sqlite.prepare("UPDATE monitoring_schedules SET state = 'active' WHERE id = ?").run(id);
+      return result;
+    };
+    const response = await POST(request("pause"));
+    assert.equal(injected, true);
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("cache-control"), "no-store");
+    assert.deepEqual(await response.json(), { code: "not_found" });
+    assert.equal(sqlite.prepare("SELECT state FROM monitoring_schedules WHERE id = ?").get(id)?.state, "active");
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
+    db.batch = originalBatch;
+    const retry = await POST(request("pause"));
+    assert.equal(retry.status, 200);
+    const body = await retry.json() as { scheduleId: string; state: string; changed: boolean; scanStarted: boolean };
+    assert.deepEqual([body.scheduleId, body.state, body.changed, body.scanStarted], [id, "paused", true, false]);
+    assert.equal((await POST(request("pause"))).status, 200);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+  } finally {
+    db.batch = originalBatch;
+    sqlite.close();
+  }
+});
