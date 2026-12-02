@@ -386,9 +386,11 @@ export function KnowledgeAssistant() {
       if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "The ticket could not be checked.");
       if (requestId !== latestTicketStatusRequest.current) return;
       // Never replace a private reply with a malformed or unrelated response.
-      if (!data || data.publicId !== currentTicket.reference ||
+      if (response.status !== 200 || !data || data.publicId !== currentTicket.reference ||
           (data.status !== "open" && data.status !== "answered") ||
           (data.humanReply !== null && typeof data.humanReply !== "string") ||
+          (data.status === "open" && data.humanReply !== null) ||
+          (data.status === "answered" && (typeof data.humanReply !== "string" || !data.humanReply.trim())) ||
           !isTicketTimestamp(data.updatedAt)) {
         throw new Error("The ticket could not be checked.");
       }
