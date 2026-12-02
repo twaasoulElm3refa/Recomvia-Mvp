@@ -442,7 +442,8 @@ export async function recordFixProposalDecision(
     actorUserId: string;
     createdAt: string;
   }>();
-  if (!record || record.decision !== decision || record.actorUserId !== userId) {
+  // An idempotent replay must match the entire immutable decision, including its comment.
+  if (!record || record.decision !== decision || record.actorUserId !== userId || record.comment !== comment) {
     throw new FixProposalDecisionConflict();
   }
   return { decision: record, alreadyRecorded: insert.meta.changes === 0 };
