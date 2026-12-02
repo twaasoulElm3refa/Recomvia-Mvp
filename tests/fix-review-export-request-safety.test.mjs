@@ -43,6 +43,8 @@ new Function("require", "module", "exports", compiled)((name) => {
     },
   };
   if (name === "@/db/fix-review") return {
+    FIX_REVIEW_READ_LIMIT: 100,
+    FIX_PROPOSAL_HISTORY_READ_LIMIT: 200,
     canExportFixReviewEvidence: async (...args) => {
       finalAccessReads.push(args);
       return finalAccess;
@@ -274,4 +276,37 @@ test("evidence export denies a revoked final access check without returning cach
   const recovered = await GET(request("?scan=scan_1"));
   assert.equal(recovered.status, 200);
   assert.equal((await recovered.json()).reviews[0].reviewId, "review_owned");
+});
+
+test("bounded exports disclose each possible coverage gap without claiming completeness", async () => {
+  // Two base reviews and three base versions are supplied by the stub.
+  for (const [reviewCount, versionCount] of [[99, 199], [100, 199], [99, 200], [100, 200]]) {
+    try {
+      for (let i = 2; i < reviewCount; i++) {
+        additionalReviews.push({ id: `coverage_review_${i}`, findingId: "finding_other",
+          status: "review_requested", createdAt: "2026-11-21" });
+      }
+      for (let i = 3; i < versionCount; i++) {
+        additionalProposals.push({ fixId: "review_other", findingId: "finding_other",
+          proposalId: `coverage_version_${i}`, version: i });
+      }
+      const response = await GET(request("?scan=scan_1"));
+      assert.equal(response.status, 200);
+      privateResponse(response);
+      const payload = await response.json();
+      const potentiallyIncomplete = reviewCount === 100 || versionCount === 200;
+      assert.deepEqual(payload.coverage, {
+        reviewLimitReached: reviewCount === 100,
+        proposalHistoryLimitReached: versionCount === 200,
+        potentiallyIncomplete,
+      });
+      assert.equal(payload.warning.includes("may omit saved"), potentiallyIncomplete);
+      assert.equal(payload.reviews.length, 1);
+      assert.equal(payload.executionEnabled, false);
+      assert.equal(payload.creditsCharged, 0);
+    } finally {
+      additionalReviews.length = 0;
+      additionalProposals.length = 0;
+    }
+  }
 });

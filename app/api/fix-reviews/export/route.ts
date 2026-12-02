@@ -1,6 +1,9 @@
 import { getAuthenticatedUser, type AuthUser } from "@/app/auth";
 import { getReportForUser } from "@/db/product";
-import { canExportFixReviewEvidence, listFixProposalHistoryForScan, listFixReviewRequests } from "@/db/fix-review";
+import {
+  canExportFixReviewEvidence, listFixProposalHistoryForScan, listFixReviewRequests,
+  FIX_REVIEW_READ_LIMIT, FIX_PROPOSAL_HISTORY_READ_LIMIT,
+} from "@/db/fix-review";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -15,7 +18,7 @@ function error(status: number, code: string) {
 }
 
 /**
- * Export a complete, private, read-only evidence pack for one owned scan.
+ * Export a bounded, private, read-only evidence pack for one owned scan.
  * This is NOT a backup of the customer website or authorization to deploy.
  */
 export async function GET(request: Request) {
@@ -75,6 +78,11 @@ export async function GET(request: Request) {
       else historyByReview.set(fixId, [entry]);
     }
 
+    // Check the raw bounded reads before filtering inconsistent associations.
+    // Reaching a cap may mean more rows exist; never claim completeness at it.
+    const reviewLimitReached = reviews.length >= FIX_REVIEW_READ_LIMIT;
+    const proposalHistoryLimitReached = versions.length >= FIX_PROPOSAL_HISTORY_READ_LIMIT;
+    const potentiallyIncomplete = reviewLimitReached || proposalHistoryLimitReached;
     const payload = {
       schemaVersion: 1,
       kind: "recomvia_fix_review_evidence",
@@ -84,7 +92,9 @@ export async function GET(request: Request) {
       executionEnabled: false,
       siteBackupIncluded: false,
       creditsCharged: 0,
-      warning: "Review evidence only. Not an implementation approval, website backup, or rollback execution.",
+      coverage: { reviewLimitReached, proposalHistoryLimitReached, potentiallyIncomplete },
+      warning: "Review evidence only. Not an implementation approval, website backup, or rollback execution." +
+        (potentiallyIncomplete ? " Read limit reached; this export may omit saved review or proposal history." : ""),
       reviews: requested.map((review) => ({
         reviewId: review.id,
         finding: ownedFindings.get(review.findingId),
