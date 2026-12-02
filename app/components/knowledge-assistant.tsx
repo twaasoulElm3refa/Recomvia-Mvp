@@ -110,6 +110,8 @@ function parseStoredTicket(saved: string): StoredTicket | null {
     typeof ticket.question !== "string" ||
     (ticket.status !== "open" && ticket.status !== "answered") ||
     (ticket.humanReply != null && typeof ticket.humanReply !== "string") ||
+    (ticket.status === "open" && ticket.humanReply != null) ||
+    (ticket.status === "answered" && (typeof ticket.humanReply !== "string" || !ticket.humanReply.trim())) ||
     (ticket.updatedAt !== undefined && typeof ticket.updatedAt !== "string")
   ) return null;
   return {
