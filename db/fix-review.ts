@@ -200,6 +200,13 @@ export async function requestFindingReview(userId: string, scanId: string, findi
     WHERE f.id = ? AND f.scan_id = ? AND f.finding_id = ?
       AND m.user_id = ? AND f.kind = 'finding_review'
       AND s.status = 'completed' AND s.readiness_score IS NOT NULL AND finding.status != 'pass'
+      AND EXISTS (
+        SELECT 1 FROM subscriptions sub
+        WHERE sub.organization_id = f.organization_id
+          AND sub.plan IN ('essential', 'growth', 'pro')
+          AND sub.status IN ('active', 'trialing')
+          AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+      )
     LIMIT 1
   `).bind(id, scanId, findingId, userId).first<FixReviewRequest>();
   if (!record) throw new FixReviewNotAllowed();
@@ -439,6 +446,13 @@ export async function recordFixProposalDecision(
       AND f.kind = 'finding_review' AND scan.status = 'completed'
       AND scan.readiness_score IS NOT NULL AND finding.status != 'pass'
       AND p.version = (SELECT MAX(v.version) FROM fix_proposal_versions v WHERE v.fix_id = f.id)
+      AND EXISTS (
+        SELECT 1 FROM subscriptions sub
+        WHERE sub.organization_id = f.organization_id
+          AND sub.plan IN ('essential', 'growth', 'pro')
+          AND sub.status IN ('active', 'trialing')
+          AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+      )
       AND m.user_id = ? LIMIT 1
   `).bind(id, proposalId, scanId, userId).first<{
     id: string;
