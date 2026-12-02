@@ -14,11 +14,13 @@ const ticketStorageKey = "recomvia-support-ticket";
 const copy = {
   en: {
     failed: "Your message could not be sent.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
+    trackingUnavailable: "Your message was sent, but this browser could not save the private tracking credentials. You may not be able to retrieve the reply here. Keep the reference below and do not send the same message again.",
     name: "Name", namePlaceholder: "Your name", email: "Email", topic: "Topic", message: "Message", messagePlaceholder: "Tell us what you need", website: "Company website", sending: "Sending…", send: "Send to our team", privacy: "A private tracking reference is created for every message. No public conversation is created.",
     categories: [["Product & sales", "Product & sales"], ["Technical support", "Technical support"], ["Expert services", "Expert services"], ["Partnerships & media", "Partnerships & media"]],
   },
   ar: {
     failed: "تعذر إرسال رسالتك.", successTitle: "وصلت رسالتك إلى فريقنا", successText: "أُنشئت تذكرة لخدمة العملاء، ويمكنك متابعة الرد البشري من خلال مساعد Recomvia في هذا المتصفح.", again: "إرسال رسالة أخرى",
+    trackingUnavailable: "أُرسلت رسالتك، لكن هذا المتصفح لم يتمكن من حفظ بيانات المتابعة الخاصة. قد لا تتمكن من استرجاع الرد هنا. احتفظ بالرقم أدناه ولا تُرسل الرسالة نفسها مرة أخرى.",
     name: "الاسم", namePlaceholder: "اكتب اسمك", email: "البريد الإلكتروني", topic: "الموضوع", message: "الرسالة", messagePlaceholder: "اكتب ما تحتاج إليه", website: "موقع الشركة", sending: "جارٍ الإرسال…", send: "إرسال إلى فريقنا", privacy: "يُنشأ رقم متابعة خاص لكل رسالة، ولا تُنشأ أي محادثة عامة.",
     categories: [["Product & sales", "المنتج والمبيعات"], ["Technical support", "الدعم التقني"], ["Expert services", "خدمات الخبراء"], ["Partnerships & media", "الشراكات والإعلام"]],
   },
@@ -36,6 +38,7 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
   const submissionLocked = useRef(false);
   const [error, setError] = useState("");
   const [reference, setReference] = useState("");
+  const [trackingSaved, setTrackingSaved] = useState(false);
   const [interest, setInterest] = useState<{ plan: string | null; credits: boolean; scan: string | null } | null>(null);
   useEffect(() => {
     // URL is browser-owned state; read it after hydration without a synchronous
@@ -82,13 +85,16 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       }
       // The ticket already exists on the server. A blocked storage API must not
       // turn a successful submission into a visible failure or duplicate ticket.
+      let saved = false;
       try {
         window.localStorage.setItem(ticketStorageKey, JSON.stringify({ reference: data.reference, accessKey: data.accessKey, question, status: data.status }));
+        saved = true;
         // Storage events do not fire in the same document that writes the ticket.
         window.dispatchEvent(new Event("recomvia-support-ticket-created"));
       } catch {
-        // The tracking reference is still displayed to the visitor.
+        // A saved ticket remains valid even if the assistant notification fails.
       }
+      setTrackingSaved(saved);
       setReference(data.reference);
       setMessage("");
     } catch (caught) {
@@ -104,7 +110,7 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       <div className="rounded-[24px] border border-emerald-200 bg-emerald-50 p-7 text-center">
         <span className="mx-auto grid size-12 place-items-center rounded-2xl bg-emerald-600 text-white"><CheckCircle2 className="size-6" /></span>
         <h2 className="mt-5 text-2xl font-extrabold text-slate-900">{t.successTitle}</h2>
-        <p className="mt-2 text-sm leading-6 text-slate-600">{t.successText}</p>
+        <p role="status" className="mt-2 text-sm leading-6 text-slate-600">{trackingSaved ? t.successText : t.trackingUnavailable}</p>
         <p className="mx-auto mt-5 w-fit rounded-xl border border-emerald-200 bg-white px-4 py-2 font-mono text-sm font-extrabold text-emerald-800">{reference}</p>
         <Button type="button" variant="outline" onClick={() => { submissionLocked.current = false; setReference(""); }} className="mt-5 rounded-xl border-emerald-200 bg-white font-bold">{t.again}</Button>
       </div>
