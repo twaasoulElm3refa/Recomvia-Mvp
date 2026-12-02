@@ -13,6 +13,8 @@ const compiled = ts.transpileModule(
 let user = { userId: "owner-1" };
 let identityError = null;
 let entitled = true;
+let finalAccess = true;
+const finalAccessReads = [];
 let returnedScanId = null;
 const reportReads = [];
 const reviewReads = [];
@@ -41,6 +43,10 @@ new Function("require", "module", "exports", compiled)((name) => {
     },
   };
   if (name === "@/db/fix-review") return {
+    canExportFixReviewEvidence: async (...args) => {
+      finalAccessReads.push(args);
+      return finalAccess;
+    },
     listFixReviewRequests: async (...args) => {
       reviewReads.push(args);
       return [
@@ -250,4 +256,22 @@ test("evidence export fails closed on a mismatched report identity before readin
   assert.equal(payload.creditsCharged, 0);
   assert.deepEqual([reportReads.length, reviewReads.length, historyReads.length],
     [before[0] + 4, before[1] + 1, before[2] + 1]);
+});
+
+test("evidence export denies a revoked final access check without returning cached private evidence", async () => {
+  const before = finalAccessReads.length;
+  finalAccess = false;
+  try {
+    const response = await GET(request("?scan=scan_1"));
+    assert.equal(response.status, 404);
+    privateResponse(response);
+    assert.equal(response.headers.get("Content-Disposition"), null);
+    assert.deepEqual(await response.json(), { code: "not_found" });
+    assert.deepEqual(finalAccessReads.slice(before), [["owner-1", "scan_1", "site_1"]]);
+  } finally {
+    finalAccess = true;
+  }
+  const recovered = await GET(request("?scan=scan_1"));
+  assert.equal(recovered.status, 200);
+  assert.equal((await recovered.json()).reviews[0].reviewId, "review_owned");
 });
