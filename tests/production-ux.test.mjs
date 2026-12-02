@@ -1833,6 +1833,11 @@ test("assistant ignores malformed stored tickets without rendering a reply or of
     JSON.stringify({ ...valid, accessKey: "bad-key" }),
     JSON.stringify({ ...valid, status: "unknown" }),
     JSON.stringify({ ...valid, humanReply: { unsafe: true } }),
+    JSON.stringify({ ...valid, status: "open" }),
+    JSON.stringify({ ...valid, humanReply: null }),
+    JSON.stringify({ ...valid, humanReply: undefined }),
+    JSON.stringify({ ...valid, humanReply: "" }),
+    JSON.stringify({ ...valid, humanReply: "  \n\t" }),
     JSON.stringify({ ...valid, updatedAt: 42 }),
   ]) {
     const h = assistantHarness(saved);
@@ -2475,4 +2480,24 @@ test("assistant recovers a ticket with an impossible legacy timestamp without tr
   assert.equal(h.stored.length, 1);
   assert.deepEqual(h.stored[0][1], { ...ticket, humanReply: valid.humanReply, updatedAt: valid.updatedAt });
   assert.ok(findAssistantElement(h.render(), (node) => node.props.children === valid.humanReply));
+});
+
+
+test("assistant ignores contradictory cross-tab ticket records while retaining a verified reply", async () => {
+  for (const notify of [true, false]) {
+    const ticket = { reference: "RCV-SHARED-ABCDEF", accessKey: "a".repeat(36), question: "A support question",
+      status: "answered", humanReply: "رد موثوق", updatedAt: "2026-12-01 03:00:00" };
+    const h = assistantHarness(JSON.stringify(ticket));
+    const cleanup = h.restoreTicket();
+    const current = startAssistantTicketCheck(h, ticket.reference, ticket.accessKey);
+    const contradictory = { ...ticket, status: "open", humanReply: "Unverified reply", updatedAt: "2026-12-01 05:00:00" };
+    h.storageTicket(JSON.stringify(contradictory), { notify });
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply));
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.children === contradictory.humanReply), undefined);
+    current.finish({ publicId: ticket.reference, status: "answered", humanReply: "رد جديد", updatedAt: "2026-12-01 04:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.stored.length, 1);
+    assert.equal(h.stored[0][1].humanReply, "رد جديد");
+    cleanup();
+  }
 });
