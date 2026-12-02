@@ -13,6 +13,8 @@ export const dynamic = "force-dynamic";
 export const runtime = "edge";
 export const metadata: Metadata = {
   title: "Private Fix Center",
+  // Keep private scan selectors out of same-origin and external referrers.
+  referrer: "origin",
   robots: { index: false, follow: false },
 };
 
