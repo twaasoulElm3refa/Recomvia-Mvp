@@ -6,6 +6,14 @@ import { Button } from "@/components/ui/button";
 import { useSiteLocale } from "@/hooks/use-site-locale";
 import type { MonitoringScheduleSummary } from "@/db/monitoring-controls";
 
+// The server stores SQLite datetime() values in UTC, without an offset.
+function isSavedUtcDate(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return false;
+  const iso = value.replace(" ", "T") + ".000Z";
+  const parsed = new Date(iso);
+  return Number.isFinite(parsed.getTime()) && parsed.toISOString() === iso;
+}
+
 export function MonitoringControls({
   initialSchedules, canMonitor,
 }: {
@@ -40,7 +48,7 @@ export function MonitoringControls({
       const expectedState: MonitoringScheduleSummary["state"] = action === "pause" ? "paused" : "active";
       // Never apply a confirmation for a different schedule to the selected row.
       if (!response.ok || result.scheduleId !== schedule.id || result.state !== expectedState ||
-          typeof result.nextRunAt !== "string" || !result.nextRunAt.trim() || result.scanStarted !== false) {
+          !isSavedUtcDate(result.nextRunAt) || result.scanStarted !== false) {
         throw new Error(result.code || "Monitoring update failed");
       }
       const nextRunAt = result.nextRunAt;
