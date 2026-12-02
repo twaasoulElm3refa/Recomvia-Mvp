@@ -46,6 +46,13 @@ export async function listFixReviewRequests(userId: string, scanId: string): Pro
       AND decision.fix_id = f.id AND decision.organization_id = f.organization_id
     WHERE s.id = ? AND m.user_id = ? AND f.kind = 'finding_review'
       AND s.status = 'completed' AND s.readiness_score IS NOT NULL AND finding.status != 'pass'
+      AND EXISTS (
+        SELECT 1 FROM subscriptions sub
+        WHERE sub.organization_id = f.organization_id
+          AND sub.plan IN ('essential', 'growth', 'pro')
+          AND sub.status IN ('active', 'trialing')
+          AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+      )
     ORDER BY f.created_at DESC
     LIMIT 100
   `).bind(scanId, userId).all<FixReviewRequest>();
@@ -93,6 +100,13 @@ export async function listFixProposalHistoryForScan(
       AND d.fix_id = f.id AND d.organization_id = f.organization_id
     WHERE s.id = ? AND m.user_id = ? AND f.kind = 'finding_review'
       AND s.status = 'completed' AND s.readiness_score IS NOT NULL AND finding.status != 'pass'
+      AND EXISTS (
+        SELECT 1 FROM subscriptions sub
+        WHERE sub.organization_id = f.organization_id
+          AND sub.plan IN ('essential', 'growth', 'pro')
+          AND sub.status IN ('active', 'trialing')
+          AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+      )
     ORDER BY f.id ASC, p.version DESC
     LIMIT 200
   `).bind(scanId, userId).all<FixProposalHistoryEntry>();
