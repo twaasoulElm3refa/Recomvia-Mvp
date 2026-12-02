@@ -1175,7 +1175,7 @@ function projectRenameHarness() {
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     projectMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
-  const initialProjects = ["one", "two"].map((id) => ({
+  let initialProjects = ["one", "two"].map((id) => ({
     id, displayName: id, withinPlanLimit: true, canRename: true, completedScans: 1,
     createdAt: "2026-11-25T00:00:00Z",
   }));
@@ -1202,6 +1202,7 @@ function projectRenameHarness() {
   };
   return {
     pending, rename, render, refreshes: () => refreshes,
+    refreshProjects: (update) => { initialProjects = initialProjects.map(update); },
     editor: () => props((node) => node.props.maxLength === 80),
     form: () => props((node) => node.type === "form"),
     cancel: () => props((node) => node.type === Button && node.props.children === "إلغاء"),
@@ -1327,6 +1328,40 @@ test("project rename cannot submit an older value from the same edit session", a
   });
   await submit;
   assert.equal(h.refreshes(), 1);
+});
+
+test("project summaries adopt server refreshes after a confirmed rename", async () => {
+  const h = projectRenameHarness();
+  h.rename().onClick();
+  h.editor().onChange({ target: { value: "Local saved name" } });
+  const submit = h.form().onSubmit({ preventDefault() {} });
+  h.pending[0].finish({ projectId: "one", displayName: "Local saved name", projectKeyUnchanged: true, quotasReset: false });
+  await submit;
+  assert.match(renderToStaticMarkup(h.render()), /Local saved name/);
+  h.refreshProjects((project) => project.id === "one"
+    ? { ...project, displayName: "New server name", monitoringState: "paused", completedScans: 7, withinPlanLimit: false }
+    : project);
+  const html = renderToStaticMarkup(h.render());
+  assert.doesNotMatch(html, /Local saved name/);
+  assert.match(html, /New server name/);
+  assert.match(html, /متوقفة/);
+  assert.match(html, /7 فحص مكتمل/);
+  assert.match(html, /خارج الخانات النشطة/);
+  h.rename().onClick();
+  assert.equal(h.editor().value, "New server name");
+  assert.equal(h.pending.length, 1);
+});
+
+test("project summary refresh keeps the draft but respects revoked rename permission", async () => {
+  const h = projectRenameHarness();
+  h.rename().onClick();
+  h.editor().onChange({ target: { value: "مسودة المشروع" } });
+  h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: false } : project);
+  assert.equal(h.editor().value, "مسودة المشروع");
+  await h.form().onSubmit({ preventDefault() {} });
+  assert.equal(h.pending.length, 0);
+  h.cancel().onClick();
+  assert.equal(h.rename().disabled, false);
 });
 
 function monitoringControlHarness(canMonitor = true) {
