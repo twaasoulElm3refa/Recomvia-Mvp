@@ -17,7 +17,12 @@ export function ProjectSlotControls({
 }) {
   const ar = useSiteLocale() === "ar";
   const router = useRouter();
-  const [projects, setProjects] = useState(initialProjects);
+  // Keep optimistic labels only for the server snapshot they were based on.
+  // A router refresh may also change monitoring state, quotas or permissions.
+  const [optimistic, setOptimistic] = useState<{
+    source: ProjectSlotSummary[]; projects: ProjectSlotSummary[];
+  } | null>(null);
+  const projects = optimistic?.source === initialProjects ? optimistic.projects : initialProjects;
   const [editing, setEditing] = useState<{ id: string } | null>(null);
   const currentEdit = useRef<{ id: string } | null>(null);
   const inFlight = useRef(false);
@@ -71,8 +76,11 @@ export function ProjectSlotControls({
           body.projectKeyUnchanged !== true || body.quotasReset !== false) {
         throw new Error(body.code || "rename_failed");
       }
-      setProjects((current) => current.map((item) =>
-        item.id === project.id ? { ...item, displayName: expectedDisplayName } : item));
+      setOptimistic((current) => ({
+        source: initialProjects,
+        projects: (current?.source === initialProjects ? current.projects : initialProjects).map((item) =>
+          item.id === project.id ? { ...item, displayName: expectedDisplayName } : item),
+      }));
       currentEdit.current = null;
       setEditing(null);
       router.refresh();
