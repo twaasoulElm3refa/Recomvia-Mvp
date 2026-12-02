@@ -1,6 +1,10 @@
 import { database, getReportForUser } from "@/db/product";
 import { env } from "cloudflare:workers";
 
+// Bounded customer reads; evidence exports disclose when either cap is reached.
+export const FIX_REVIEW_READ_LIMIT = 100;
+export const FIX_PROPOSAL_HISTORY_READ_LIMIT = 200;
+
 export type FixReviewRequest = {
   id: string;
   findingId: string;
@@ -53,8 +57,8 @@ export async function listFixReviewRequests(userId: string, scanId: string): Pro
           AND sub.status IN ('active', 'trialing')
           AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
       )
-    ORDER BY f.created_at DESC
-    LIMIT 100
+    ORDER BY f.created_at DESC, f.id ASC
+    LIMIT ${FIX_REVIEW_READ_LIMIT}
   `).bind(scanId, userId).all<FixReviewRequest>();
   return result.results;
 }
@@ -131,7 +135,7 @@ export async function listFixProposalHistoryForScan(
           AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
       )
     ORDER BY f.id ASC, p.version DESC
-    LIMIT 200
+    LIMIT ${FIX_PROPOSAL_HISTORY_READ_LIMIT}
   `).bind(scanId, userId).all<FixProposalHistoryEntry>();
   return rows.results;
 }
