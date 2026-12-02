@@ -233,6 +233,8 @@ export function KnowledgeAssistant() {
       const response = await fetch("/api/assistant", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Keep URL parameters out of the Referer without suppressing the POST Origin.
+        referrerPolicy: "origin",
         body: JSON.stringify({ question: cleanQuestion }),
       });
       const data: unknown = await response.json();
@@ -317,11 +319,13 @@ export function KnowledgeAssistant() {
       const response = await fetch("/api/support/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Keep URL parameters out of the Referer without suppressing the POST Origin.
+        referrerPolicy: "origin",
         body: JSON.stringify({
           name,
           email,
           question: supportQuestion,
-          pageUrl: window.location.pathname + window.location.search,
+          pageUrl: window.location.pathname,
           companyWebsite: honeypot,
         }),
       });
@@ -391,6 +395,8 @@ export function KnowledgeAssistant() {
       const response = await fetch("/api/support/tickets/status", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Keep URL parameters out of the Referer without suppressing the POST Origin.
+        referrerPolicy: "origin",
         body: JSON.stringify({ reference: currentTicket.reference, accessKey: currentTicket.accessKey }),
       });
       const data = (await response.json()) as { publicId?: unknown; status?: unknown; humanReply?: unknown; updatedAt?: unknown; error?: unknown } | null;
