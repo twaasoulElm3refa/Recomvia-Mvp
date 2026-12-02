@@ -59,6 +59,29 @@ export async function listFixReviewRequests(userId: string, scanId: string): Pro
   return result.results;
 }
 
+/** Recheck access after the evidence reads, without hydrating another full report. */
+export async function canExportFixReviewEvidence(userId: string, scanId: string, siteId: string): Promise<boolean> {
+  const row = await database().prepare(`
+    SELECT s.id AS authorizedScanId
+    FROM scans s
+    JOIN sites site ON site.id = s.site_id AND site.organization_id = s.organization_id
+    JOIN organization_members m ON m.organization_id = s.organization_id
+    JOIN organizations o ON o.id = m.organization_id
+      AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
+    WHERE s.id = ? AND m.user_id = ? AND site.id = ?
+      AND s.status = 'completed' AND s.readiness_score IS NOT NULL
+      AND EXISTS (
+        SELECT 1 FROM subscriptions sub
+        WHERE sub.organization_id = s.organization_id
+          AND sub.plan IN ('essential', 'growth', 'pro')
+          AND sub.status IN ('active', 'trialing')
+          AND (sub.current_period_end IS NULL OR datetime(sub.current_period_end) > datetime('now'))
+      )
+    LIMIT 1
+  `).bind(scanId, userId, siteId).first<{ authorizedScanId: string }>();
+  return row?.authorizedScanId === scanId;
+}
+
 export type FixProposalHistoryEntry = {
   proposalId: string;
   fixId: string;
