@@ -1900,20 +1900,22 @@ test("assistant rejects unrelated or malformed status replies and preserves the 
   const h = assistantHarness(JSON.stringify(ticket));
   h.restoreTicket();
   const valid = { publicId: ticket.reference, status: "answered", humanReply: "New verified reply", updatedAt: "2026-11-26 09:00:00" };
-  const check = async (payload) => {
+  const check = async (payload, status = 200) => {
     const button = findAssistantElement(h.render(), (node) =>
       node.props.variant === "outline" && typeof node.props.onClick === "function");
     assert.ok(button);
     assert.equal(button.props.disabled, false);
     button.props.onClick();
     assert.deepEqual(h.pending.at(-1).body, { reference: ticket.reference, accessKey: ticket.accessKey });
-    h.pending.at(-1).finish(payload);
+    h.pending.at(-1).finish(payload, status);
     await settleAssistantFetch();
   };
   for (const payload of [
     null, [], {}, { ...valid, publicId: "RCV-OTHER-123ABC" },
     { ...valid, status: "unknown" }, { ...valid, humanReply: { unsafe: true } },
     { ...valid, humanReply: undefined }, { ...valid, updatedAt: 42 },
+    { ...valid, status: "open" }, { ...valid, humanReply: null },
+    { ...valid, humanReply: "" }, { ...valid, humanReply: "  \n\t" },
     { ...valid, updatedAt: "" }, { ...valid, updatedAt: "not-a-timestamp" },
     { ...valid, updatedAt: "2026-11-26T09:00:00Z" },
     { ...valid, updatedAt: "2026-13-01 09:00:00" },
@@ -1925,6 +1927,10 @@ test("assistant rejects unrelated or malformed status replies and preserves the 
     assert.ok(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply));
     assert.ok(findAssistantElement(h.render(), (node) => node.props.role === "alert"));
   }
+  await check(valid, 202);
+  assert.equal(h.stored.length, 0);
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply));
+  assert.ok(findAssistantElement(h.render(), (node) => node.props.role === "alert"));
   await check(valid);
   assert.equal(h.stored.length, 1);
   assert.deepEqual(h.stored[0][1], { ...ticket, humanReply: valid.humanReply, updatedAt: valid.updatedAt });
