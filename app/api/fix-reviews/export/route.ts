@@ -1,6 +1,6 @@
 import { getAuthenticatedUser, type AuthUser } from "@/app/auth";
 import { getReportForUser } from "@/db/product";
-import { listFixProposalHistoryForScan, listFixReviewRequests } from "@/db/fix-review";
+import { canExportFixReviewEvidence, listFixProposalHistoryForScan, listFixReviewRequests } from "@/db/fix-review";
 
 export const runtime = "edge";
 export const dynamic = "force-dynamic";
@@ -53,6 +53,11 @@ export async function GET(request: Request) {
       listFixReviewRequests(user.userId, scanId),
       listFixProposalHistoryForScan(user.userId, scanId),
     ]);
+    // The reads above may finish at different times. Do not release any
+    // previously loaded evidence or website metadata if access was revoked.
+    if (!await canExportFixReviewEvidence(user.userId, scanId, report.scan.siteId)) {
+      return error(404, "not_found");
+    }
     const ownedFindings = new Map(report.scan.findings.map((finding) => [finding.id, finding]));
     const requested = reviews.filter((review) => ownedFindings.has(review.findingId));
     // A proposal must belong to the SAME finding as its review request.
