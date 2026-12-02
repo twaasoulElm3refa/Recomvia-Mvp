@@ -137,7 +137,7 @@ export class FixReviewNotAllowed extends Error {
  */
 export async function requestFindingReview(userId: string, scanId: string, findingId: string) {
   const report = await getReportForUser(userId, scanId);
-  if (!report || !report.entitlement.canViewFullReport || !report.entitlement.canUseFixCredits ||
+  if (!report || report.scan.id !== scanId || !report.entitlement.canViewFullReport || !report.entitlement.canUseFixCredits ||
       !("findings" in report.scan) || !report.scan.siteId ||
       report.scan.status !== "completed" || report.scan.readinessScore === null ||
       !report.scan.findings.some((finding) => finding.id === findingId && finding.status !== "pass")) {
@@ -153,6 +153,7 @@ export async function requestFindingReview(userId: string, scanId: string, findi
              'finding_review', 'review_requested', 0
       FROM scan_findings finding
       JOIN scans s ON s.id = finding.scan_id
+      JOIN sites site ON site.id = s.site_id AND site.organization_id = s.organization_id
       JOIN organization_members m ON m.organization_id = s.organization_id
       JOIN organizations o ON o.id = m.organization_id
         AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
@@ -189,11 +190,16 @@ export async function requestFindingReview(userId: string, scanId: string, findi
   const record = await db.prepare(`
     SELECT f.id, f.finding_id AS findingId, f.status, f.created_at AS createdAt
     FROM fixes f
+    JOIN scans s ON s.id = f.scan_id AND s.organization_id = f.organization_id
+    JOIN sites site ON site.id = f.site_id AND site.organization_id = f.organization_id
+      AND site.id = s.site_id
+    JOIN scan_findings finding ON finding.id = f.finding_id AND finding.scan_id = s.id
     JOIN organization_members m ON m.organization_id = f.organization_id
     JOIN organizations o ON o.id = m.organization_id
       AND (m.role <> 'owner' OR o.owner_user_id = m.user_id)
     WHERE f.id = ? AND f.scan_id = ? AND f.finding_id = ?
       AND m.user_id = ? AND f.kind = 'finding_review'
+      AND s.status = 'completed' AND s.readiness_score IS NOT NULL AND finding.status != 'pass'
     LIMIT 1
   `).bind(id, scanId, findingId, userId).first<FixReviewRequest>();
   if (!record) throw new FixReviewNotAllowed();

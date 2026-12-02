@@ -907,3 +907,53 @@ test("human review and planning decisions recheck ownership in the write transac
     db.close();
   }
 });
+
+test("review intake rejects inconsistent site targets before creation and on replay", async () => {
+  const db = createFixture(false, false);
+  seed(db);
+  const payload = { scanId: "review-scan-a", findingId: "review-finding-a" };
+  const fixId = "review_review-finding-a";
+  const d1 = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+  const originalBatch = d1.batch.bind(d1);
+  try {
+    db.exec(`
+      INSERT INTO users (id,email) VALUES ('target-test-b','b@example.test');
+      INSERT INTO organizations (id,name,owner_user_id)
+        VALUES ('review-org-b','Other Organization','target-test-b');
+      INSERT INTO sites (id,organization_id,host,normalized_url,display_name)
+        VALUES ('review-site-other','review-org-a','other.test','https://other.test','Other'),
+               ('review-site-foreign','review-org-b','foreign.test','https://foreign.test','Foreign');
+    `);
+    // Change the scan after the report authorization but before the write batch.
+    let injected = false;
+    d1.batch = async (statements) => {
+      injected = true;
+      db.exec("UPDATE scans SET site_id = 'review-site-foreign' WHERE id = 'review-scan-a'");
+      return originalBatch(statements);
+    };
+    assert.equal((await requestReview(request(payload))).status, 404);
+    assert.equal(injected, true);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fixes").get()?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 0);
+    d1.batch = originalBatch;
+    db.exec("UPDATE scans SET site_id = 'review-site-a' WHERE id = 'review-scan-a'");
+    assert.equal((await requestReview(request(payload))).status, 201);
+
+    // An existing request with independently valid but inconsistent foreign keys
+    // must not be acknowledged as a successful replay.
+    for (const siteId of ["review-site-other", "review-site-foreign"]) {
+      db.prepare("UPDATE fixes SET site_id = ? WHERE id = ?").run(siteId, fixId);
+      const before = db.prepare("SELECT * FROM fixes WHERE id = ?").get(fixId);
+      assert.equal((await requestReview(request(payload))).status, 404);
+      assert.deepEqual(db.prepare("SELECT * FROM fixes WHERE id = ?").get(fixId), before);
+    }
+    db.prepare("UPDATE fixes SET site_id = 'review-site-a' WHERE id = ?").run(fixId);
+    assert.equal((await requestReview(request(payload))).status, 200);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM fixes").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM credit_ledger").get()?.n, 0);
+  } finally {
+    d1.batch = originalBatch;
+    db.close();
+  }
+});
