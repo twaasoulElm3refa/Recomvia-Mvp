@@ -94,6 +94,15 @@ export async function POST(request: Request) {
   try {
     const ticket = await findTicketForRequester(reference, await hash(accessKey));
     if (!ticket || ticket.publicId !== reference) return json({ error: "Ticket not found." }, 404);
+    // Fail closed on contradictory storage records instead of exposing a reply
+    // that the ticket state does not authorize or confirming a nonexistent reply.
+    if (
+      (ticket.status !== "open" && ticket.status !== "answered") ||
+      (ticket.status === "open" && ticket.humanReply !== null) ||
+      (ticket.status === "answered" && (typeof ticket.humanReply !== "string" || !ticket.humanReply.trim()))
+    ) {
+      return json({ error: "Support status is temporarily unavailable." }, 503);
+    }
     // Keep the public tracking response independent of the storage projection.
     // Internal columns added to the lookup must never become public by accident.
     return json({

@@ -372,3 +372,37 @@ test("ticket tracking suppresses cancellation failures and preserves Arabic repl
     storageResult = fixture;
   }
 });
+
+test("ticket tracking fails closed on contradictory stored status and recovers without a write", async () => {
+  const valid = JSON.stringify({ reference: fixture.publicId, accessKey });
+  const before = databaseLookups;
+  const malformed = [
+    { status: "unknown" },
+    { status: "open", humanReply: "Private unconfirmed reply" },
+    { status: "open", humanReply: "" },
+    { status: "answered", humanReply: null },
+    { status: "answered", humanReply: "   " },
+    { status: "answered", humanReply: 42 },
+  ];
+  try {
+    for (const changes of malformed) {
+      storageResult = { ...fixture, ...changes };
+      const response = await POST(request(valid));
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { error: "Support status is temporarily unavailable." });
+    }
+    storageResult = { ...fixture, status: "open", humanReply: null, answeredAt: null };
+    const open = await POST(request(valid));
+    assert.equal(open.status, 200);
+    assert.deepEqual(await open.json(), storageResult);
+    storageResult = { ...fixture, humanReply: "تمت مراجعة التقرير" };
+    const answered = await POST(request(valid));
+    assert.equal(answered.status, 200);
+    assert.deepEqual(await answered.json(), storageResult);
+    assert.equal(databaseLookups, before + malformed.length + 2);
+  } finally {
+    storageResult = fixture;
+  }
+});
