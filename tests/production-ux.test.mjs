@@ -157,8 +157,14 @@ test("private report and print selectors are bounded before database lookups", a
     "./print-controls": { PrintControls: () => null },
     "./print.css": {},
   };
-  const { default: ReportPage } = load("app/report/page.tsx", routeMocks);
-  const { default: PrintReportPage } = load("app/report/print/page.tsx", routeMocks);
+  const { default: ReportPage, metadata: reportMetadata } = load("app/report/page.tsx", routeMocks);
+  const { default: PrintReportPage, metadata: printMetadata } = load("app/report/print/page.tsx", routeMocks);
+
+  // Both documents must suppress private scan selectors even on same-origin requests.
+  for (const metadata of [reportMetadata, printMetadata]) {
+    assert.equal(metadata.referrer, "origin");
+    assert.deepEqual(metadata.robots, { index: false, follow: false });
+  }
 
   for (const scan of ["", "../other-account", "bad?query", "a".repeat(101), ["scan-1", "scan-2"], 123]) {
     await assert.rejects(
