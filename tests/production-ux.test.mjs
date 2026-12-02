@@ -470,7 +470,7 @@ test("assistant rejects oversized tool questions before fetch or UI changes", as
 });
 
 
-function contactHarness() {
+function contactHarness({ locale = "ar", storageFails = () => false, dispatchFails = false } = {}) {
   const events = [];
   const writes = [];
   const pending = [];
@@ -513,13 +513,19 @@ function contactHarness() {
     );
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
-    localStorage: { setItem: (key, value) => stored.push([key, JSON.parse(value)]) },
-    dispatchEvent: (event) => { events.push({ type: event.type, saved: stored.at(-1)?.[1] }); return true; },
+    localStorage: { setItem: (key, value) => {
+      if (storageFails()) throw new Error("Storage blocked");
+      stored.push([key, JSON.parse(value)]);
+    } },
+    dispatchEvent: (event) => {
+      if (dispatchFails) throw new Error("Event unavailable");
+      events.push({ type: event.type, saved: stored.at(-1)?.[1] }); return true;
+    },
   });
   const render = () => {
     stateIndex = 0;
     refIndex = 0;
-    return loadedModule.exports.ContactForm({ locale: "ar" });
+    return loadedModule.exports.ContactForm({ locale });
   };
   return { render, pending, stored, writes, events };
 }
@@ -545,6 +551,47 @@ test("contact form submits only once even before rerender and after success", as
   pending[1].finish({ reference: "RCV-SECOND-ABCDEF", accessKey: "b".repeat(36), status: "open" });
   await second;
   assert.equal(stored.length, 2);
+});
+
+test("contact form confirms submission but warns when private tracking cannot be saved", async () => {
+  for (const locale of ["ar", "en"]) {
+    let blocked = true;
+    const { render, pending, stored, events } = contactHarness({ locale, storageFails: () => blocked });
+    const event = { preventDefault() {} };
+    const submit = render().props.onSubmit;
+    const sent = submit(event);
+    pending[0].finish({ reference: "RCV-TEST-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await sent;
+    const success = render();
+    const status = findAssistantElement(success, (node) => node.props.role === "status");
+    assert.match(status.props.children, locale === "ar" ? /لم يتمكن من حفظ بيانات المتابعة/ : /could not save the private tracking credentials/);
+    assert.ok(findAssistantElement(success, (node) => node.props.children === "RCV-TEST-ABCDEF"));
+    assert.equal(stored.length, 0);
+    assert.equal(events.length, 0);
+    await submit(event);
+    assert.equal(pending.length, 1, "do not resend a confirmed ticket after storage failure");
+
+    blocked = false;
+    const again = React.Children.toArray(success.props.children).find((child) => child.props?.onClick);
+    again.props.onClick();
+    const next = render().props.onSubmit(event);
+    pending[1].finish({ reference: "RCV-NEXT-ABCDEF", accessKey: "b".repeat(36), status: "open" });
+    await next;
+    const recovered = findAssistantElement(render(), (node) => node.props.role === "status");
+    assert.match(recovered.props.children, locale === "ar" ? /يمكنك متابعة الرد البشري/ : /follow the human reply/);
+    assert.equal(stored.length, 1);
+    assert.equal(events.length, 1);
+  }
+});
+
+test("contact form does not misreport saved credentials when only assistant notification fails", async () => {
+  const { render, pending, stored } = contactHarness({ locale: "en", dispatchFails: true });
+  const sent = render().props.onSubmit({ preventDefault() {} });
+  pending[0].finish({ reference: "RCV-TEST-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+  await sent;
+  assert.equal(stored.length, 1);
+  const status = findAssistantElement(render(), (node) => node.props.role === "status");
+  assert.match(status.props.children, /follow the human reply/);
 });
 
 test("contact form unlocks after a rejected submission for deliberate retry", async () => {
