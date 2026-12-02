@@ -35,10 +35,11 @@ export function MonitoringControls({
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scheduleId: schedule.id, action }),
       });
-      const result: { state?: "active" | "paused"; nextRunAt?: string; scanStarted?: boolean; code?: string } =
+      const result: { scheduleId?: string; state?: "active" | "paused"; nextRunAt?: string; scanStarted?: boolean; code?: string } =
         await response.json();
       const expectedState: MonitoringScheduleSummary["state"] = action === "pause" ? "paused" : "active";
-      if (!response.ok || result.state !== expectedState ||
+      // Never apply a confirmation for a different schedule to the selected row.
+      if (!response.ok || result.scheduleId !== schedule.id || result.state !== expectedState ||
           typeof result.nextRunAt !== "string" || !result.nextRunAt.trim() || result.scanStarted !== false) {
         throw new Error(result.code || "Monitoring update failed");
       }
