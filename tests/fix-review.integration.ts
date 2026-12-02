@@ -119,6 +119,34 @@ test("review reader hides saved proposals when Fix Center entitlement expires an
     const before = await listFixReviewRequests(userA.userId, scanId);
     assert.equal(before.length, 1);
     assert.equal(before[0].proposalVersion, 1);
+    const history = await listFixProposalHistoryForScan(userA.userId, scanId);
+    assert.equal(history.length, 1);
+    // Simulate expiration after report authorization, immediately before the
+    // final proposal read. Each customer reader must independently fail closed.
+    const d1 = state.env.DB as { prepare: (query: string) => unknown };
+    const originalPrepare = d1.prepare.bind(d1);
+    for (const [marker, read, expected] of [
+      ["SELECT f.id, f.finding_id AS findingId", listFixReviewRequests, before],
+      ["SELECT p.id AS proposalId, f.id AS fixId", listFixProposalHistoryForScan, history],
+    ] as const) {
+      let injected = false;
+      d1.prepare = (query) => {
+        if (query.includes(marker)) {
+          injected = true;
+          db.exec("UPDATE subscriptions SET current_period_end = '2000-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+        }
+        return originalPrepare(query);
+      };
+      try {
+        assert.deepEqual(await read(userA.userId, scanId), []);
+        assert.equal(injected, true);
+      } finally {
+        d1.prepare = originalPrepare;
+        db.exec("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+      }
+      assert.deepEqual(await read(userA.userId, scanId), expected);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
     db.exec("UPDATE subscriptions SET current_period_end = '2000-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
     assert.deepEqual(await listFixReviewRequests(userA.userId, scanId), []);
     db.exec("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
