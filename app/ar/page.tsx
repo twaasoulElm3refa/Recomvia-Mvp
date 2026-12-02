@@ -5,6 +5,8 @@ import { SITE_URL } from "@/lib/site-config";
 
 export const dynamic = "force-dynamic";
 export const metadata: Metadata = {
+  // Do not forward private identity-resume selectors in document referrers.
+  referrer: "origin",
   title: { absolute: "Recomvia — منصة قياس وتحسين الظهور في الذكاء الاصطناعي" },
   description: "اكتشف كيف يرى الذكاء الاصطناعي موقعك أو علامتك التجارية أو اسمك، مع تقارير مرتبطة بالأدلة وخطة للتحسين.",
   alternates: { canonical: `${SITE_URL}/ar`, languages: { "ar": `${SITE_URL}/ar`, "en": SITE_URL } },
