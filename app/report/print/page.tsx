@@ -8,7 +8,7 @@ import "./print.css";
 
 export const dynamic = "force-dynamic";
 export const runtime = "edge";
-export const metadata: Metadata = { title: "Private visibility report · Print", robots: { index: false, follow: false } };
+export const metadata: Metadata = { title: "Private visibility report · Print", robots: { index: false, follow: false }, referrer: "origin" };
 
 export default async function PrintReportPage({ searchParams }: { searchParams: Promise<{ scan?: string | string[]; lang?: string }> }) {
   const user = await requireAuthenticatedUser();

@@ -8,6 +8,8 @@ export const runtime = "edge";
 export const metadata: Metadata = {
   title: "Private visibility report",
   robots: { index: false, follow: false },
+  // Keep private scan selectors out of Referer headers, including same-origin requests.
+  referrer: "origin",
 };
 export default async function ReportPage({
   searchParams,
