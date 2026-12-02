@@ -853,7 +853,7 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     inboxMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
-  const initialTickets = ["one", "two"].map((id) => ({
+  const initialTickets = [1, 2].map((id) => ({
     id, publicId: "RCV-" + id, requesterName: "Test", requesterEmail: "test@example.org",
     question: questionForTicket(id), status: "open", pageUrl: "/contact",
     createdAt: "2026-11-25T00:00:00Z",
@@ -898,7 +898,7 @@ test("staff reply saves only once and keeps the selected draft while the request
   submit();
   assert.equal(harness.pending.length, 1);
   assert.deepEqual(harness.pending[0].body, { reply: "رد واضح للعميل" });
-  assert.equal(harness.pending[0].url, "/api/support/tickets/one/reply");
+  assert.equal(harness.pending[0].url, "/api/support/tickets/1/reply");
   assert.equal(harness.editor().disabled, true);
   harness.cancel().onClick();
   harness.dialog().onOpenChange(false);
@@ -906,7 +906,7 @@ test("staff reply saves only once and keeps the selected draft while the request
   harness.editor().onChange({ target: { value: "Unintended edit" } });
   assert.equal(harness.dialog().open, true);
   assert.equal(harness.editor().value, "رد واضح للعميل");
-  harness.pending[0].finish({ ok: true, status: "answered" });
+  harness.pending[0].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(harness.dialog().open, false);
   submit();
@@ -928,7 +928,7 @@ test("staff reply preserves the draft on failure and permits a deliberate retry"
   assert.equal(harness.editor().disabled, false);
   harness.publish().onClick();
   assert.equal(harness.pending.length, 2);
-  harness.pending[1].finish({ ok: true, status: "answered" });
+  harness.pending[1].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(harness.dialog().open, false);
 });
@@ -940,7 +940,9 @@ test("staff reply requires explicit confirmation and retains the draft for uncon
   harness.editor().onChange({ target: { value: draft } });
   for (const [payload, status] of [
     [{}, 200], [null, 200], [{ ok: false, status: "answered" }, 200],
-    [{ ok: true, status: "open" }, 200], [{ ok: true, status: "answered" }, 202],
+    [{ ok: true, status: "open", ticketId: 1 }, 200], [{ ok: true, status: "answered", ticketId: 1 }, 202],
+    [{ ok: true, status: "answered" }, 200], [{ ok: true, status: "answered", ticketId: 2 }, 200],
+    [{ ok: true, status: "answered", ticketId: "1" }, 200], [{ ok: true, status: "answered", ticketId: null }, 200],
     [{ error: { detail: "unexpected" } }, 503], [null, 503],
   ]) {
     harness.publish().onClick();
@@ -951,7 +953,7 @@ test("staff reply requires explicit confirmation and retains the draft for uncon
     assert.equal(harness.editor().disabled, false);
   }
   harness.publish().onClick();
-  harness.pending.at(-1).finish({ ok: true, status: "answered" });
+  harness.pending.at(-1).finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(harness.dialog().open, false);
 });
@@ -2128,7 +2130,7 @@ test("staff reply rejects invalid input locally and sends a corrected trimmed Ar
   assert.equal(h.editor()["aria-invalid"], false);
   h.publish().onClick();
   assert.deepEqual(h.pending[0].body, { reply: valid });
-  h.pending[0].finish({ ok: true, status: "answered" });
+  h.pending[0].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(h.dialog().open, false);
 });
@@ -2156,9 +2158,9 @@ test("staff reply ignores callbacks from closed dialogs including reopening the 
   }
   h.publish().onClick();
   assert.equal(h.pending.length, 1);
-  assert.equal(h.pending[0].url, "/api/support/tickets/one/reply");
+  assert.equal(h.pending[0].url, "/api/support/tickets/1/reply");
   assert.deepEqual(h.pending[0].body, { reply: "رد جديد للعميل 0" });
-  h.pending[0].finish({ ok: true, status: "answered" });
+  h.pending[0].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(h.dialog().open, false);
 });
@@ -2173,7 +2175,7 @@ test("staff reply cannot publish a superseded draft within the current dialog", 
   assert.equal(h.pending.length, 0);
   h.publish().onClick();
   assert.deepEqual(h.pending[0].body, { reply: "Corrected valid draft" });
-  h.pending[0].finish({ ok: true, status: "answered" });
+  h.pending[0].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(h.dialog().open, false);
 });
@@ -2287,7 +2289,7 @@ test("staff inbox exposes filter selection, loaded counts and a named reply edit
   assert.equal(h.editor()["aria-label"], "Human reply");
   h.editor().onChange({ target: { value: "A helpful response." } });
   h.publish().onClick();
-  h.pending[0].finish({ ok: true, status: "answered" });
+  h.pending[0].finish({ ok: true, status: "answered", ticketId: 1 });
   await settleAssistantFetch();
   assert.equal(count(), "Showing 1 of 2 loaded tickets");
   h.filterButton("answered").onClick();
@@ -2339,7 +2341,7 @@ test("staff reply retains drafts on incidental dismissal but isolates tickets an
   assert.equal(h.editor().value, "Other ticket draft");
   h.publish().onClick();
   assert.deepEqual(h.pending[0].body, { reply: "Other ticket draft" });
-  h.pending[0].finish({ ok: true, status: "answered" });
+  h.pending[0].finish({ ok: true, status: "answered", ticketId: 2 });
   await settleAssistantFetch();
   h.filterButton("answered").onClick();
   h.ticketButton(0).onClick();

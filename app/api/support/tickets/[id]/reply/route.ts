@@ -119,7 +119,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   try {
     const updated = await replyToSupportTicket(id, reply, user.userId);
     if (!updated) return json({ error: "Ticket not found." }, 404);
-    return json({ ok: true, status: "answered" }, 200);
+    return json({ ok: true, status: "answered", ticketId: id }, 200);
   } catch {
     return json({ error: "Reply could not be saved." }, 503);
   }

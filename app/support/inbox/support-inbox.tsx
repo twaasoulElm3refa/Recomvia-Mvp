@@ -127,7 +127,8 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
         throw new Error(typeof message === "string" && message.trim() ? message : "Reply could not be saved.");
       }
       // A generic 2xx response is not evidence that the reply was persisted.
-      if (response.status !== 200 || confirmation?.ok !== true || confirmation.status !== "answered") {
+      if (response.status !== 200 || confirmation?.ok !== true || confirmation.status !== "answered" ||
+          confirmation.ticketId !== selected.id) {
         throw new Error("Reply could not be confirmed. Your draft has been retained.");
       }
       const updated: SupportTicket = { ...selected, humanReply: reply.trim(), status: "answered", answeredAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
