@@ -458,6 +458,33 @@ test("Fix Center export is account-scoped, no-store and includes only saved prop
     assert.equal(data.reviews[0].finding.id, "review-finding-a");
     assert.equal(data.reviews[0].proposals.length, 1);
     assert.match(data.reviews[0].proposals[0].rollbackPlan, /Restore the verified original/);
+    // Revoke access immediately before the final lightweight export gate,
+    // after both private evidence reads have completed.
+    const d1 = state.env.DB as { prepare: (query: string) => unknown };
+    const originalPrepare = d1.prepare.bind(d1);
+    let injected = false;
+    d1.prepare = (sql) => {
+      if (sql.includes("SELECT s.id AS authorizedScanId")) {
+        injected = true;
+        db.exec("UPDATE subscriptions SET current_period_end = '2000-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+      }
+      return originalPrepare(sql);
+    };
+    try {
+      const revoked = await exportReviewEvidence(query);
+      assert.equal(injected, true);
+      assert.equal(revoked.status, 404);
+      assert.equal(revoked.headers.get("Content-Disposition"), null);
+      assert.deepEqual(await revoked.json(), { code: "not_found" });
+    } finally {
+      d1.prepare = originalPrepare;
+      db.exec("UPDATE subscriptions SET current_period_end = '2099-01-01T00:00:00Z' WHERE id = 'review-paid-a'");
+    }
+    const renewed = await exportReviewEvidence(query);
+    assert.equal(renewed.status, 200);
+    const restored = await renewed.json() as typeof data;
+    assert.deepEqual(restored.reviews, data.reviews);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
     state.user = userB;
     const foreign = await exportReviewEvidence(query);
     assert.equal(foreign.status, 404);
