@@ -49,6 +49,15 @@ async function readBoundedBody(request: Request): Promise<string | null | typeof
   }
 }
 
+// SQLite CURRENT_TIMESTAMP produces canonical UTC strings. Validate the
+// runtime projection before exposing timestamps or comparing ticket versions.
+function isTicketTimestamp(value: unknown): value is string {
+  if (typeof value !== "string" || !/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(value)) return false;
+  const iso = value.replace(" ", "T") + ".000Z";
+  const date = new Date(iso);
+  return Number.isFinite(date.getTime()) && date.toISOString() === iso;
+}
+
 async function hash(value: string) {
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(value));
   return Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
@@ -100,6 +109,17 @@ export async function POST(request: Request) {
       (ticket.status !== "open" && ticket.status !== "answered") ||
       (ticket.status === "open" && ticket.humanReply !== null) ||
       (ticket.status === "answered" && (typeof ticket.humanReply !== "string" || !ticket.humanReply.trim()))
+    ) {
+      return json({ error: "Support status is temporarily unavailable." }, 503);
+    }
+    if (
+      !isTicketTimestamp(ticket.createdAt) || !isTicketTimestamp(ticket.updatedAt) ||
+      ticket.updatedAt < ticket.createdAt ||
+      (ticket.status === "open" && ticket.answeredAt !== null) ||
+      (ticket.status === "answered" && (
+        !isTicketTimestamp(ticket.answeredAt) ||
+        ticket.answeredAt < ticket.createdAt || ticket.answeredAt > ticket.updatedAt
+      ))
     ) {
       return json({ error: "Support status is temporarily unavailable." }, 503);
     }
