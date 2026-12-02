@@ -80,6 +80,11 @@ function hasNewerTicketStatus(candidate: StoredTicket, current: StoredTicket): b
     isTicketTimestamp(ticket.updatedAt) ? ticket.updatedAt : "";
   const next = timestamp(candidate);
   const previous = timestamp(current);
+  // The server only transitions open -> answered; a later open snapshot cannot
+  // revoke a verified reply. Keep legacy undated records recoverable.
+  if (next && previous && candidate.status !== current.status) {
+    return candidate.status === "answered";
+  }
   return !!next && (next > previous ||
     (next === previous && candidate.status === "answered" && current.status === "open"));
 }
