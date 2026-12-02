@@ -1,6 +1,6 @@
 "use client";
 
-import { useRef, useState } from "react";
+import { useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { useSiteLocale } from "@/hooks/use-site-locale";
@@ -22,8 +22,15 @@ export function MonitoringControls({
 }) {
   const ar = useSiteLocale() === "ar";
   const router = useRouter();
-  const [schedules, setSchedules] = useState(initialSchedules);
-  const currentSchedules = useRef(initialSchedules);
+  const [optimistic, setOptimistic] = useState<{
+    source: MonitoringScheduleSummary[]; schedules: MonitoringScheduleSummary[];
+  } | null>(null);
+  const schedules = optimistic?.source === initialSchedules ? optimistic.schedules : initialSchedules;
+  const current = useRef({ source: initialSchedules, schedules, canMonitor });
+  // Refreshed server data takes precedence over confirmations from an older snapshot.
+  useLayoutEffect(() => {
+    current.current = { source: initialSchedules, schedules, canMonitor };
+  }, [initialSchedules, schedules, canMonitor]);
   const inFlight = useRef(false);
   const [busyId, setBusyId] = useState<string | null>(null);
   const [error, setError] = useState("");
@@ -31,9 +38,10 @@ export function MonitoringControls({
   async function changeState(schedule: MonitoringScheduleSummary) {
     // React state alone cannot prevent two clicks before the next render.
     // Reject callbacks captured for a schedule that has already changed.
-    if (inFlight.current || !currentSchedules.current.includes(schedule)) return;
+    if (inFlight.current || current.current.source !== initialSchedules ||
+        !current.current.schedules.includes(schedule)) return;
     const action = schedule.state === "active" ? "pause" : "resume";
-    if (action === "resume" && !canMonitor) return;
+    if (action === "resume" && !current.current.canMonitor) return;
     inFlight.current = true;
     setBusyId(schedule.id);
     setError("");
@@ -52,10 +60,12 @@ export function MonitoringControls({
         throw new Error(result.code || "Monitoring update failed");
       }
       const nextRunAt = result.nextRunAt;
-      const next = currentSchedules.current.map((item) => item.id === schedule.id
-        ? { ...item, state: expectedState, nextRunAt } : item);
-      currentSchedules.current = next;
-      setSchedules(next);
+      if (current.current.source === initialSchedules && current.current.schedules.includes(schedule)) {
+        const next = current.current.schedules.map((item) => item.id === schedule.id
+          ? { ...item, state: expectedState, nextRunAt } : item);
+        current.current = { ...current.current, schedules: next };
+        setOptimistic({ source: initialSchedules, schedules: next });
+      }
       router.refresh();
     } catch {
       setError(ar ? "تعذر تحديث حالة المتابعة. حاول مرة أخرى." : "Could not update monitoring. Please try again.");
