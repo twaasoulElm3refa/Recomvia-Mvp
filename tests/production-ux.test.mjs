@@ -1419,6 +1419,13 @@ test("monitoring controls reject inconsistent success payloads and allow deliber
     { state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { scheduleId: "one", state: "active", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { scheduleId: "one", state: "paused", nextRunAt: 123, scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "not a date", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-02-29 00:00:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-04-31 00:00:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 24:00:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:60:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27T00:00:00+03:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00\n", scanStarted: false },
     { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: true },
   ]) {
     h.button(0).onClick();
@@ -1431,6 +1438,16 @@ test("monitoring controls reject inconsistent success payloads and allow deliber
   }
   h.button(0).onClick();
   h.pending.at(-1).finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+  await settleAssistantFetch();
+  assert.equal(h.refreshes(), 1);
+  assert.equal(h.button(0).children, "استئناف المتابعة");
+  assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+});
+
+test("monitoring controls accept a valid leap-day UTC confirmation", async () => {
+  const h = monitoringControlHarness();
+  h.button(0).onClick();
+  h.pending[0].finish({ scheduleId: "one", state: "paused", nextRunAt: "2028-02-29 23:59:59", scanStarted: false });
   await settleAssistantFetch();
   assert.equal(h.refreshes(), 1);
   assert.equal(h.button(0).children, "استئناف المتابعة");
