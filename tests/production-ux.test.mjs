@@ -318,7 +318,7 @@ test("staff inbox never renders legacy non-local support source links", () => {
 });
 
 
-function assistantHarness(savedTicket, modelContext, { storageFails = () => false } = {}) {
+function assistantHarness(savedTicket, modelContext, { storageFails = () => false, search = "" } = {}) {
   const listeners = new Map();
   const effects = [];
   const timers = [];
@@ -349,7 +349,7 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
     assert.ok(["/api/assistant", "/api/support/tickets", "/api/support/tickets/status"].includes(url));
     const body = JSON.parse(options.body);
     return new Promise((resolve) => pending.push({
-      url, body, question: body.question,
+      url, body, question: body.question, referrerPolicy: options.referrerPolicy,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -368,7 +368,7 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
     );
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
-    location: { pathname: "/ar/contact", search: "" },
+    location: { pathname: "/ar/contact", search },
     localStorage,
     addEventListener: (name, callback) => listeners.set(name, callback),
     removeEventListener: (name, callback) => { if (listeners.get(name) === callback) listeners.delete(name); },
@@ -501,7 +501,7 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     assert.equal(url, "/api/support/tickets");
     assert.equal(options.method, "POST");
     return new Promise((resolve) => pending.push({
-      body: JSON.parse(options.body),
+      body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy,
       finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -727,6 +727,31 @@ function startAssistantTicketCheck(harness, reference, accessKey = "a".repeat(36
 }
 
 const settleAssistantFetch = () => new Promise((resolve) => setImmediate(resolve));
+
+test("assistant sends only the source path and origin-only referrers for private support requests", async () => {
+  const h = assistantHarness(undefined, undefined, { search: "?scan=private-report&token=private-token" });
+  const reference = "RCV-PRIVATE-ABCDEF";
+  await createAssistantTicket(h, reference);
+  assert.equal(h.pending[1].body.pageUrl, "/ar/contact");
+  assert.doesNotMatch(JSON.stringify(h.pending[1].body), /private-report|private-token/);
+  startAssistantTicketCheck(h, reference).finish({ publicId: reference, status: "open", humanReply: null, updatedAt: "2026-12-02 10:00:00" });
+  await settleAssistantFetch();
+  assert.deepEqual(h.pending.map(({ url, referrerPolicy }) => [url, referrerPolicy]), [
+    ["/api/assistant", "origin"],
+    ["/api/support/tickets", "origin"],
+    ["/api/support/tickets/status", "origin"],
+  ]);
+});
+
+test("contact submissions use an origin-only referrer without changing the support payload", async () => {
+  const h = contactHarness();
+  const submitted = h.render().props.onSubmit({ preventDefault() {} });
+  assert.equal(h.pending[0].referrerPolicy, "origin");
+  assert.equal(h.pending[0].body.pageUrl, "/contact");
+  h.pending[0].finish({ reference: "RCV-PRIVATE-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+  await submitted;
+  assert.equal(h.stored.length, 1);
+});
 
 test("assistant does not restore an old ticket after a newer ticket is created", async () => {
   const harness = assistantHarness();
