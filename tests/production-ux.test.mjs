@@ -2755,3 +2755,29 @@ test("assistant accepts a verified answer over a later open timestamp but recove
   assert.equal(legacy.stored.at(-1)[1].status, "open");
   assert.equal(legacy.stored.at(-1)[1].humanReply, null);
 });
+
+
+test("both public scan entry routes protect private resume referrers and retain canonical SEO", () => {
+  const base = "https://recomvia.test";
+  const ScanExperience = () => null;
+  for (const [path, scanImport, canonical] of [
+    ["app/page.tsx", "./scan-experience", base],
+    ["app/ar/page.tsx", "@/app/scan-experience", base + "/ar"],
+  ]) {
+    const page = load(path, {
+      [scanImport]: { ScanExperience },
+      "@/lib/site-config": { SITE_URL: base },
+      "@/lib/paypal/availability": { isPayPalPaymentsEnabled: () => false },
+    });
+    assert.equal(page.metadata.referrer, "origin");
+    assert.equal(page.metadata.alternates.canonical, canonical);
+    assert.deepEqual(page.metadata.alternates.languages, { en: base, ar: base + "/ar" });
+    assert.notEqual(page.metadata.robots?.index, false);
+    assert.equal(page.default().props.paymentsEnabled, false);
+  }
+});
+
+test("identity resume lookup explicitly suppresses the source URL even during client navigation", () => {
+  const client = source("app/scan-experience.tsx");
+  assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*referrerPolicy:\s*"origin"\s*\}\)/);
+});
