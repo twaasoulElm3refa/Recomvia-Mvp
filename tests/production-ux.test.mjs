@@ -2781,3 +2781,102 @@ test("identity resume lookup explicitly suppresses the source URL even during cl
   const client = source("app/scan-experience.tsx");
   assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*referrerPolicy:\s*"origin"\s*\}\)/);
 });
+
+
+function scanRegistrationHarness(modelContext) {
+  const state = [];
+  const effects = [];
+  const requests = [];
+  let stateIndex = 0;
+  const fakeReact = {
+    ...React,
+    useState: (initial) => {
+      const index = stateIndex++;
+      if (!(index in state)) state[index] = initial;
+      return [state[index], (value) => { state[index] = value; }];
+    },
+    useEffect: (effect) => effects.push(effect),
+    useMemo: (callback) => callback(),
+    useCallback: (callback) => callback,
+  };
+  const js = ts.transpileModule(source("app/scan-experience.tsx"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
+  }).outputText;
+  const loaded = { exports: {} };
+  const fakeFetch = async (url, options) => {
+    requests.push({ url, body: JSON.parse(options.body) });
+    return Response.json({ status: "needs_clarification", scanId: "mock-scan" });
+  };
+  const localMocks = {
+    ...mocks,
+    react: fakeReact,
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: wrap },
+    "@/app/components/mobile-site-menu": { MobileSiteMenu: wrap },
+    "@/app/components/plans-preview-dialog": { PlansPreviewDialog: wrap },
+    "@/components/ui/input": { Input: wrap },
+    "@/components/ui/progress": { Progress: wrap },
+    "@/lib/knowledge-base": { faqEntries: [] },
+    "@/lib/answer-text": { normalizeDisplayText: (value) => value },
+    "@/hooks/use-account-entry": { useAccountEntry: () => true },
+  };
+  new Function("require", "module", "exports", "fetch", "document", js)(
+    (id) => localMocks[id] ?? require(id), loaded, loaded.exports, fakeFetch, { modelContext },
+  );
+  const render = () => {
+    stateIndex = 0;
+    effects.length = 0;
+    return loaded.exports.ScanExperience({ paymentsEnabled: false });
+  };
+  render();
+  const register = () => effects[3]();
+  const manualScan = () => {
+    const field = findAssistantElement(render(), (node) => node.props["aria-label"] === "Website, name, brand or topic");
+    field.props.onChange({ target: { value: "Example brand" } });
+    const form = findAssistantElement(render(), (node) => node.type === "form");
+    form.props.onSubmit({ preventDefault() {} });
+  };
+  return { register, manualScan, requests };
+}
+
+test("optional scan tool registration failures never disable manual analysis", async () => {
+  for (const reject of [
+    () => { throw new Error("host unavailable"); },
+    () => Promise.reject(new Error("host denied")),
+  ]) {
+    let signal;
+    let tool;
+    const h = scanRegistrationHarness({ registerTool: (registered, options) => {
+      tool = registered;
+      signal = options.signal;
+      return reject();
+    } });
+    const cleanup = h.register();
+    await Promise.resolve();
+    assert.equal(signal.aborted, true);
+    await assert.rejects(tool.execute({ input: "Obsolete callback" }), /no longer active/);
+    assert.equal(h.requests.length, 0);
+    h.manualScan();
+    await settleAssistantFetch();
+    assert.deepEqual(h.requests.map((request) => request.url), ["/api/scans"]);
+    assert.equal(h.requests[0].body.input, "Example brand");
+    cleanup();
+  }
+});
+
+test("retired scan browser tool callbacks cannot issue an analysis after cleanup", async () => {
+  let tool;
+  let signal;
+  const h = scanRegistrationHarness({ registerTool: (registered, options) => {
+    tool = registered;
+    signal = options.signal;
+  } });
+  const cleanup = h.register();
+  assert.equal(signal.aborted, false);
+  assert.equal((await tool.execute({ input: "Example brand" })).status, "needs_clarification");
+  assert.equal(h.requests.length, 1);
+  cleanup();
+  assert.equal(signal.aborted, true);
+  await assert.rejects(tool.execute({ input: "Obsolete callback" }), /no longer active/);
+  assert.equal(h.requests.length, 1);
+  assert.equal(scanRegistrationHarness().register(), undefined);
+});
