@@ -1274,7 +1274,7 @@ test("monitoring controls serialize actions and discard callbacks for a changed 
   assert.deepEqual(h.pending[0].body, { scheduleId: "one", action: "pause" });
   assert.equal(h.button(0).disabled, true);
   assert.equal(h.button(1).disabled, true);
-  h.pending[0].finish({ state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+  h.pending[0].finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
   await settleAssistantFetch();
   assert.equal(h.refreshes(), 1);
   assert.equal(h.button(0).children, "استئناف المتابعة");
@@ -1282,7 +1282,7 @@ test("monitoring controls serialize actions and discard callbacks for a changed 
   assert.equal(h.pending.length, 1, "obsolete pause callback cannot send again");
   h.button(0).onClick();
   assert.deepEqual(h.pending[1].body, { scheduleId: "one", action: "resume" });
-  h.pending[1].finish({ state: "active", nextRunAt: "2026-11-28 00:00:00", scanStarted: false });
+  h.pending[1].finish({ scheduleId: "one", state: "active", nextRunAt: "2026-11-28 00:00:00", scanStarted: false });
   await settleAssistantFetch();
   pause();
   assert.equal(h.pending.length, 2, "even a matching state does not revive an old callback");
@@ -1292,9 +1292,11 @@ test("monitoring controls serialize actions and discard callbacks for a changed 
 test("monitoring controls reject inconsistent success payloads and allow deliberate retry", async () => {
   const h = monitoringControlHarness();
   for (const payload of [
-    { state: "active", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
-    { state: "paused", nextRunAt: 123, scanStarted: false },
-    { state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: true },
+    { scheduleId: "two", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
+    { state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
+    { scheduleId: "one", state: "active", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: 123, scanStarted: false },
+    { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: true },
   ]) {
     h.button(0).onClick();
     h.pending.at(-1).finish(payload);
@@ -1305,7 +1307,7 @@ test("monitoring controls reject inconsistent success payloads and allow deliber
     assert.ok(findAssistantElement(h.render(), (node) => node.props.role === "alert"));
   }
   h.button(0).onClick();
-  h.pending.at(-1).finish({ state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+  h.pending.at(-1).finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
   await settleAssistantFetch();
   assert.equal(h.refreshes(), 1);
   assert.equal(h.button(0).children, "استئناف المتابعة");

@@ -81,6 +81,7 @@ export async function POST(request: Request) {
     // Keep the client contract separate from the storage projection: future
     // internal schedule fields must not be serialized into a customer response.
     return respond({
+      scheduleId,
       state: result.state,
       nextRunAt: result.nextRunAt,
       changed: result.changed,

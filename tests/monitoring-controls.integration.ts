@@ -59,8 +59,8 @@ test("customer pause and resume are isolated, audited and never trigger an AI sc
 
     const paused = await POST(request("pause"));
     assert.equal(paused.status, 200);
-    const pausedBody = await paused.json() as { state: string; scanStarted: boolean; changed: boolean };
-    assert.deepEqual([pausedBody.state, pausedBody.scanStarted, pausedBody.changed], ["paused", false, true]);
+    const pausedBody = await paused.json() as { scheduleId: string; state: string; scanStarted: boolean; changed: boolean };
+    assert.deepEqual([pausedBody.scheduleId, pausedBody.state, pausedBody.scanStarted, pausedBody.changed], [id, "paused", false, true]);
     assert.equal((await claimMonitoringJob()), null);
     assert.equal((await POST(request("pause"))).status, 200);
     assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 1);
@@ -209,7 +209,7 @@ test("an already active resume rechecks membership, subscription and state after
       if (race === "fresh_date") {
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), {
-          state: "active", nextRunAt: "2098-01-01 00:00:00", changed: false, scanStarted: false,
+          scheduleId: id, state: "active", nextRunAt: "2098-01-01 00:00:00", changed: false, scanStarted: false,
         });
       } else {
         assert.equal(response.status, 404, race);
@@ -264,7 +264,7 @@ test("a committed resume revalidates authorization and state before returning pr
       if (race === "fresh_date") {
         assert.equal(response.status, 200);
         assert.deepEqual(await response.json(), {
-          state: "active", nextRunAt: "2098-02-01 00:00:00", changed: true, scanStarted: false,
+          scheduleId: id, state: "active", nextRunAt: "2098-02-01 00:00:00", changed: true, scanStarted: false,
         });
       } else {
         assert.equal(response.status, 404, race);

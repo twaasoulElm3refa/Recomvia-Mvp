@@ -24,12 +24,13 @@ new Function("require", "module", "exports", compiled)((name) => {
   };
   if (name === "@/db/monitoring-controls") return {
     MonitoringControlError: class MonitoringControlError extends Error {},
-    setMonitoringScheduleState: async (_userId, _scheduleId, action) => {
+    setMonitoringScheduleState: async (_userId, scheduleId, action) => {
       changes++;
       return {
         state: action === "pause" ? "paused" : "active",
         nextRunAt: "2026-12-01 09:00:00",
         changed: action === "pause",
+        scheduleId: `unexpected-${scheduleId}`,
         organizationId: "private-organization",
         leaseUntil: "private-lease",
         targetJson: "private-target",
@@ -264,8 +265,16 @@ test("monitoring control exposes only its customer contract for pause and resume
     assert.equal(response.headers.get("Cache-Control"), "no-store");
     assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
     assert.deepEqual(await response.json(), {
-      state, nextRunAt: "2026-12-01 09:00:00", changed, scanStarted: false,
+      scheduleId: "schedule_1", state, nextRunAt: "2026-12-01 09:00:00", changed, scanStarted: false,
     });
   }
   assert.equal(changes, before + 2);
+});
+
+test("monitoring confirmation identifies the requested schedule, not an internal storage field", async () => {
+  for (const scheduleId of ["schedule_1", "schedule_2"]) {
+    const response = await POST(request(JSON.stringify({ scheduleId, action: "pause" })));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).scheduleId, scheduleId);
+  }
 });
