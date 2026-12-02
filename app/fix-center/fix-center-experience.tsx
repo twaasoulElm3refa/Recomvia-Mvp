@@ -52,7 +52,7 @@ const copy = {
     locked: "Execution locked", beta: "Evidence review only", notice: "No website is modified, no credit balance is charged, and no change is automatically approved.",
     scope: "Saved website analysis", missing: "No completed website audit yet", missingText: "Analyze a website to see real technical and content findings. A person or topic analysis does not create a website audit.",
     clear: "No unresolved findings in this audit", clearText: "This does not guarantee visibility or recommend any website change.",
-    start: "Analyze a website", report: "Open original report", exportEvidence: "Download review evidence (JSON)", issues: "Findings for review",
+    start: "Analyze a website", report: "Open original report", exportEvidence: "Download review evidence (JSON)", exportNotice: "Private evidence only, not a website backup. The file may omit saved history at read limits. Store it securely.", issues: "Findings for review",
     all: "All", critical: "Critical", high: "High", other: "Other",
     view: "Inspect evidence", evidence: "Recorded evidence", explanation: "Why it matters", source: "Original source",
     noEvidence: "No evidence excerpt was stored for this finding.", noSource: "No public source URL was recorded.",
@@ -77,7 +77,7 @@ const copy = {
     locked: "التنفيذ مغلق", beta: "مراجعة الأدلة فقط", notice: "لن يُعدَّل أي موقع، ولن تُخصم نقاط، ولن تتم الموافقة تلقائيًا على أي تغيير.",
     scope: "فحص موقع محفوظ", missing: "لا يوجد فحص موقع مكتمل بعد", missingText: "ابدأ فحص موقع لعرض ملاحظاته التقنية والتحريرية الفعلية. تحليل الأشخاص والموضوعات لا ينشئ فحصًا تقنيًا للموقع.",
     clear: "لا توجد ملاحظات معلقة في هذا الفحص", clearText: "هذه النتيجة ليست ضمانًا للظهور ولا تفويضًا بإجراء تغييرات على الموقع.",
-    start: "ابدأ فحص موقع", report: "افتح التقرير الأصلي", exportEvidence: "تنزيل سجل المراجعة والأدلة (JSON)", issues: "الملاحظات التي تحتاج مراجعة",
+    start: "ابدأ فحص موقع", report: "افتح التقرير الأصلي", exportEvidence: "تنزيل سجل المراجعة والأدلة (JSON)", exportNotice: "أدلة خاصة وليست نسخة احتياطية للموقع. قد لا يشمل الملف كامل السجل المحفوظ عند بلوغ حدود القراءة. احفظه في مكان آمن.", issues: "الملاحظات التي تحتاج مراجعة",
     all: "الكل", critical: "حرجة", high: "مرتفعة", other: "أخرى",
     view: "راجع الدليل", evidence: "الدليل المحفوظ", explanation: "أهمية الملاحظة", source: "المصدر الأصلي",
     noEvidence: "لم يُحفظ مقتطف دليل لهذه الملاحظة.", noSource: "لم يُحفظ رابط مصدر عام لهذه الملاحظة.",
@@ -286,12 +286,15 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
               <Button asChild variant="outline" className="rounded-xl"><Link href={reportHref}>{t.report}<ArrowRight className="size-4" /></Link></Button>
               {scanId && requested.length > 0 && (
                 <Button asChild variant="outline" className="rounded-xl">
-                  <a href={`/api/fix-reviews/export?scan=${encodeURIComponent(scanId)}`} download>
+                  <a href={`/api/fix-reviews/export?scan=${encodeURIComponent(scanId)}`} download aria-describedby="fix-evidence-export-notice">
                     {t.exportEvidence}
                   </a>
                 </Button>
               )}
             </div>
+            {scanId && requested.length > 0 && (
+              <p id="fix-evidence-export-notice" className="w-full text-xs leading-5 text-slate-600">{t.exportNotice}</p>
+            )}
           </div>
           {unresolved.length === 0 ? (
             <Card className="rounded-3xl border-slate-200 bg-white">
