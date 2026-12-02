@@ -1408,6 +1408,28 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
   };
 }
 
+test("private Fix Center evidence download discloses read limits and backup boundaries before download", () => {
+  for (const language of ["ar", "en"]) {
+    const h = proposalDecisionHarness(["one"], undefined, language);
+    const tree = h.render();
+    const link = findAssistantElement(tree, (node) => node.type === "a" && node.props.download === true);
+    assert.ok(link);
+    assert.equal(link.props.href, "/api/fix-reviews/export?scan=scan-1");
+    const notice = findAssistantElement(tree, (node) => node.props.id === link.props["aria-describedby"]);
+    assert.ok(notice, "download warning must be visible and associated with the link");
+    assert.equal(notice.type, "p");
+    assert.equal(notice.props.children, language === "ar"
+      ? "أدلة خاصة وليست نسخة احتياطية للموقع. قد لا يشمل الملف كامل السجل المحفوظ عند بلوغ حدود القراءة. احفظه في مكان آمن."
+      : "Private evidence only, not a website backup. The file may omit saved history at read limits. Store it securely.");
+    assert.equal(h.pending.length, 0, "disclosure must not trigger a network request");
+    const empty = proposalDecisionHarness([], undefined, language);
+    const emptyTree = empty.render();
+    assert.equal(findAssistantElement(emptyTree, (node) => node.type === "a" && node.props.download === true), undefined);
+    assert.equal(findAssistantElement(emptyTree, (node) => node.props.id === "fix-evidence-export-notice"), undefined);
+    assert.equal(empty.pending.length, 0);
+  }
+});
+
 test("planning controls never claim a decision was saved before a safe confirmation", async () => {
   for (const language of ["ar", "en"]) {
     const h = proposalDecisionHarness(undefined, undefined, language);
