@@ -146,7 +146,7 @@ export async function setMonitoringScheduleState(
     ),
   ]);
   if (updated.meta.changes === 0) throw new MonitoringControlError("not_found");
-  // A committed resume does not authorize disclosure after membership or entitlement changes.
+  // Confirm the committed state is still current, with membership and resume entitlement.
   const row = await databaseRef.prepare(`
     SELECT m.state, m.next_run_at AS nextRunAt
     FROM monitoring_schedules m
@@ -154,8 +154,9 @@ export async function setMonitoringScheduleState(
     JOIN organizations o ON o.id = member.organization_id
       AND (member.role <> 'owner' OR o.owner_user_id = member.user_id)
     WHERE m.id = ? AND m.organization_id = ? AND member.user_id = ?
+      AND m.state = ?
       AND (? = 'paused' OR (
-        m.state = 'active' AND EXISTS (
+        EXISTS (
           SELECT 1 FROM subscriptions sub
           WHERE sub.organization_id = m.organization_id
             AND sub.plan IN ('essential', 'growth', 'pro')
@@ -164,7 +165,7 @@ export async function setMonitoringScheduleState(
         )
       ))
     LIMIT 1
-  `).bind(scheduleId, existing.organizationId, userId, desired).first<{ state: "active" | "paused"; nextRunAt: string }>();
+  `).bind(scheduleId, existing.organizationId, userId, desired, desired).first<{ state: "active" | "paused"; nextRunAt: string }>();
   if (!row) throw new MonitoringControlError("not_found");
   return { ...row, changed: true };
 }
