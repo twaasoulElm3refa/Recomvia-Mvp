@@ -122,6 +122,31 @@ test("authenticated API: entity discovery, topic mode, isolation, confirmation, 
         db.close();
       }
     });
+    await t.test("conflicting target selectors cannot start a scan or consume quota", async () => {
+      const db = createFixture();
+      calls = 0;
+      try {
+        for (const payload of [
+          { input: "https://first.example/", url: "https://second.example/" },
+          { input: "https://first.example/", url: null },
+          { input: null, url: "https://first.example/" },
+          { input: "https://first.example/", url: ["https://first.example/"] },
+          ...["person", "brand", "topic"].flatMap((kind) => [
+            { url: "https://first.example/", kind },
+            { input: "https://first.example/", url: "https://first.example/", kind },
+          ]),
+        ]) {
+          const res = await POST(request(payload));
+          assert.equal(res.status, 400, JSON.stringify(payload));
+          assert.equal((await res.json() as { code: string }).code, "invalid_input");
+        }
+        assert.equal(calls, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM scans").get()?.n, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM cost_ledger").get()?.n, 0);
+      } finally {
+        db.close();
+      }
+    });
     await t.test(
       "resolved person has no fake website or technical score and all costs are stored",
       async () => {
