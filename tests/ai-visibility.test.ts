@@ -1349,6 +1349,38 @@ test("advanced insights exclude blank observations from rates, citations, altern
   assert.deepEqual(data.actionPlan, []);
 });
 
+test("insight evidence excludes duplicate and unconfigured measurement slots without dropping costs", async () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: ["Observed alternative"] } } as unknown as VisibilityEngineRun;
+  const invalid = { ...valid, model: "test/second", responseText: "Unverified alternative", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, competitorsMentioned: ["Unverified alternative"] } };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const runs = [
+    valid,
+    { ...invalid, id: "duplicate-a" },
+    { ...invalid, id: "duplicate-b" },
+    { ...invalid, id: "unconfigured", model: "test/other" },
+    { ...invalid, id: "unknown-prompt", model: valid.model, promptId: "unknown" },
+  ];
+  const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models: [valid.model, invalid.model], prompts: [prompt], runs, pages: [] });
+  assert.equal(data.scope.coverageComplete, false);
+  assert.equal(data.scope.recordedProviderCostMicros, 500);
+  assert.equal(data.byEngine[0].observed, 1);
+  assert.equal(data.byEngine[1].observed, 0);
+  assert.deepEqual(data.sources.map((source) => source.domain), ["northstar.example"]);
+  assert.deepEqual(data.sources[0].runIds, ["valid"]);
+  assert.deepEqual(data.competitors.map((competitor) => competitor.name), ["Observed alternative"]);
+  assert.deepEqual(data.competitors[0].runIds, ["valid"]);
+  assert.deepEqual(data.advanced?.citationOpportunities, []);
+  assert.deepEqual(data.actionPlan, []);
+
+  const ambiguousOnly = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models: [valid.model, invalid.model], prompts: [prompt], runs: runs.slice(1), pages: [] });
+  assert.equal(ambiguousOnly.scope.recordedProviderCostMicros, 400);
+  assert.deepEqual(ambiguousOnly.sources, []);
+  assert.deepEqual(ambiguousOnly.competitors, []);
+  assert.deepEqual(ambiguousOnly.advanced?.citationOpportunities, []);
+  assert.deepEqual(ambiguousOnly.actionPlan, []);
+});
+
 test("escaped reasoning delimiters do not leak into stored or displayed answers", async () => {
   for (const [open, close] of [
     ["&lt;think&gt;", "&lt;/think&gt;"],
