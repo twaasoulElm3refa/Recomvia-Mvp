@@ -1,4 +1,4 @@
-import { aggregateActualVisibility, hasCompleteMeasurementCoverage, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun, type ActualVisibilityMeasurement } from "./ai-visibility";
+import { aggregateActualVisibility, hasCompleteMeasurementCoverage, isObservedSearchRun, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun, type ActualVisibilityMeasurement } from "./ai-visibility";
 import type { EngineAdapter, EngineResponse } from "./ai-engines/engine-adapter";
 import type { AnalysisPolicy } from "./analysis-policy";
 import { runLiveReadinessScan, type LiveReadinessResult, type ReadinessFinding, type CrawlUsage } from "./live-readiness";
@@ -88,7 +88,7 @@ export async function runPlanVisibility(input: {
   if (failed) throw failed.reason;
   const aggregate = aggregateActualVisibility(runs, jobs.length);
   if (input.prompts.every((prompt) => prompt.intent === "topic")) {
-    const successful = runs.filter((run) => !run.error && run.responseText && run.surfaceType === "api_with_search").length;
+    const successful = runs.filter(isObservedSearchRun).length;
     aggregate.status = successful === jobs.length ? "measured" : successful ? "partial" : "failed";
     aggregate.score = null; aggregate.confidence = 0;
   }

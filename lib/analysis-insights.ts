@@ -1,6 +1,6 @@
 import type { AnalysisPolicy } from "./analysis-policy";
 import type { AnalysisTarget } from "./analysis-target";
-import { hasCompleteMeasurementCoverage, type IntentPrompt, type VisibilityEngineRun } from "./ai-visibility";
+import { hasCompleteMeasurementCoverage, isObservedSearchRun, type IntentPrompt, type VisibilityEngineRun } from "./ai-visibility";
 import type { PageEvidence } from "./plan-analysis";
 
 export type ActionItem = { priority: "high" | "medium"; title: { en: string; ar: string }; instruction: { en: string; ar: string }; evidenceUrls: string[]; runIds: string[] };
@@ -23,7 +23,7 @@ export type AnalysisInsights = {
   change: { previousScanId: string; percentagePoints: number } | null;
 };
 const unique = <T>(items: T[]) => [...new Set(items)];
-const observed = (run: VisibilityEngineRun) => !run.error && Boolean(run.responseText) && run.surfaceType === "api_with_search";
+const observed = isObservedSearchRun;
 const eligible = (run: VisibilityEngineRun) => !["identity", "topic", "entity_resolution"].includes(run.intent);
 function rates(runs: VisibilityEngineRun[], topic: boolean): RateSummary {
   const sample = runs.filter((run) => observed(run) && (topic || eligible(run)));

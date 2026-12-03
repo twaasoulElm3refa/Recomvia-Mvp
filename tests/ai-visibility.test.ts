@@ -1,12 +1,14 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateActualVisibility, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type VisibilityEngineRun } from "../lib/ai-visibility";
+import { aggregateActualVisibility, hasCompleteMeasurementCoverage, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type VisibilityEngineRun } from "../lib/ai-visibility";
 import { generateTargetPrompts, parseTargetDiscovery, type AnalysisTarget, type TargetInput } from "../lib/analysis-target";
 import { runLiveReadinessScan } from "../lib/live-readiness";
 import { decodeHtmlEntities, sanitizeProviderAnswer } from "../lib/answer-text";
 import type { EngineAdapter, EngineResponse } from "../lib/ai-engines/engine-adapter";
 import { OpenRouterEngineAdapter } from "../lib/ai-engines/openrouter-engine-adapter";
 import { actualProviderCostMicros } from "../lib/ai-engines/pricing";
+import { buildAnalysisInsights } from "../lib/analysis-insights";
+import { analysisPolicy } from "../lib/analysis-policy";
 
 const OPENROUTER_TEST_MODEL = "openai/test-model";
 
@@ -1303,4 +1305,36 @@ test("readiness decodes head attribute selectors once before matching SEO signal
   } finally {
     globalThis.fetch = originalFetch;
   }
+});
+
+test("blank search answers cannot count as measured negatives or complete coverage", () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const valid = { model: "test/model", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Other tools.", surfaceType: "api_with_search", analysis: { brandVisible: false } } as VisibilityEngineRun;
+  for (const responseText of [null, "", " \n\t", "\u00a0"]) {
+    const blank = { ...valid, responseText };
+    assert.equal(aggregateActualVisibility([blank], 1).score, null);
+    assert.equal(hasCompleteMeasurementCoverage([valid.model], [prompt], [blank]), false);
+  }
+  assert.equal(aggregateActualVisibility([valid], 1).score, 0);
+  assert.equal(hasCompleteMeasurementCoverage([valid.model], [prompt], [valid]), true);
+  const mentioned = { ...valid, responseText: "Northstar", analysis: { ...valid.analysis, brandVisible: true } };
+  assert.deepEqual(aggregateActualVisibility([mentioned, { ...valid, responseText: " " }], 2), { status: "partial", score: 100, confidence: 50 });
+});
+
+test("advanced insights exclude blank observations from rates, citations, alternatives and recommendations", async () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const blank = { ...valid, id: "blank", model: "test/second", responseText: " \t", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, competitorsMentioned: ["Spurious alternative"] } };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models: [valid.model, blank.model], prompts: [prompt], runs: [valid, blank], pages: [] });
+  assert.equal(data.scope.coverageComplete, false);
+  assert.equal(data.scope.recordedProviderCostMicros, 200);
+  assert.equal(data.byEngine[0].mentionRate, 100);
+  assert.equal(data.byEngine[1].observed, 0);
+  assert.equal(data.byEngine[1].mentionRate, null);
+  assert.equal(data.advanced?.agreement[0].unavailable[0], blank.model);
+  assert.deepEqual(data.advanced?.agreement[0].absentFrom, []);
+  assert.deepEqual(data.sources, []);
+  assert.deepEqual(data.competitors, []);
+  assert.deepEqual(data.actionPlan, []);
 });

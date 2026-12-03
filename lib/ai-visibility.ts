@@ -1066,6 +1066,11 @@ export function analyzeVisibilityResponse(input: {
   };
 }
 
+/** A completed search observation must contain substantive answer text. */
+export function isObservedSearchRun(run: VisibilityEngineRun): boolean {
+  return !run.error && Boolean(run.responseText?.trim()) && run.surfaceType === "api_with_search";
+}
+
 /** Complete coverage requires exactly one observed response per configured model and prompt. */
 export function hasCompleteMeasurementCoverage(
   models: string[],
@@ -1079,7 +1084,7 @@ export function hasCompleteMeasurementCoverage(
   );
   if (expected.size !== runs.length) return false;
   for (const run of runs) {
-    if (run.error || !run.responseText || run.surfaceType !== "api_with_search" ||
+    if (!isObservedSearchRun(run) ||
         !expected.delete(JSON.stringify([run.model, run.promptId]))) return false;
   }
   return expected.size === 0;
@@ -1092,11 +1097,8 @@ export function aggregateActualVisibility(
   const eligible = runs.filter(
     (run) => !["identity", "topic", "entity_resolution"].includes(run.intent),
   );
-  const successful = eligible.filter(
-    (run) =>
-      !run.error && run.responseText && run.surfaceType === "api_with_search",
-  );
-  if (!eligible.length && runs.some((run) => !run.error && run.responseText))
+  const successful = eligible.filter(isObservedSearchRun);
+  if (!eligible.length && runs.some(isObservedSearchRun))
     return { status: "partial", score: null, confidence: 0 };
   if (!successful.length)
     return {
