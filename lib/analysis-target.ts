@@ -153,9 +153,8 @@ export function parseTargetDiscovery(
       .filter((url): url is string => Boolean(url)),
   );
   const candidates: IdentityCandidate[] = [];
-  for (const raw of Array.isArray(data.candidates)
-    ? data.candidates.slice(0, 4)
-    : []) {
+  const rawCandidates = Array.isArray(data.candidates) ? data.candidates : [];
+  for (const raw of rawCandidates.slice(0, 4)) {
     if (
       !raw ||
       typeof raw !== "object" ||
@@ -201,10 +200,11 @@ export function parseTargetDiscovery(
     });
   }
   if (!candidates.length) return unresolved;
-  // Explicit ambiguity is never automatically collapsed when some candidates lacked evidence.
+  // Do not automatically choose a surviving candidate when the provider
+  // returned multiple possibilities, even if it labeled the result "resolved".
   return {
     status:
-      candidates.length > 1 || data.status !== "resolved"
+      rawCandidates.length > 1 || data.status !== "resolved"
         ? "ambiguous"
         : "resolved",
     candidates,
