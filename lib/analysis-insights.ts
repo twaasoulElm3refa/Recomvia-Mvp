@@ -50,7 +50,13 @@ export async function buildAnalysisInsights(input: {
 }): Promise<AnalysisInsights> {
   const { target, policy, models, prompts, runs, pages } = input;
   const topic = target.kind === "topic", ownDomain = domain(target.websiteUrl || "");
-  const successful = runs.filter(observed);
+  // Evidence must agree with the configured measurement slots, just like
+  // the per-engine and agreement summaries. Preserve all runs for accounting.
+  const unambiguous = models.flatMap((model) => prompts.flatMap((prompt) => {
+    const matching = runs.filter((run) => run.model === model && run.promptId === prompt.id);
+    return matching.length === 1 ? matching : [];
+  }));
+  const successful = unambiguous.filter(observed);
   const measured = successful.filter((run) => topic || eligible(run));
   const sourceMap = new Map<string, { urls: string[]; runIds: string[] }>();
   for (const run of successful) for (const source of run.citations) {
