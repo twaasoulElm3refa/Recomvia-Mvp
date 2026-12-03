@@ -157,11 +157,14 @@ function surfaceTypeFrom(
   response: OpenRouterResponse,
   searchRequested: boolean,
 ) {
-  const searchRequests =
-    finite(response.usage?.server_tool_use?.web_search_requests) ?? 0;
+  const searchRequests = response.usage?.server_tool_use?.web_search_requests;
+  // A request count must be a positive safe integer to establish search use.
+  // Malformed telemetry alone must not turn an ungrounded answer into evidence.
+  const hasSearchRequests = typeof searchRequests === "number" &&
+    Number.isSafeInteger(searchRequests) && searchRequests > 0;
   const searchUsed =
     searchRequested &&
-    (searchRequests > 0 || citationsFrom(response).length > 0);
+    (hasSearchRequests || citationsFrom(response).length > 0);
   return searchUsed
     ? ("api_with_search" as const)
     : ("api_without_search" as const);
