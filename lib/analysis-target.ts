@@ -56,6 +56,10 @@ export function safeSourceUrl(value: unknown): string | null {
 export function parseTargetInput(
   payload: Record<string, unknown>,
 ): TargetInput {
+  // Legacy URL-only requests remain supported, but a second selector must
+  // not silently change the target or override an explicitly named entity.
+  if (payload.url !== undefined && payload.input !== undefined &&
+      payload.input !== payload.url) throw new Error("invalid_input");
   const value = payload.input ?? payload.url;
   if (
     typeof value !== "string" ||
@@ -71,6 +75,8 @@ export function parseTargetInput(
     typeof kind !== "string" ||
     !["auto", "website", "person", "brand", "topic"].includes(kind)
   )
+    throw new Error("invalid_kind");
+  if (payload.url !== undefined && kind !== "auto" && kind !== "website")
     throw new Error("invalid_kind");
   if (
     payload.context !== undefined &&
