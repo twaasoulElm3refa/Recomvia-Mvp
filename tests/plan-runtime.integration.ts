@@ -380,6 +380,36 @@ test("scheduled jobs require the secret, lease once under concurrent ticks, and 
   });
 });
 
+test("malformed historical insights do not block a fresh monitoring result or establish comparability", async () => {
+  for (const damage of ["invalid JSON", "null", "missing scope", "nonboolean coverage"]) {
+    await setup("essential", async (db, requests) => {
+      const first = await POST(request(person));
+      assert.equal(first.status, 201);
+      const { scan } = await read(first);
+      const row = db.prepare("SELECT details_json FROM scan_insights WHERE scan_id=?").get(scan.id)!;
+      const original = JSON.parse(String(row.details_json));
+      const corrupted = damage === "invalid JSON" ? "{" : damage === "null" ? "null" :
+        damage === "missing scope" ? JSON.stringify({ basisKey: original.basisKey }) :
+        JSON.stringify({ basisKey: original.basisKey, scope: { coverageComplete: "true" } });
+      db.prepare("UPDATE scan_insights SET details_json=? WHERE scan_id=?").run(corrupted, scan.id);
+      state.env.MONITORING_SECRET = secret;
+      db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+      state.user = null;
+      const result = await (await tick()).json() as { processed: number; status: string };
+      assert.equal(result.processed, 1, damage);
+      assert.equal(result.status, "completed", damage);
+      assert.equal(requests.length, 25, damage);
+      const latest = db.prepare("SELECT details_json FROM scan_insights WHERE scan_id<>?").get(scan.id)!;
+      const details = JSON.parse(String(latest.details_json));
+      assert.equal(details.history[0].scanId, scan.id, damage);
+      assert.equal(details.history[0].comparable, false, damage);
+      assert.equal(details.change, null, damage);
+      assert.equal(db.prepare("SELECT details_json FROM scan_insights WHERE scan_id=?").get(scan.id)?.details_json, corrupted, damage);
+      assert.equal(db.prepare("SELECT lease_token FROM monitoring_schedules").get()?.lease_token, null, damage);
+    });
+  }
+});
+
 test("expiry pauses monitoring without a provider call; downgrade cannot expose advanced report sections", async () => {
   await setup("growth", async (db, requests) => {
     const body = await read(await POST(request(person)));
