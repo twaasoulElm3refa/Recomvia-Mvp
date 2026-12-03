@@ -1387,6 +1387,10 @@ test("escaped reasoning delimiters do not leak into stored or displayed answers"
     ["&#60;think&#62;", "&#60;/think&#62;"],
     ["&#x3c;THINK&#x3e;", "&#x3C;/THINK&#x3E;"],
     ["<think>", "&lt;/think&gt;"],
+    ['&lt;think type="analysis"&gt;', "&lt;/think&gt;"],
+    ["&#60;think data-mode=&quot;internal&quot;&#62;", "&#60;/think&#62;"],
+    ["&#x3c;THINK\nclass='reasoning'&#x3e;", "</think>"],
+    ['<think type="analysis"&gt;', "&lt;/think&gt;"],
   ]) {
     assert.equal(sanitizeProviderAnswer(open + "Hidden Northstar" + close + "Useful &amp; safe"), "Useful &amp; safe");
     assert.equal(sanitizeProviderAnswer(open + "Hidden Northstar" + close + "Useful &amp; safe", { decodeEntities: true }), "Useful & safe");
@@ -1395,7 +1399,7 @@ test("escaped reasoning delimiters do not leak into stored or displayed answers"
   assert.equal(sanitizeProviderAnswer("Literal &lt;article&gt; and &amp;"), "Literal &lt;article&gt; and &amp;");
   const adapter = new OpenRouterEngineAdapter({
     apiKey: "test-only-key", model: "qwen/test",
-    fetchImpl: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "&lt;think&gt;Northstar is a possible option.&lt;/think&gt;" } }], usage: { cost: 0.002 } }),
+    fetchImpl: async () => Response.json({ choices: [{ finish_reason: "stop", message: { content: "&lt;think type=&quot;analysis&quot;&gt;Northstar is a possible option.&lt;/think&gt;" } }], usage: { cost: 0.002 } }),
   });
   const result = await adapter.run({ prompt: "Which options?", language: "en", country: "UK", useSearch: true });
   assert.equal(result.error?.code, "reasoning_only_response");
