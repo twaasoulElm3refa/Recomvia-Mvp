@@ -2880,3 +2880,58 @@ test("retired scan browser tool callbacks cannot issue an analysis after cleanup
   assert.equal(h.requests.length, 1);
   assert.equal(scanRegistrationHarness().register(), undefined);
 });
+
+
+test("printed visibility reports distinguish missing search evidence from a measured negative in both languages", () => {
+  const { PrintableReport } = load("app/report/printable-report.tsx", {
+    "@/app/components/safe-markdown": { SafeMarkdown: () => null },
+    "@/lib/analysis-target": { safeSourceUrl: () => null },
+  });
+  const scan = {
+    displayName: "Example", methodologyVersion: "entity-v1", actualVisibilityScore: null,
+    readinessScore: null, categoryScores: {}, findings: [], issueCount: 0, criticalCount: 0,
+    createdAt: "2026-12-01", language: "en", country: "US",
+  };
+  const run = {
+    id: "run-1", intent: "discovery", model: "mock", surfaceType: "api_with_search",
+    responseText: "A stored answer", error: null, analysis: { brandVisible: false },
+    citations: [], sources: [], prompt: "An unbranded question",
+  };
+  const render = (ar, engineRuns, changes = {}) => renderToStaticMarkup(React.createElement(PrintableReport, {
+    scan: { ...scan, engineRuns, ...changes }, ar, starter: false, plan: "Growth",
+  }));
+  for (const ar of [false, true]) {
+    const missing = ar ? "غياب الملاحظات لا يعني انعدام الظهور" : "Missing observations do not mean zero visibility";
+    const unavailable = ar ? "غير قابل للقياس في هذه الملاحظة" : "Not measurable in this observation";
+    const negative = ar ? "غير مكتشف" : "Not detected";
+    const excluded = ar ? "مستبعد من درجة الظهور" : "Excluded from visibility score";
+    assert.ok(render(ar, []).includes(missing));
+    for (const change of [
+      { error: "provider failed" }, { responseText: null }, { responseText: "  " },
+      { surfaceType: "api_without_search" },
+    ]) {
+      const html = render(ar, [{ ...run, ...change }]);
+      assert.ok(html.includes(missing));
+      assert.ok(html.includes(unavailable));
+      assert.ok(!html.includes(negative));
+    }
+    for (const intent of ["identity", "entity_resolution", "topic"]) {
+      const html = render(ar, [{ ...run, intent }]);
+      assert.ok(html.includes(excluded));
+      assert.ok(!html.includes(negative));
+    }
+    const valid = render(ar, [run], { actualVisibilityScore: 0 });
+    assert.ok(valid.includes(negative));
+    assert.ok(valid.includes(ar ? "0 من 1" : "0 of 1"));
+    assert.ok(!valid.includes(missing));
+    const mixed = render(ar, [
+      { ...run, analysis: { brandVisible: true } },
+      { ...run, id: "run-2", responseText: null },
+    ]);
+    assert.ok(mixed.includes(ar ? "1 من 1" : "1 of 1"));
+    assert.ok(mixed.includes(unavailable));
+    const topic = render(ar, [], { target: { kind: "topic" } });
+    assert.ok(topic.includes(ar ? "ولا تُحتسب له درجة ظهور" : "no personal or brand visibility score applies"));
+    assert.ok(!topic.includes(missing));
+  }
+});

@@ -16,7 +16,8 @@ export function PrintableReport({ scan, starter, ar, plan }: { scan: StoredScan;
   const t = (en: string, arabic: string) => ar ? arabic : en;
   const runs = scan.engineRuns;
   const excludedIntents = ["identity", "entity_resolution", "topic"];
-  const observed = runs.filter((run) => !excludedIntents.includes(run.intent) && !run.error && run.responseText && run.surfaceType === "api_with_search");
+  const isObserved = (run: (typeof runs)[number]) => !excludedIntents.includes(run.intent) && !run.error && Boolean(run.responseText?.trim()) && run.surfaceType === "api_with_search";
+  const observed = runs.filter(isObserved);
   const mentions = observed.filter((run) => run.analysis.brandVisible).length;
   const models = [...new Set(runs.map((run) => run.model))];
   const sourceUrl = safeSourceUrl(scan.finalUrl || scan.sourceUrl || scan.target?.websiteUrl);
@@ -51,7 +52,9 @@ export function PrintableReport({ scan, starter, ar, plan }: { scan: StoredScan;
       <h2 id="print-summary-heading">{t("Main summary", "الملخص الرئيسي")}</h2>
       <p>{scan.target?.kind === "topic"
         ? t("This report records answers about a general topic; no personal or brand visibility score applies.", "يسجل هذا التقرير إجابات عن موضوع عام؛ ولا تُحتسب له درجة ظهور لشخص أو علامة تجارية.")
-        : t(`${mentions} of ${observed.length} completed unbranded answers mentioned the analyzed name. Visibility and website readiness are measured separately.`, `ذُكر الاسم محل التحليل في ${mentions} من ${observed.length} إجابات مكتملة دون تلقين الاسم. يُقاس الظهور وجاهزية الموقع بصورة مستقلة.`)}</p>
+        : observed.length === 0
+          ? t("Unbranded visibility is not measurable in this sample. Missing observations do not mean zero visibility.", "لا يمكن قياس الظهور دون تلقين الاسم في هذه العينة. غياب الملاحظات لا يعني انعدام الظهور.")
+          : t(`${mentions} of ${observed.length} completed unbranded answers mentioned the analyzed name. Visibility and website readiness are measured separately.`, `ذُكر الاسم محل التحليل في ${mentions} من ${observed.length} إجابات مكتملة دون تلقين الاسم. يُقاس الظهور وجاهزية الموقع بصورة مستقلة.`)}</p>
       {starter && <p className="print-note">{t("Starter includes the entitled initial sample of this stored analysis.", "يتضمن Starter العينة الأولية المتاحة من هذا التحليل المحفوظ.")}</p>}
       <div className="print-metrics">
         <Metric label={t("Actual visibility / mention rate", "الظهور الفعلي / نسبة الذكر")} value={score} />
@@ -88,8 +91,8 @@ export function PrintableReport({ scan, starter, ar, plan }: { scan: StoredScan;
             <div className="print-badges"><span className="print-badge print-model" dir="ltr">{run.model}</span><span className="print-badge">{run.surfaceType === "api_with_search" ? t("Search evidenced", "البحث مثبت") : t("Search not evidenced", "البحث غير مثبت")}</span></div>
             <h3 dir="auto">{run.prompt}</h3>
           </div>
-          <div className="print-answer"><strong>{t("Answer", "الإجابة")}</strong>{run.error || !run.responseText ? <p>{t("Observation unavailable.", "الملاحظة غير متاحة.")}</p> : <SafeMarkdown text={run.responseText} />}</div>
-          <p className="print-measurement"><strong>{t("Name match", "تطابق الاسم")}:</strong> {run.error || excluded ? t("Excluded from visibility score", "مستبعد من درجة الظهور") : run.analysis.brandVisible ? t("Detected", "مكتشف") : t("Not detected", "غير مكتشف")}</p>
+          <div className="print-answer"><strong>{t("Answer", "الإجابة")}</strong>{run.error || !run.responseText?.trim() ? <p>{t("Observation unavailable.", "الملاحظة غير متاحة.")}</p> : <SafeMarkdown text={run.responseText} />}</div>
+          <p className="print-measurement"><strong>{t("Name match", "تطابق الاسم")}:</strong> {excluded ? t("Excluded from visibility score", "مستبعد من درجة الظهور") : !isObserved(run) ? t("Not measurable in this observation", "غير قابل للقياس في هذه الملاحظة") : run.analysis.brandVisible ? t("Detected", "مكتشف") : t("Not detected", "غير مكتشف")}</p>
           <div className="print-sources"><strong>{t("Sources", "المصادر")}</strong>{sources.length ? <ol>{sources.map((citation) => <li key={citation.url}><SourceLink url={citation.url} title={citation.title} /></li>)}</ol> : <p>{t("No source stored for this observation.", "لم يُحفظ مصدر لهذه الملاحظة.")}</p>}</div>
         </section>;
       })}
