@@ -1808,3 +1808,45 @@ test("identity readiness recognizes Arabic URL segments without accepting off-si
     globalThis.fetch = originalFetch;
   }
 });
+
+test("discarded crawler responses cannot stall the scan while cancellation is pending", async () => {
+  const originalFetch = globalThis.fetch;
+  try {
+    for (const [status, headers, chunkSize, error] of [
+      [302, {}, 1, /incomplete redirect/],
+      [503, {}, 1, /HTTP 503/],
+      [200, { "Content-Length": "1500001" }, 1, /larger than the scan safety limit/],
+      [200, {}, 1500001, /larger than the scan safety limit/],
+    ] as const) {
+      let releaseCancellation: () => void = () => {};
+      const cleanup = new Promise<void>((resolve) => { releaseCancellation = resolve; });
+      let cancellationStarted = false;
+      let calls = 0;
+      globalThis.fetch = async () => {
+        calls++;
+        return new Response(new ReadableStream<Uint8Array>({
+          pull(controller) { controller.enqueue(new Uint8Array(chunkSize)); },
+          cancel() { cancellationStarted = true; return cleanup; },
+        }), { status, headers });
+      };
+      const scan = runLiveReadinessScan("https://stalled-cleanup.example/");
+      let timeout: ReturnType<typeof setTimeout> | undefined;
+      try {
+        await assert.rejects(Promise.race([
+          scan,
+          new Promise<never>((_, reject) => {
+            timeout = setTimeout(() => reject(new Error("Scan waited for cancellation cleanup")), 1_000);
+          }),
+        ]), error);
+        assert.equal(cancellationStarted, true, String(status));
+        assert.equal(calls, 1, "rejected homepage must not crawl auxiliaries");
+      } finally {
+        clearTimeout(timeout);
+        releaseCancellation();
+        await scan.catch(() => undefined);
+      }
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
