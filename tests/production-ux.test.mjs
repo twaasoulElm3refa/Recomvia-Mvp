@@ -2935,3 +2935,71 @@ test("printed visibility reports distinguish missing search evidence from a meas
     assert.ok(!topic.includes(missing));
   }
 });
+
+
+test("interactive report distinguishes unavailable evidence from measured negatives in both languages", () => {
+  let tab = "summary";
+  const { ReportContent } = load("app/report/report-content.tsx", {
+    ...mocks,
+    react: { ...React, useState: () => [tab, () => {}] },
+    "./analysis-insights-view": { AnalysisInsightsView: () => null },
+    "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
+    "@/app/components/safe-markdown": { SafeMarkdown: () => null },
+    "@/hooks/use-site-locale": { useSiteLocale: () => locale },
+    "@/lib/analysis-target": { safeSourceUrl: () => null },
+    "@/lib/answer-text": { normalizeDisplayText: (value) => value },
+    "@/lib/report-copy": { REPORT_PAYWALL_COPY: {} },
+    "@/lib/report-print": { printReportHref: () => "/report/print" },
+  });
+  const scan = {
+    id: "scan-1", displayName: "Example", status: "completed", siteId: "site-1",
+    readinessScore: null, actualVisibilityScore: null, issueCount: 0, criticalCount: 0,
+    engineRunCount: 0, findings: [], categoryScores: {}, methodologyVersion: "entity-v1",
+    language: "en", country: "US",
+  };
+  const entitlement = { canViewStarterReport: true, canViewFullReport: true, reportLevel: "full" };
+  const run = {
+    id: "run-1", intent: "discovery", model: "mock", provider: "mock",
+    surfaceType: "api_with_search", responseText: "A stored answer", error: null,
+    analysis: { brandVisible: false, recommendationStatus: "not_recommended", competitorsMentioned: [] },
+    citations: [], sources: [], prompt: "An unbranded question", usage: {},
+  };
+  const render = (section, engineRuns, changes = {}) => {
+    tab = section;
+    return renderToStaticMarkup(React.createElement(ReportContent, {
+      displayName: "Tester",
+      report: { scan: { ...scan, engineRuns, ...changes }, entitlement },
+    }));
+  };
+  for (const language of ["en", "ar"]) {
+    locale = language;
+    const ar = language === "ar";
+    const missing = ar ? "غياب الملاحظات لا يعني انعدام الظهور" : "Missing observations do not mean zero visibility";
+    const unavailable = ar ? "غير قابل للقياس في هذه الملاحظة" : "Not measurable in this observation";
+    const negative = ar ? "غير مكتشف" : "Not detected";
+    const recommendation = ar ? "مكتشفة؛ راجع السياق" : "Detected; review context";
+    assert.ok(render("summary", []).includes(missing));
+    for (const change of [
+      { error: "provider failed" }, { responseText: null }, { responseText: "  " },
+      { surfaceType: "api_without_search" },
+    ]) {
+      const unavailableRun = { ...run, ...change, analysis: { ...run.analysis, recommendationStatus: "recommended" } };
+      assert.ok(render("summary", [unavailableRun]).includes(missing));
+      const html = render("answers", [unavailableRun]);
+      assert.ok(html.includes(unavailable));
+      assert.ok(!html.includes(negative));
+      assert.ok(!html.includes(recommendation));
+    }
+    for (const intent of ["identity", "entity_resolution", "topic"]) {
+      const html = render("answers", [{ ...run, intent }]);
+      assert.ok(!html.includes(negative));
+      assert.ok(!html.includes(unavailable));
+    }
+    assert.ok(render("summary", [run], { actualVisibilityScore: 0 }).includes(ar ? "0 من 1" : "0 of 1"));
+    assert.ok(render("answers", [run]).includes(negative));
+    const mixed = [{ ...run, analysis: { ...run.analysis, brandVisible: true } }, { ...run, id: "run-2", responseText: "  " }];
+    assert.ok(render("summary", mixed).includes(ar ? "1 من 1" : "1 of 1"));
+    assert.ok(render("answers", mixed).includes(unavailable));
+    assert.ok(!render("summary", [], { target: { kind: "topic" } }).includes(missing));
+  }
+});
