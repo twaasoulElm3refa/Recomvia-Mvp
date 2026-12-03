@@ -64,7 +64,8 @@ export function parseTargetInput(
     /[\u0000-\u001f\u007f]/.test(value)
   )
     throw new Error("invalid_input");
-  const input = value.trim().replace(/\s+/g, " ").normalize("NFC");
+  const rawInput = value.trim();
+  const input = rawInput.replace(/\s+/g, " ").normalize("NFC");
   const kind = payload.kind ?? "auto";
   if (
     typeof kind !== "string" ||
@@ -80,13 +81,15 @@ export function parseTargetInput(
     typeof payload.context === "string" ? payload.context.trim() : "";
   // Recognize a URL only when the entire input resembles one. Names such as Dr. Ali remain names.
   const looksLikeUrl =
-    /^[a-z][a-z\d+.-]*:\/\//i.test(input) ||
-    (!/\s/.test(input) && /\.[\p{L}]{2,}(?:[/:?#]|$)/u.test(input));
+    /^[a-z][a-z\d+.-]*:\/\//i.test(rawInput) ||
+    (!/\s/.test(rawInput) && /\.[\p{L}]{2,}(?:[/:?#]|$)/u.test(rawInput));
+  // Unicode normalization is appropriate for names, not URL paths or queries.
+  // Distinct UTF-8 sequences can identify different documents and cache entries.
   const websiteUrl =
     kind === "website" ||
     (kind === "auto" && looksLikeUrl) ||
     payload.url !== undefined
-      ? normalizeWebsiteInput(input).toString()
+      ? normalizeWebsiteInput(rawInput).toString()
       : null;
   if (!websiteUrl && input.length > 160) throw new Error("invalid_input");
   return {
