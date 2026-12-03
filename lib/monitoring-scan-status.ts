@@ -26,9 +26,17 @@ export async function monitoringScanStatus(response: Response): Promise<string> 
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0, text = "";
+  let timedOut = false;
+  // Bound the entire outcome read, even when a stream never closes or trickles
+  // bytes. The scheduler must be able to release its lease after a failed read.
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 5_000);
   try {
     while (true) {
       const { done, value } = await reader.read();
+      if (timedOut) return "monitor_failed";
       if (done) break;
       bytes += value.byteLength;
       if (bytes > maxBytes) throw new Error("Oversized monitoring outcome");
@@ -45,6 +53,7 @@ export async function monitoringScanStatus(response: Response): Promise<string> 
     void reader.cancel().catch(() => {});
     return "monitor_failed";
   } finally {
+    clearTimeout(timer);
     reader.releaseLock();
   }
 }
