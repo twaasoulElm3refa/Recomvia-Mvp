@@ -107,7 +107,9 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
       if ([301, 302, 303, 307, 308].includes(response.status)) {
         // A redirect may carry a streaming body. Cancel it before following the
         // Location so repeated redirects cannot leave downloads running.
-        await response.body?.cancel().catch(() => undefined);
+        // Do not await transport cleanup: a stalled cancellation must not
+        // hold the scan open or prevent its normal timeout from being cleared.
+        void response.body?.cancel().catch(() => undefined);
         const location = response.headers.get("location");
         if (!location) throw new Error("The website returned an incomplete redirect.");
         current = new URL(location, current);
@@ -116,7 +118,7 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
       // Only HTTP 200 documents can contribute evidence. Retain the status
       // for diagnostics, but do not read an unusable error or partial body.
       if (response.status !== 200) {
-        await response.body?.cancel().catch(() => undefined);
+        void response.body?.cancel().catch(() => undefined);
         return {
           url: current.toString(),
           status: response.status,
@@ -130,7 +132,7 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
       if (announcedLength > maxBytes) {
         // A rejected Content-Length still has a live response body. Stop it
         // before failing so oversized sites cannot keep downloads active.
-        await response.body?.cancel().catch(() => undefined);
+        void response.body?.cancel().catch(() => undefined);
         throw new Error("The response is larger than the scan safety limit.");
       }
       // Content-Length may be absent or false. Never buffer an unbounded crawl
@@ -149,7 +151,7 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
             // exceeds the cap and bytes received before a stream failure.
             if (usage) usage.bytesFetched += value.byteLength;
             if (bytesRead > maxBytes) {
-              await reader.cancel().catch(() => undefined);
+              void reader.cancel().catch(() => undefined);
               throw new Error("The response is larger than the scan safety limit.");
             }
             text += decoder.decode(value, { stream: true });
