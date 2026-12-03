@@ -1436,3 +1436,36 @@ test("interrupted nonempty provider answers never count as visibility evidence",
     assert.equal(run.retryCount, 0);
   }
 });
+
+test("advanced intent rates use planned slots and exclude duplicate, rogue and mismatched observations", async () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const comparison = { ...prompt, id: "p2", intent: "comparison" as const };
+  const discovery = { ...prompt, id: "p3", intent: "discovery" as const };
+  const identity = { ...prompt, id: "p4", intent: "identity" as const };
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const duplicate = { ...valid, model: "test/second", analysis: { ...valid.analysis, brandVisible: false, recommendationStatus: "absent" as const } };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const models = [valid.model, duplicate.model];
+  const prompts = [prompt, comparison, discovery, identity];
+  const runs = [
+    valid,
+    { ...duplicate, id: "duplicate-a" },
+    { ...duplicate, id: "duplicate-b" },
+    { ...duplicate, id: "rogue", model: "test/other" },
+    { ...duplicate, id: "unknown", promptId: "unknown", intent: "alternatives" as const },
+    { ...valid, id: "mismatched", promptId: comparison.id },
+    { ...valid, id: "identity", promptId: identity.id, intent: identity.intent },
+  ];
+  const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs, pages: [] });
+  assert.deepEqual(data.advanced?.byIntent, [
+    { intent: "recommendation", observed: 1, attempted: 2, mentions: 1, recommendations: 1, mentionRate: 100, citationRate: 100 },
+    { intent: "comparison", observed: 0, attempted: 2, mentions: 0, recommendations: 0, mentionRate: null, citationRate: null },
+    { intent: "discovery", observed: 0, attempted: 2, mentions: 0, recommendations: 0, mentionRate: null, citationRate: null },
+    { intent: "identity", observed: 1, attempted: 2, mentions: null, recommendations: null, mentionRate: null, citationRate: 100 },
+  ]);
+  assert.equal(data.scope.recordedProviderCostMicros, 700);
+  const empty = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts: [prompt], runs: [], pages: [] });
+  assert.deepEqual(empty.advanced?.byIntent, [
+    { intent: "recommendation", observed: 0, attempted: 2, mentions: 0, recommendations: 0, mentionRate: null, citationRate: null },
+  ]);
+});
