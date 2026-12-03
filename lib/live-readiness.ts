@@ -188,10 +188,12 @@ function attributes(tag: string) {
 // head. Comments and inert markup may contain examples that browsers ignore.
 function activeHeadHtml(html: string) {
   const activeMarkup = html.replace(
-    /<!--[\s\S]*?-->|<(script|style|template|noscript)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
+    /<!--[\s\S]*?-->|<(script|style|template|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
     "",
   );
-  return activeMarkup.match(/<head\b[^>]*>([\s\S]*?)<\/head>/i)?.[1] ?? "";
+  // A head-like example after the body begins is not the document head.
+  // Match the first boundary rather than searching the whole body for a head.
+  return activeMarkup.match(/<body\b[^>]*>|<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] ?? "";
 }
 
 // A heading contributes to readiness only if it appears in the rendered body.
