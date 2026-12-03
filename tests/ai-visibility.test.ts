@@ -1494,3 +1494,28 @@ test("mismatched measurement intent cannot establish coverage or report evidence
   assert.equal(duplicate.byEngine[1].observed, 0);
   assert.equal(duplicate.scope.recordedProviderCostMicros, 300);
 });
+
+test("OpenRouter requires a positive safe integer search count or a valid citation", async () => {
+  for (const [count, citation, requested, expected] of [
+    [0.5, false, true, "api_without_search"],
+    [-1, false, true, "api_without_search"],
+    [0, false, true, "api_without_search"],
+    [Number.MAX_SAFE_INTEGER + 1, false, true, "api_without_search"],
+    ["1", false, true, "api_without_search"],
+    [1, false, true, "api_with_search"],
+    [0.5, true, true, "api_with_search"],
+    [1, true, false, "api_without_search"],
+  ] as const) {
+    const adapter = new OpenRouterEngineAdapter({
+      apiKey: "test-only-key", model: OPENROUTER_TEST_MODEL,
+      fetchImpl: async () => Response.json({
+        choices: [{ message: { content: "Northstar is recommended.",
+          annotations: citation ? [{ type: "url_citation", url_citation: { url: "https://source.example/a" } }] : [] } }],
+        usage: { cost: 0.003, server_tool_use: { web_search_requests: count } },
+      }),
+    });
+    const result = await adapter.run({ prompt: "Which options?", language: "en", country: "Global", useSearch: requested });
+    assert.equal(result.surfaceType, expected, String(count));
+    assert.equal(result.estimatedCostMicros, 3_000);
+  }
+});
