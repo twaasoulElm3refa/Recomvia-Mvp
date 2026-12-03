@@ -358,7 +358,8 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
     assert.ok(["/api/assistant", "/api/support/tickets", "/api/support/tickets/status"].includes(url));
     const body = JSON.parse(options.body);
     return new Promise((resolve) => pending.push({
-      url, body, question: body.question, referrerPolicy: options.referrerPolicy,
+      url, body, question: body.question, referrerPolicy: options.referrerPolicy, signal: options.signal,
+      finishResponse: resolve,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -512,6 +513,68 @@ test("assistant rejects oversized tool questions before fetch or UI changes", as
   assert.equal(await ask("س".repeat(601)), null);
   assert.equal(pending.length, 0);
   assert.equal(writes.length, 0);
+});
+
+
+test("assistant deadline releases a stalled question and ignores late headers", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = assistantHarness();
+  let bodyReads = 0;
+  try {
+    const answer = h.ask("What is Recomvia?");
+    assert.equal(h.pending.length, 1);
+    t.mock.timers.tick(9_999);
+    assert.equal(h.pending[0].signal.aborted, false);
+    t.mock.timers.tick(1);
+    assert.equal(await answer, null);
+    assert.equal(h.pending[0].signal.aborted, true);
+    assert.deepEqual(h.writes.slice(-2), ["The assistant timed out. Please try again.", false]);
+    const retry = h.ask("What is the free score?");
+    const good = { answered: true, answer: "Approved answer", confidence: 90, language: "en", sourceUrl: "/faq#what-is-recomvia" };
+    h.pending[1].finish(good);
+    assert.deepEqual(await retry, good);
+    const count = h.writes.length;
+    h.pending[0].finishResponse({ ok: true, json: async () => { bodyReads++; return good; } });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(bodyReads, 0);
+    assert.equal(h.writes.length, count);
+    t.mock.timers.tick(10_000);
+    assert.equal(h.pending[1].signal.aborted, false, "success clears its deadline");
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test("assistant deadline includes the response body without overwriting a newer question", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const h = assistantHarness();
+  let finishBody;
+  let bodyReads = 0;
+  const stalledBody = new Promise((resolve) => { finishBody = resolve; });
+  try {
+    const old = h.ask("ما هي Recomvia؟");
+    h.pending[0].finishResponse({ ok: true, json: () => { bodyReads++; return stalledBody; } });
+    await Promise.resolve();
+    assert.equal(bodyReads, 1);
+    t.mock.timers.tick(9_999);
+    const latest = h.ask("ما الباقات؟");
+    const count = h.writes.length;
+    t.mock.timers.tick(1);
+    assert.equal(await old, null);
+    assert.equal(h.pending[0].signal.aborted, true);
+    assert.equal(h.pending[1].signal.aborted, false);
+    assert.equal(h.writes.length, count, "stale timeout must not end the latest loading state");
+    const good = { answered: true, answer: "إجابة موثقة", confidence: 90, language: "ar", sourceUrl: "/ar/faq#what-is-recomvia" };
+    h.pending[1].finish(good);
+    assert.deepEqual(await latest, good);
+    const recentCount = h.writes.length;
+    finishBody({ answered: false, confidence: 0, language: "ar" });
+    await new Promise((resolve) => setImmediate(resolve));
+    assert.equal(h.writes.length, recentCount, "late body cannot reopen escalation");
+  } finally {
+    finishBody();
+    t.mock.timers.reset();
+  }
 });
 
 
