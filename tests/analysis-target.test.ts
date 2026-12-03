@@ -309,6 +309,41 @@ test("namesakes require confirmation, including explicit ambiguity after one sou
   assert.equal(one.status, "ambiguous");
 });
 
+test("identity discovery never automatically selects the last evidenced candidate from a contradictory resolved list", () => {
+  const valid = candidate();
+  const unsupported = {
+    ...candidate("عمر مثال آخر"),
+    sources: ["https://uncited.example/other"],
+  };
+  for (const rawCandidates of [
+    [valid, unsupported],
+    [unsupported, valid],
+    [valid, null],
+    [valid, { ...unsupported, kind: "brand" }],
+    [valid, unsupported, unsupported, unsupported, unsupported],
+  ]) {
+    const result = parseTargetDiscovery(
+      response(JSON.stringify({ status: "resolved", candidates: rawCandidates })),
+      input,
+    );
+    assert.equal(result.status, "ambiguous");
+    assert.equal(result.candidates.length, 1);
+    assert.equal(result.candidates[0].name, valid.name);
+    assert.ok(result.response, "preserve provider accounting");
+  }
+  const single = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [valid] })),
+    input,
+  );
+  assert.equal(single.status, "resolved");
+  const none = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [unsupported, null] })),
+    input,
+  );
+  assert.equal(none.status, "unresolved");
+  assert.deepEqual(none.candidates, []);
+});
+
 test("explicit people and brands cannot be silently reinterpreted as topics", () => {
   const result = response(JSON.stringify({ status: "topic", candidates: [] }));
   assert.equal(parseTargetDiscovery(result, input).status, "unresolved");
