@@ -281,6 +281,8 @@ export function KnowledgeAssistant() {
           },
           annotations: { readOnlyHint: false, untrustedContentHint: false },
           execute: async (input: unknown) => {
+            // Hosts may retain callbacks after cleanup or failed registration.
+            if (lifecycle.signal.aborted) throw new Error("Knowledge assistant tool is no longer active.");
             const value = input && typeof input === "object" ? (input as { question?: unknown }).question : "";
             if (typeof value !== "string") throw new Error("question is required.");
             const answer = await ask(value);
