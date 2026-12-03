@@ -18,10 +18,18 @@ export const FREE_REPORT_ENTITLEMENT: ReportEntitlement = {
 const ACTIVE_STATUSES = new Set(["active", "trialing"]);
 export function isSubscriptionActive(subscription: SubscriptionRecord, now = new Date()) {
   if (!ACTIVE_STATUSES.has(subscription.status.trim().toLowerCase())) return false;
-  if (!subscription.currentPeriodEnd) return true;
+  if (subscription.currentPeriodEnd === null) return true;
   // SQLite CURRENT_TIMESTAMP is UTC but has no explicit zone.
   const raw = subscription.currentPeriodEnd;
-  const periodEnd = Date.parse(/^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(" ", "T") + "Z" : raw);
+  const timestamp = /^\d{4}-\d{2}-\d{2} \d{2}:\d{2}:\d{2}$/.test(raw) ? raw.replace(" ", "T") + "Z" : raw;
+  // Date.parse can silently roll impossible calendar dates into the next month.
+  // Only unambiguous ISO dates or zoned timestamps may grant report access.
+  const parts = /^(\d{4})-(\d{2})-(\d{2})(?:T(?:[01]\d|2[0-3]):[0-5]\d:[0-5]\d(?:\.\d{1,3})?(?:Z|[+-]\d{2}:\d{2}))?$/.exec(timestamp);
+  if (!parts) return false;
+  const [, year, month, day] = parts;
+  const calendar = new Date(year + "-" + month + "-" + day + "T00:00:00Z");
+  if (!Number.isFinite(calendar.getTime()) || calendar.toISOString().slice(0, 10) !== year + "-" + month + "-" + day) return false;
+  const periodEnd = Date.parse(timestamp);
   return Number.isFinite(periodEnd) && periodEnd > now.getTime();
 }
 
