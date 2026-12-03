@@ -1079,13 +1079,14 @@ export function hasCompleteMeasurementCoverage(
 ): boolean {
   if (!models.length || !prompts.length || runs.length !== models.length * prompts.length)
     return false;
-  const expected = new Set(
-    models.flatMap((model) => prompts.map((prompt) => JSON.stringify([model, prompt.id]))),
+  const expected = new Map(
+    models.flatMap((model) => prompts.map((prompt) => [JSON.stringify([model, prompt.id]), prompt.intent] as const)),
   );
   if (expected.size !== runs.length) return false;
   for (const run of runs) {
-    if (!isObservedSearchRun(run) ||
-        !expected.delete(JSON.stringify([run.model, run.promptId]))) return false;
+    const key = JSON.stringify([run.model, run.promptId]);
+    if (!isObservedSearchRun(run) || expected.get(key) !== run.intent ||
+        !expected.delete(key)) return false;
   }
   return expected.size === 0;
 }

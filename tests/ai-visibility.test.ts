@@ -1469,3 +1469,28 @@ test("advanced intent rates use planned slots and exclude duplicate, rogue and m
     { intent: "recommendation", observed: 0, attempted: 2, mentions: 0, recommendations: 0, mentionRate: null, citationRate: null },
   ]);
 });
+
+test("mismatched measurement intent cannot establish coverage or report evidence", async () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const other = { ...valid, id: "other", model: "test/second", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, recommendationStatus: "absent" as const, competitorsMentioned: ["Unverified alternative"] } };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const models = [valid.model, other.model];
+  const prompts = [prompt];
+  assert.equal(hasCompleteMeasurementCoverage(models, prompts, [valid, other]), true);
+  const mismatched = { ...other, intent: "comparison" as const };
+  assert.equal(hasCompleteMeasurementCoverage(models, prompts, [valid, mismatched]), false);
+  const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched], pages: [] });
+  assert.equal(data.scope.coverageComplete, false);
+  assert.equal(data.scope.recordedProviderCostMicros, 200);
+  assert.equal(data.byEngine[1].observed, 0);
+  assert.equal(data.byEngine[1].attempted, 1);
+  assert.equal(data.byEngine[1].mentionRate, null);
+  assert.deepEqual(data.advanced?.agreement[0], { promptId: prompt.id, question: prompt.question, mentionedBy: [valid.model], absentFrom: [], unavailable: [other.model] });
+  assert.deepEqual(data.sources.map((source) => source.domain), ["northstar.example"]);
+  assert.deepEqual(data.competitors, []);
+  assert.deepEqual(data.actionPlan, []);
+  const duplicate = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched, other], pages: [] });
+  assert.equal(duplicate.byEngine[1].observed, 0);
+  assert.equal(duplicate.scope.recordedProviderCostMicros, 300);
+});
