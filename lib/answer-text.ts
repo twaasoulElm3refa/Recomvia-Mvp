@@ -48,10 +48,11 @@ export function sanitizeProviderAnswer(
   let text = value.replace(/\r\n?/g, "\n").trim();
 
   // Some providers escape the reasoning delimiters as HTML entities.
-  // Normalize only these tags before stripping, not the entire answer (which
+  // Normalize only these tags (including opening tag attributes) before stripping,
+  // not the entire answer (which
   // may contain JSON or literal entities that must remain unchanged).
   text = text.replace(
-    /(?:<|&lt;|&#0{0,5}60;|&#x0{0,4}3c;)(\/?think\s*)(?:>|&gt;|&#0{0,5}62;|&#x0{0,4}3e;)/gi,
+    /(?:<|&lt;|&#0{0,5}60;|&#x0{0,4}3c;)(\/think\s*|think(?:\s(?:(?!&(?:lt;|gt;|#0{0,5}6[02];|#x0{0,4}3[ce];))[^<>])*)?)(?:>|&gt;|&#0{0,5}62;|&#x0{0,4}3e;)/gi,
     "<$1>",
   );
 
