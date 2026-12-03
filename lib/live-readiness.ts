@@ -448,11 +448,19 @@ function hasSitemapRootDocument(text: string) {
   const document = clean.slice(prolog.length);
   const root = document.match(/^<(urlset|sitemapindex)(?=[\s/>])[^>]*>/i);
   if (!root) return false;
-  if (root[0].endsWith("/>")) return document === root[0];
+  // Ignore root-like text in comments, CDATA and processing instructions.
+  // An unfinished opaque section consumes the rest of the response and cannot
+  // supply a closing root. Preserve CDATA as non-whitespace outside the root.
+  const remainder = document.slice(root[0].length).replace(
+    /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)/g,
+    (token) => (token.startsWith("<!--") && token.endsWith("-->")) ||
+      (token.startsWith("<?") && token.endsWith("?>")) ? " " : "\uFFFD",
+  );
+  if (root[0].endsWith("/>")) return !remainder.trim();
   const closing = root[1].toLowerCase() === "urlset"
-    ? /<\/urlset\s*>\s*(?:<!--[\s\S]*?-->\s*)*$/i
-    : /<\/sitemapindex\s*>\s*(?:<!--[\s\S]*?-->\s*)*$/i;
-  return closing.test(document);
+    ? /<\/urlset\s*>\s*$/i
+    : /<\/sitemapindex\s*>\s*$/i;
+  return closing.test(remainder);
 }
 
 export async function runLiveReadinessScan(input: string, requiredOrigin?: string, usage: CrawlUsage = { requestCount: 0, bytesFetched: 0 }): Promise<LiveReadinessResult> {

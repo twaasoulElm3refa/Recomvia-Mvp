@@ -1066,6 +1066,12 @@ test("readiness confidence increases only for usable sitemap evidence", async ()
     { label: "partial response", response: () => new Response("<urlset></urlset>", { status: 206 }), valid: false },
     { label: "HTML fallback", response: () => new Response("<html><body>Not found</body></html>"), valid: false },
     { label: "incomplete XML", response: () => new Response("<urlset>"), valid: false },
+    { label: "closing root only in unfinished comment", response: () => new Response("<urlset><!-- </urlset>"), valid: false },
+    { label: "closing root only in unfinished CDATA", response: () => new Response("<urlset><![CDATA[</urlset>"), valid: false },
+    { label: "closing root only in unfinished processing instruction", response: () => new Response("<sitemapindex><?fixture </sitemapindex>"), valid: false },
+    { label: "real closing root after opaque content", response: () => new Response("<urlset><!-- </urlset> --><![CDATA[</urlset>]]></urlset><!-- trailing -->"), valid: true },
+    { label: "self-closing root followed by comment", response: () => new Response("<urlset/><!-- trailing -->"), valid: true },
+    { label: "CDATA outside root", response: () => new Response("<urlset></urlset><![CDATA[extra]]>"), valid: false },
     { label: "empty response", response: () => new Response(""), valid: false },
     { label: "network failure", response: () => { throw new Error("fixture offline"); }, valid: false },
   ];
