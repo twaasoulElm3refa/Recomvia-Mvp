@@ -422,6 +422,31 @@ test("monitor persists only recognized failure codes, never a forged completion"
   assert.equal(await monitoringScanStatus(new Response("not JSON", { status: 500 })), "monitor_failed");
 });
 
+test("monitor outcome deadline rejects stalled or unclosed JSON without waiting for cancellation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  for (const initial of ["", '{"code":"subscription_required"}']) {
+    let cancelled = false;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (initial) controller.enqueue(new TextEncoder().encode(initial));
+      },
+      cancel() {
+        cancelled = true;
+        return new Promise<void>(() => {});
+      },
+    });
+    const outcome = monitoringScanStatus(new Response(body, {
+      status: 403, headers: { "Content-Type": "application/json" },
+    }));
+    // Let the first read resolve before advancing the absolute deadline.
+    await Promise.resolve();
+    t.mock.timers.tick(5_000);
+    assert.equal(await outcome, "monitor_failed");
+    assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
+  }
+});
+
 test("monitor trigger refuses missing configuration and uses the protected endpoint without redirects", async () => {
   let calls = 0;
   const transport: typeof fetch = async (url, init) => {
