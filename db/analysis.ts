@@ -33,8 +33,17 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
     FROM scans s JOIN scan_insights i ON i.scan_id=s.id WHERE s.organization_id=? AND s.project_key=? AND s.id<>? AND s.status='completed'
     ORDER BY s.completed_at DESC, s.rowid DESC LIMIT 8`).bind(workspace.organizationId, analysisProjectKey(input), scanId).all<{ id: string; at: string; score: number | null; details: string }>();
   insights.history = previous.results.map((row) => {
-    const old = JSON.parse(row.details) as AnalysisInsights;
-    return { scanId: row.id, at: row.at, score: row.score, comparable: old.basisKey === insights.basisKey && old.scope.coverageComplete && insights.scope.coverageComplete };
+    // Legacy or damaged history must not fail a fresh, already measured scan.
+    // Keep its row visible but require explicit complete coverage for comparison.
+    let comparable = false;
+    try {
+      const old = JSON.parse(row.details) as Partial<AnalysisInsights> | null;
+      comparable = old?.basisKey === insights.basisKey &&
+        old?.scope?.coverageComplete === true && insights.scope.coverageComplete === true;
+    } catch {
+      // Invalid historical JSON is not comparison evidence.
+    }
+    return { scanId: row.id, at: row.at, score: row.score, comparable };
   });
   const prior = insights.history.find((item) => item.comparable && item.score !== null);
   insights.change = prior && score !== null ? { previousScanId: prior.scanId, percentagePoints: score - prior.score! } : null;
