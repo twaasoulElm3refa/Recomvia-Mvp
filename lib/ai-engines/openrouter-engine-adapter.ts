@@ -361,7 +361,13 @@ export class OpenRouterEngineAdapter implements EngineAdapter {
               rawOutputText(body) ? "reasoning_only_response" : "empty_final_response",
             );
             break;
-          } else if (request.expectedFormat === "discovery_json" && (finishReasonFrom(body) === "length" || !validDiscoveryJson(text))) {
+          // Explicitly interrupted completions are not observations, even if
+          // they contain a plausible answer and citations. Preserve billing
+          // metadata through the existing failure path; do not retry.
+          } else if (["length", "content_filter", "error", "tool_calls", "function_call"].includes(finishReasonFrom(body) ?? "")) {
+            lastError = safeError(response.status, body, "OpenRouter did not complete the final answer.", request.expectedFormat === "discovery_json" ? "invalid_final_response" : "incomplete_final_response");
+            break;
+          } else if (request.expectedFormat === "discovery_json" && !validDiscoveryJson(text)) {
             lastError = safeError(response.status, body, "OpenRouter returned an invalid discovery JSON result.", "invalid_final_response");
             break;
           } else {

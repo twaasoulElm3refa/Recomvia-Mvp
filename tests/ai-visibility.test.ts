@@ -1370,3 +1370,37 @@ test("escaped reasoning delimiters do not leak into stored or displayed answers"
   assert.equal(result.responseText, null);
   assert.equal(result.estimatedCostMicros, 2_000);
 });
+
+test("interrupted nonempty provider answers never count as visibility evidence", async () => {
+  for (const reason of ["length", "content_filter", "error", "tool_calls", "function_call"]) {
+    let calls = 0;
+    const adapter = new OpenRouterEngineAdapter({
+      apiKey: "test-only-key",
+      model: OPENROUTER_TEST_MODEL,
+      fetchImpl: async () => {
+        calls++;
+        return Response.json({
+          id: "interrupted-answer",
+          choices: [{ finish_reason: reason, message: {
+            content: "Northstar is recommended.",
+            annotations: [{ type: "url_citation", url_citation: { url: "https://source.example/a" } }],
+          } }],
+          usage: { cost: 0.003 },
+        });
+      },
+    });
+    const result = await runActualVisibility({
+      adapter, context, prompts: generateIntentPrompts(context).slice(0, 1),
+    });
+    assert.equal(calls, 1, reason);
+    assert.equal(result.status, "failed", reason);
+    assert.equal(result.score, null, reason);
+    const run = result.engineRuns[0];
+    assert.equal(run.error?.code, "incomplete_final_response", reason);
+    assert.equal(run.responseText, null, reason);
+    assert.deepEqual(run.citations, [], reason);
+    assert.equal(run.estimatedCostMicros, 3_000, reason);
+    assert.equal(run.finishReason, reason);
+    assert.equal(run.retryCount, 0);
+  }
+});
