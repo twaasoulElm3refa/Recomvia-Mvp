@@ -229,15 +229,35 @@ export function KnowledgeAssistant() {
     setShowEscalation(false);
     setLastQuestion(cleanQuestion);
     setSupportQuestion(cleanQuestion);
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/assistant", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Keep URL parameters out of the Referer without suppressing the POST Origin.
-        referrerPolicy: "origin",
-        body: JSON.stringify({ question: cleanQuestion }),
+      // The deadline covers both headers and body. Race explicitly so a
+      // stalled transport cannot keep the UI or a browser tool waiting.
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error(/[\u0600-\u06ff]/.test(cleanQuestion)
+            ? "انتهت مهلة الإجابة، حاول مرة أخرى."
+            : "The assistant timed out. Please try again."));
+          controller.abort();
+        }, 10_000);
       });
-      const data: unknown = await response.json();
+      const { response, data } = await Promise.race([
+        (async () => {
+          const response = await fetch("/api/assistant", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            // Keep URL parameters out of the Referer without suppressing the POST Origin.
+            referrerPolicy: "origin",
+            body: JSON.stringify({ question: cleanQuestion }),
+            signal: controller.signal,
+          });
+          controller.signal.throwIfAborted();
+          const data: unknown = await response.json();
+          return { response, data };
+        })(),
+        deadline,
+      ]);
       if (!response.ok) {
         const message = data && typeof data === "object" ? (data as { error?: unknown }).error : undefined;
         throw new Error(typeof message === "string" && message ? message : "The assistant could not answer right now.");
@@ -257,6 +277,7 @@ export function KnowledgeAssistant() {
       }
       return null;
     } finally {
+      clearTimeout(timer);
       if (requestId === latestQuestionRequest.current) setAsking(false);
     }
   }, []);
