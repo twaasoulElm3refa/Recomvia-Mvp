@@ -328,6 +328,43 @@ test("entitlements reject unknown/free/starter subscriptions and invalid periods
   assert.equal(isSubscriptionActive({ plan: "essential", status: "active", currentPeriodEnd: "2026-10-15 12:00:00" }, new Date("2026-10-15T12:00:00Z")), false);
 });
 
+test("subscription expiry rejects rolled-over calendar dates and ambiguous timestamps", () => {
+  const now = new Date("2026-12-03T00:00:00Z");
+  for (const currentPeriodEnd of [
+    "", "2099", "2099-02-29", "2099-02-30T12:00:00Z",
+    "2099-04-31 12:00:00", "2099-01-01T24:00:00Z", "2099-01-01T12:00:00",
+    "2099-01-01T12:00:00+99:00",
+  ]) {
+    const subscription = { plan: "pro", status: "active", currentPeriodEnd };
+    assert.equal(isSubscriptionActive(subscription, now), false, currentPeriodEnd);
+    const entitlement = resolveReportEntitlement([subscription], now);
+    assert.equal(entitlement.canViewFullReport, false, currentPeriodEnd);
+    assert.equal(entitlement.canMonitor, false, currentPeriodEnd);
+  }
+  for (const currentPeriodEnd of [
+    null, "2028-02-29", "2028-02-29T12:00:00.123Z",
+    "2028-02-29 12:00:00", "2028-02-29T12:00:00+03:00",
+  ]) {
+    assert.equal(isSubscriptionActive({ plan: "essential", status: "active", currentPeriodEnd }, now), true, String(currentPeriodEnd));
+  }
+  assert.equal(isSubscriptionActive({ plan: "essential", status: "active", currentPeriodEnd: "2026-12-03T03:00:00+03:00" }, now), false);
+});
+
+test("an impossible stored expiry cannot expose private report details", async () => {
+  const db = createFixture(false, false);
+  try {
+    seedReport(db);
+    addSubscription(db, { plan: "pro", currentPeriodEnd: "2099-02-30T12:00:00Z" });
+    const report = await getReportForUser(userA.userId, "scan-a");
+    assert.ok(report);
+    assert.equal(report.entitlement.canViewFullReport, false);
+    assert.equal(report.entitlement.canMonitor, false);
+    assert.equal(JSON.stringify(report).includes("Secret AI answer"), false);
+  } finally {
+    db.close();
+  }
+});
+
 test("all monthly tiers allow credits; Pro has three projects at the same advanced depth as Growth", () => {
   for (const plan of ["essential", "growth", "pro"] as const) {
     const access = resolveReportEntitlement([{ plan, status: "active", currentPeriodEnd: null }]);
