@@ -366,3 +366,65 @@ test("privacy, terms and billing policy contact links retain the canonical publi
     }
   }
 });
+
+
+test("public shell switches trailing-slash routes to the other canonical language and preserves deep links", () => {
+  const element = (type, props) => ({ type, props });
+  const stub = () => null;
+  const Button = () => null;
+  const pushes = [];
+  const stored = [];
+  const localChanges = [];
+  const js = ts.transpileModule(readFileSync("app/components/public-shell.tsx", "utf8"), {
+    compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+  }).outputText;
+  const mod = { exports: {} };
+  const dependencies = {
+    "react/jsx-runtime": { jsx: element, jsxs: element },
+    react: { useState: (initial) => [initial, (value) => localChanges.push(value)], useEffect: () => {} },
+    "next/navigation": { useRouter: () => ({ push: (url) => pushes.push(url) }) },
+    "lucide-react": { Globe2: stub },
+    "@/app/components/navigation-link": { NavigationLink: stub },
+    "@/app/scan-experience": { BrandMark: stub },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: stub },
+    "@/app/components/mobile-site-menu": { MobileSiteMenu: stub },
+    "@/components/ui/button": { Button },
+    "@/lib/site-locale": { publicHrefForLocale: (href) => href, storeSiteLocale: (locale) => stored.push(locale) },
+    "@/hooks/use-account-entry": { useAccountEntry: () => false },
+  };
+  new Function("require", "module", "exports", js)((name) => {
+    if (Object.hasOwn(dependencies, name)) return dependencies[name];
+    throw new Error("Unexpected dependency: " + name);
+  }, mod, mod.exports);
+  function collect(node) {
+    if (Array.isArray(node)) return node.flatMap(collect);
+    if (!node || typeof node !== "object" || !node.props) return [];
+    return [node, ...collect(node.props.children)];
+  }
+  const previous = Object.getOwnPropertyDescriptor(globalThis, "window");
+  try {
+    for (const [pathname, locale, expected] of [
+      ["/ar/", "ar", "/"],
+      ["/ar", "ar", "/"],
+      ["/", "en", "/ar"],
+      ["/ar/faq/", "ar", "/faq"],
+      ["/faq/", "en", "/ar/faq"],
+      ["/ar/blog/example/", "ar", "/blog/example"],
+    ]) {
+      Object.defineProperty(globalThis, "window", { configurable: true, value: {
+        location: { pathname, search: "?source=blog", hash: "#details" },
+      } });
+      pushes.length = stored.length = localChanges.length = 0;
+      const tree = mod.exports.PublicShell({ initialLocale: locale, children: null });
+      const toggle = collect(tree).find((node) => node.type === Button && typeof node.props.onClick === "function");
+      assert.ok(toggle, pathname);
+      toggle.props.onClick();
+      assert.deepEqual(pushes, [expected + "?source=blog#details"], pathname);
+      assert.deepEqual(stored, [locale === "ar" ? "en" : "ar"], pathname);
+      assert.deepEqual(localChanges, [], "public routes must navigate rather than switch text in place");
+    }
+  } finally {
+    if (previous) Object.defineProperty(globalThis, "window", previous);
+    else Reflect.deleteProperty(globalThis, "window");
+  }
+});
