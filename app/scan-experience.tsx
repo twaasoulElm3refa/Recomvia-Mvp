@@ -525,36 +525,42 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       .modelContext;
     if (!context?.registerTool) return;
     const lifecycle = new AbortController();
-    const registration = context.registerTool(
-      {
-        name: "run_live_visibility_scan",
-        title: "Analyze a website, name, brand or topic",
-        description:
-          "Analyze a public URL, person, brand or topic. Ambiguous names require a user choice in the interface. API observations are separate from website readiness.",
-        inputSchema: {
-          type: "object",
-          properties: {
-            input: {
-              type: "string",
-              description: "A public URL, person, brand or topic",
+    // Browser tool support is optional; a host failure must not break manual scans.
+    try {
+      const registration = context.registerTool(
+        {
+          name: "run_live_visibility_scan",
+          title: "Analyze a website, name, brand or topic",
+          description:
+            "Analyze a public URL, person, brand or topic. Ambiguous names require a user choice in the interface. API observations are separate from website readiness.",
+          inputSchema: {
+            type: "object",
+            properties: {
+              input: {
+                type: "string",
+                description: "A public URL, person, brand or topic",
+              },
             },
+            required: ["input"],
+            additionalProperties: false,
           },
-          required: ["input"],
-          additionalProperties: false,
+          annotations: { readOnlyHint: false, untrustedContentHint: false },
+          execute: async (input: unknown) => {
+            if (lifecycle.signal.aborted) throw new Error("This scan tool is no longer active.");
+            if (!input || typeof input !== "object")
+              throw new Error("Input must be an object.");
+            const value = input as { input?: unknown };
+            if (typeof value.input !== "string")
+              throw new Error("input is required.");
+            return startLiveScan(value.input);
+          },
         },
-        annotations: { readOnlyHint: false, untrustedContentHint: false },
-        execute: async (input: unknown) => {
-          if (!input || typeof input !== "object")
-            throw new Error("Input must be an object.");
-          const value = input as { input?: unknown };
-          if (typeof value.input !== "string")
-            throw new Error("input is required.");
-          return startLiveScan(value.input);
-        },
-      },
-      { signal: lifecycle.signal },
-    );
-    Promise.resolve(registration).catch(() => undefined);
+        { signal: lifecycle.signal },
+      );
+      void Promise.resolve(registration).catch(() => lifecycle.abort());
+    } catch {
+      lifecycle.abort();
+    }
     return () => lifecycle.abort();
   }, [startLiveScan]);
 
