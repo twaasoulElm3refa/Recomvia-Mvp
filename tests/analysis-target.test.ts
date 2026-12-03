@@ -450,6 +450,36 @@ test("topic analysis preserves names and sources while having no brand or readin
   );
 });
 
+test("website inputs preserve distinct Unicode path and query octets and cache identities", async () => {
+  const decomposed = "https://unicode.example/cafe\u0301?q=ا\u0654";
+  const composed = decomposed.normalize("NFC");
+  const expected = "https://unicode.example/cafe%CC%81?q=%D8%A7%D9%94";
+  const expectedComposed = "https://unicode.example/caf%C3%A9?q=%D8%A3";
+  assert.notEqual(expected, expectedComposed);
+  for (const payload of [
+    { input: decomposed },
+    { input: decomposed, kind: "website" },
+    { url: decomposed },
+    { input: decomposed.replace("https://", "") },
+    { input: " " + decomposed + " " },
+  ]) {
+    const parsed = parseTargetInput(payload);
+    assert.equal(parsed.websiteUrl, expected);
+    assert.equal(parsed.input, expected);
+    assert.equal(parsed.kind, "website");
+    assert.notEqual(
+      await targetCacheKey(parsed, "model-a", true),
+      await targetCacheKey(parseTargetInput({ input: composed }), "model-a", true),
+    );
+  }
+  assert.equal(parseTargetInput({ input: composed }).websiteUrl, expectedComposed);
+  assert.equal(
+    await targetCacheKey(parseTargetInput({ input: expected }), "model-a", true),
+    await targetCacheKey(parseTargetInput({ input: decomposed }), "model-a", true),
+  );
+  assert.equal(parseTargetInput({ input: "  Cafe\u0301   Example  ", kind: "brand" }).input, "Café Example");
+});
+
 test("cache separates kinds, clarification, language, model and URL path case", async () => {
   const base = await targetCacheKey(input, "model-a", true);
   const variants = [
