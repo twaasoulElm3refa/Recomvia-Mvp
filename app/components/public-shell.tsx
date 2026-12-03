@@ -57,7 +57,9 @@ const localizedPublicPages = new Set([
   "/privacy", "/terms", "/billing-policy",
 ]);
 
-function publicEnglishPath(pathname: string): string | null {
+function publicEnglishPath(rawPathname: string): string | null {
+  // Normalize trailing slashes just as pageDisplayLocale does before switching URLs.
+  const pathname = rawPathname.replace(/\/+$/, "") || "/";
   // Both home routes have language-specific canonical URLs.
   if (pathname === "/" || pathname === "/ar") return "/";
   const path = pathname.startsWith("/ar/") ? pathname.slice(3) : pathname;
