@@ -88,10 +88,10 @@ export function ReportContent({
   const eligible = runs.filter(
     (run) => !["identity", "topic", "entity_resolution"].includes(run.intent),
   );
-  const observed = eligible.filter(
-    (run) =>
-      !run.error && run.responseText && run.surfaceType === "api_with_search",
-  );
+  const isObserved = (run: (typeof runs)[number]) =>
+    !["identity", "topic", "entity_resolution"].includes(run.intent) &&
+    !run.error && Boolean(run.responseText?.trim()) && run.surfaceType === "api_with_search";
+  const observed = eligible.filter(isObserved);
   const mentions = observed.filter((run) => run.analysis.brandVisible).length;
   const identity = runs.filter((run) => run.intent === "identity");
   const names = [
@@ -292,7 +292,12 @@ export function ReportContent({
                           )
                         : scan.methodologyVersion.startsWith("entity-")
                           ? canViewReport && !isStarter
-                            ? t(
+                            ? observed.length === 0
+                              ? t(
+                                  "Unbranded visibility is not measurable in this sample. Missing observations do not mean zero visibility.",
+                                  "لا يمكن قياس الظهور دون تلقين الاسم في هذه العينة. غياب الملاحظات لا يعني انعدام الظهور.",
+                                )
+                              : t(
                                 `${mentions} of ${observed.length} completed search-enabled, unbranded answers mentioned the selected name. ${eligible.length} unbranded tests were requested.`,
                                 `ورد الاسم المختار في ${mentions} من ${observed.length} إجابات مكتملة بالبحث دون ذكر الاسم مسبقًا. عدد الاختبارات المطلوبة لهذا القياس: ${eligible.length}.`,
                               )
@@ -498,7 +503,7 @@ export function ReportContent({
                   <Panel key={run.id}>
                     <p className="text-xs font-bold text-blue-600">
                       {t("Run", "اختبار")} {index + 1} ·{" "}
-                      {run.intent === "identity"
+                      {run.intent === "identity" || run.intent === "entity_resolution"
                         ? t(
                             "Named identity question — excluded from score",
                             "سؤال تعريف بالاسم — مستبعد من الدرجة",
@@ -534,7 +539,9 @@ export function ReportContent({
                       <StatusPill tone={run.error ? "bad" : "info"}>
                         {run.error
                           ? t("Failed", "تعذر الإكمال")
-                          : t("Response stored", "إجابة محفوظة")}
+                          : !run.responseText?.trim()
+                            ? t("Observation unavailable", "الملاحظة غير متاحة")
+                            : t("Response stored", "إجابة محفوظة")}
                       </StatusPill>
                     </div>
                     <div
@@ -546,21 +553,25 @@ export function ReportContent({
                             "The provider did not complete this request. This run is excluded from the score.",
                             "لم يكمل المزود الطلب. استُبعد هذا التشغيل من الدرجة.",
                           )
-                        : <SafeMarkdown text={run.responseText} />}
+                        : !run.responseText?.trim()
+                          ? t("Observation unavailable.", "الملاحظة غير متاحة.")
+                          : <SafeMarkdown text={run.responseText} />}
                     </div>
-                    {!["identity", "topic"].includes(run.intent) && (
+                    {!["identity", "topic", "entity_resolution"].includes(run.intent) && (
                       <p className="mt-3 text-xs text-slate-500">
                         {t("Name match", "تطابق الاسم")}:{" "}
-                        {run.analysis.brandVisible
-                          ? t("Detected", "مكتشف")
-                          : t("Not detected", "غير مكتشف")}{" "}
+                        {!isObserved(run)
+                          ? t("Not measurable in this observation", "غير قابل للقياس في هذه الملاحظة")
+                          : run.analysis.brandVisible
+                            ? t("Detected", "مكتشف")
+                            : t("Not detected", "غير مكتشف")}{" "}
                         ·{" "}
                         {t(
                           "Possible recommendation signal",
                           "إشارة توصية محتملة",
                         )}
                         :{" "}
-                        {run.analysis.recommendationStatus === "recommended"
+                        {isObserved(run) && run.analysis.recommendationStatus === "recommended"
                           ? t("Detected; review context", "مكتشفة؛ راجع السياق")
                           : "—"}
                       </p>
