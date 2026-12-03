@@ -113,7 +113,14 @@ export async function buildAnalysisInsights(input: {
     sources: [...sourceMap.entries()].map(([host, value]) => ({ domain: host, urls: unique(value.urls).slice(0, 12), runIds: unique(value.runIds), observedRuns: unique(value.runIds).length, owned: Boolean(ownDomain && (host === ownDomain || host.endsWith(`.${ownDomain}`))) })).sort((a, b) => b.observedRuns - a.observedRuns).slice(0, advanced ? 30 : 10),
     pages: pages.map(({ pageText: _text, ...page }) => { void _text; return page; }),
     actionPlan: actionPlan.slice(0, advanced ? 16 : policy.plan === "free" ? 3 : 8),
-    advanced: advanced ? { byIntent: unique(runs.map((run) => run.intent)).map((intent) => ({ intent, ...rates(runs.filter((run) => run.intent === intent), topic || intent === "identity") })),
+    advanced: advanced ? { byIntent: unique(prompts.map((prompt) => prompt.intent)).map((intent) => {
+      const planned = prompts.filter((prompt) => prompt.intent === intent);
+      const sample = unambiguous.filter((run) => run.intent === intent && planned.some((prompt) => prompt.id === run.promptId));
+      const includeAll = topic || intent === "identity";
+      // Report planned slots even when no valid observation was returned.
+      const attempted = includeAll || !["topic", "entity_resolution"].includes(intent) ? planned.length * models.length : 0;
+      return { intent, ...rates(sample, includeAll), attempted };
+    }),
       agreement: topic ? [] : prompts.filter((prompt) => !["identity", "entity_resolution"].includes(prompt.intent)).map((prompt) => {
         const row = { promptId: prompt.id, question: prompt.question, mentionedBy: [] as string[], absentFrom: [] as string[], unavailable: [] as string[] };
         for (const model of models) {
