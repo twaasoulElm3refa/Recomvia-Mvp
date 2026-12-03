@@ -442,6 +442,41 @@ test("successful optional browser tool registration is cleaned up on unmount", (
   assert.equal(assistantHarness().registerTool(), undefined);
 });
 
+test("retired knowledge tools cannot start requests after cleanup or failed registration", async () => {
+  for (const mode of ["cleanup", "throw", "reject"]) {
+    let tool;
+    let signal;
+    const h = assistantHarness(undefined, { registerTool: (registered, options) => {
+      tool = registered;
+      signal = options.signal;
+      if (mode === "throw") throw new Error("Registration failed");
+      if (mode === "reject") return Promise.reject(new Error("Registration failed"));
+    } });
+    const cleanup = h.registerTool();
+    if (mode === "cleanup") {
+      const active = tool.execute({ question: "What is Recomvia?" });
+      assert.equal(h.pending.length, 1);
+      const result = { answered: true, answer: "Approved answer", confidence: 90, language: "en", sourceUrl: "/faq#what-is-recomvia" };
+      h.pending[0].finish(result);
+      assert.deepEqual(await active, result);
+      cleanup();
+    }
+    await Promise.resolve();
+    assert.equal(signal.aborted, true);
+    const count = h.pending.length;
+    const writes = h.writes.length;
+    await assert.rejects(tool.execute({ question: "Obsolete callback" }), /no longer active/);
+    assert.equal(h.pending.length, count);
+    assert.equal(h.writes.length, writes);
+    const manual = h.ask("ما هو Recomvia؟");
+    assert.equal(h.pending.length, count + 1);
+    const reply = { answered: false, confidence: 0, language: "ar" };
+    h.pending.at(-1).finish(reply);
+    assert.deepEqual(await manual, reply);
+    cleanup();
+  }
+});
+
 test("assistant ignores an older unsupported answer after a newer supported Arabic answer", async () => {
   const { ask, writes, pending } = assistantHarness();
   const older = ask("An older question");
