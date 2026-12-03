@@ -100,6 +100,18 @@ test("classifies URL inputs without forcing personal names or topics into domain
   assert.throws(() => parseTargetInput({ input: "Valid", kind: "unknown" }));
 });
 
+test("scan selectors reject hidden controls while preserving ordinary multilingual names", () => {
+  for (const control of ["\u0000", "\u0009", "\u007f", "\u009f", "\u061c", "\u200e", "\u200f", "\u2029", "\u202e", "\u2067", "\u2069"]) {
+    assert.throws(() => parseTargetInput({ input: "Ada" + control + " Example" }), /invalid_input/);
+    assert.throws(() => parseTargetInput({ input: "Ada Example", context: "Research" + control }), /invalid_context/);
+  }
+  for (const name of ["عُمَر مثال", "مؤسسة عربية", "Ada Example", "می\u200cروم"]) {
+    const parsed = parseTargetInput({ input: name, context: "اللغة العربية", language: "ar" });
+    assert.equal(parsed.input, name.normalize("NFC"));
+    assert.equal(parsed.context, "اللغة العربية");
+  }
+});
+
 test("target kind must be an actual allowed string, not a coercible JSON value", () => {
   for (const kind of [["auto"], ["website"], ["person"], ["brand"], ["topic"], [["topic"]], [], {}, true, 1]) {
     assert.throws(() => parseTargetInput({ input: "Valid example", kind }), /invalid_kind/);
