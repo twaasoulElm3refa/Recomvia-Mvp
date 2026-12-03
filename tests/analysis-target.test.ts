@@ -380,6 +380,24 @@ test("named identity questions are separated from unbranded questions and aliase
   }
 });
 
+test("unbranded entity questions reject residual HTML-escaped aliases in the specialty", () => {
+  for (const [alias, category] of [
+    ["Omar&nbsp;Example", "Content strategy Omar-Example"],
+    ["Omar&#32;Example", "Content strategy OMAR.EXAMPLE"],
+    ["Omar&#x20;Example", "Content strategy Omar&#45;Example"],
+  ]) {
+    for (const limit of [3, 6, 12]) {
+      const prompts = generateTargetPrompts({ ...target, aliases: [alias], category }, limit);
+      assert.deepEqual(prompts.map((prompt) => prompt.intent), ["identity"], category);
+    }
+  }
+  const escapedAlias = { ...target, aliases: ["Omar&nbsp;Example"] };
+  assert.equal(generateTargetPrompts({ ...escapedAlias, category: "Content strategy" }, 12).length, 12);
+  const cleaned = generateTargetPrompts({ ...escapedAlias, category: "Content strategy Omar Example" }, 12);
+  assert.equal(cleaned.length, 12);
+  assert.ok(cleaned.slice(1).every((prompt) => !prompt.question.includes("Omar Example")));
+});
+
 test("unbranded questions cannot leak target names through the inferred market", () => {
   for (const country of [
     target.name,

@@ -341,7 +341,7 @@ export function generateTargetPrompts(target: AnalysisTarget, limit = 3): Intent
     .trim();
   if (subject && !isBusinessContextCandidate(subject)) return prompts;
   const stillLeaks = names.some((name) => {
-    const token = normalized(name);
+    const token = normalized(decodeHtmlEntities(name));
     return token.length >= 2 && normalized(subject).includes(token);
   });
   // A generic placeholder cannot support a defensible unbranded visibility score.
