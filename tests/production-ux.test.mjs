@@ -1710,6 +1710,53 @@ test("late project rename confirmation does not replace a refreshed server snaps
   assert.equal(h.refreshes(), 1);
 });
 
+test("project rename rejects hidden controls and invalid normalized lengths before network requests", async () => {
+  const h = projectRenameHarness();
+  h.rename().onClick();
+  const event = { preventDefault() {} };
+  const save = () => {
+    const node = findAssistantElement(h.render(), (item) => item.type === Button && item.props.type === "submit");
+    assert.ok(node);
+    return node.props;
+  };
+  for (const draft of [" ", "a", "e\u0301", "a".repeat(81), "Project\u202e", "\nProject", "A\u0000B", "اسم\u2067"]) {
+    h.editor().onChange({ target: { value: draft } });
+    assert.equal(save().disabled, true);
+    assert.equal(h.editor().value, draft);
+    await h.form().onSubmit(event);
+    assert.equal(h.pending.length, 0);
+  }
+  const draft = "مشروع Cafe\u0301";
+  h.editor().onChange({ target: { value: draft } });
+  assert.equal(save().disabled, false);
+  const submit = h.form().onSubmit(event);
+  assert.equal(h.pending.length, 1);
+  assert.equal(h.pending[0].body.displayName, draft);
+  h.pending[0].finish({
+    projectId: "one", displayName: draft.normalize("NFC"), projectKeyUnchanged: true, quotasReset: false,
+  });
+  await submit;
+  assert.equal(h.refreshes(), 1);
+});
+
+test("project rename visibly disables save while refreshed permissions are revoked", async () => {
+  const h = projectRenameHarness();
+  h.rename().onClick();
+  h.editor().onChange({ target: { value: "Retained draft" } });
+  const save = () => findAssistantElement(h.render(), (item) =>
+    item.type === Button && item.props.type === "submit").props;
+  assert.equal(save().disabled, false);
+  h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: false } : project);
+  assert.equal(save().disabled, true);
+  await h.form().onSubmit({ preventDefault() {} });
+  assert.equal(h.pending.length, 0);
+  assert.equal(h.editor().value, "Retained draft");
+  h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: true } : project);
+  assert.equal(save().disabled, false);
+  h.cancel().onClick();
+  assert.equal(h.pending.length, 0);
+});
+
 function monitoringControlHarness(canMonitor = true) {
   const state = [];
   const refs = [];
