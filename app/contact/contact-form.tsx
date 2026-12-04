@@ -13,13 +13,13 @@ const ticketStorageKey = "recomvia-support-ticket";
 
 const copy = {
   en: {
-    failed: "Your message could not be sent.", rateLimited: "Too many support requests. Please wait before trying again.", shortMessage: "Please enter at least 10 characters in your message.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
+    failed: "Your message could not be sent.", invalidName: "Please enter a valid name.", invalidEmail: "Please enter a valid email address.", invalidQuestion: "Please check your message length and characters.", rateLimited: "Too many support requests. Please wait before trying again.", shortMessage: "Please enter at least 10 characters in your message.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
     trackingUnavailable: "Your message was sent, but this browser could not save the private tracking credentials. You may not be able to retrieve the reply here. Keep the reference below and do not send the same message again.",
     name: "Name", namePlaceholder: "Your name", email: "Email", topic: "Topic", message: "Message", messagePlaceholder: "Tell us what you need", website: "Company website", sending: "Sending…", send: "Send to our team", privacy: "A private tracking reference is created for every message. No public conversation is created.",
     categories: [["Product & sales", "Product & sales"], ["Technical support", "Technical support"], ["Expert services", "Expert services"], ["Partnerships & media", "Partnerships & media"]],
   },
   ar: {
-    failed: "تعذر إرسال رسالتك.", rateLimited: "تجاوزت الحد المسموح لطلبات الدعم، يرجى الانتظار قبل إعادة المحاولة.", shortMessage: "يرجى كتابة رسالة لا تقل عن 10 أحرف.", successTitle: "وصلت رسالتك إلى فريقنا", successText: "أُنشئت تذكرة لخدمة العملاء، ويمكنك متابعة الرد البشري من خلال مساعد Recomvia في هذا المتصفح.", again: "إرسال رسالة أخرى",
+    failed: "تعذر إرسال رسالتك.", invalidName: "يرجى إدخال اسم صالح.", invalidEmail: "يرجى إدخال بريد إلكتروني صالح.", invalidQuestion: "يرجى التحقق من طول الرسالة والأحرف المستخدمة.", rateLimited: "تجاوزت الحد المسموح لطلبات الدعم، يرجى الانتظار قبل إعادة المحاولة.", shortMessage: "يرجى كتابة رسالة لا تقل عن 10 أحرف.", successTitle: "وصلت رسالتك إلى فريقنا", successText: "أُنشئت تذكرة لخدمة العملاء، ويمكنك متابعة الرد البشري من خلال مساعد Recomvia في هذا المتصفح.", again: "إرسال رسالة أخرى",
     trackingUnavailable: "أُرسلت رسالتك، لكن هذا المتصفح لم يتمكن من حفظ بيانات المتابعة الخاصة. قد لا تتمكن من استرجاع الرد هنا. احتفظ بالرقم أدناه ولا تُرسل الرسالة نفسها مرة أخرى.",
     name: "الاسم", namePlaceholder: "اكتب اسمك", email: "البريد الإلكتروني", topic: "الموضوع", message: "الرسالة", messagePlaceholder: "اكتب ما تحتاج إليه", website: "موقع الشركة", sending: "جارٍ الإرسال…", send: "إرسال إلى فريقنا", privacy: "يُنشأ رقم متابعة خاص لكل رسالة، ولا تُنشأ أي محادثة عامة.",
     categories: [["Product & sales", "المنتج والمبيعات"], ["Technical support", "الدعم التقني"], ["Expert services", "خدمات الخبراء"], ["Partnerships & media", "الشراكات والإعلام"]],
@@ -71,6 +71,8 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     submissionLocked.current = true;
     setSending(true);
     setError("");
+    // Never render arbitrary upstream response text or browser exception details.
+    let failureMessage: string = t.failed;
     try {
       const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${cleanMessage}`;
       const response = await fetch("/api/support/tickets", {
@@ -81,10 +83,19 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
         body: JSON.stringify({ name, email, question, pageUrl: locale === "ar" ? "/ar/contact" : "/contact", companyWebsite }),
       });
       // A rate limit may also be returned by an upstream service with a non-JSON body.
-      if (response.status === 429) throw new Error(t.rateLimited);
+      if (response.status === 429) {
+        failureMessage = t.rateLimited;
+        throw new Error("Support rate limited");
+      }
       const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
       if (!response.ok) {
-        throw new Error(locale === "ar" || typeof data?.error !== "string" ? t.failed : data.error || t.failed);
+        if (response.status === 400) {
+          // Recognize only the documented field validation messages.
+          if (data?.error === "Please enter a valid name.") failureMessage = t.invalidName;
+          else if (data?.error === "Please enter a valid email address.") failureMessage = t.invalidEmail;
+          else if (data?.error === "Question must be between 10 and 2,000 characters.") failureMessage = t.invalidQuestion;
+        }
+        throw new Error("Support request rejected");
       }
       // Use the same creation contract as the assistant's private ticket tracker.
       // An invalid response must not overwrite an existing tracking credential.
@@ -108,9 +119,9 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       setTrackingSaved(saved);
       setReference(data.reference);
       setMessage("");
-    } catch (caught) {
+    } catch {
       submissionLocked.current = false;
-      setError(caught instanceof Error ? caught.message : t.failed);
+      setError(failureMessage);
     } finally {
       setSending(false);
     }
