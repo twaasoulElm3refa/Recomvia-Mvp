@@ -82,8 +82,13 @@ function validEmail(value: string) {
 // controls and bidi-formatting characters (including invisible Arabic/LTR/RTL marks)
 // that can disguise text in the inbox.
 // Preserve normal line breaks in multi-line questions.
-const unsafeSingleLine = /[\u0000-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/;
-const unsafeQuestion = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/;
+const unsafeSingleLine = /[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+const unsafeQuestion = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+
+// Validate before trimming so boundary controls cannot disappear.
+function hasUnsafeText(value: unknown, pattern: RegExp) {
+  return typeof value === "string" && pattern.test(value);
+}
 
 function safePageUrl(value: string, origin: string) {
   // Source links open from the staff inbox. Never persist off-site or
@@ -156,13 +161,13 @@ export async function POST(request: Request) {
   const question = clean(payload.question);
   const pageUrl = safePageUrl(clean(payload.pageUrl), new URL(request.url).origin);
 
-  if (name.length < 2 || name.length > 80 || unsafeSingleLine.test(name)) {
+  if (name.length < 2 || name.length > 80 || hasUnsafeText(payload.name, unsafeSingleLine)) {
     return json({ error: "Please enter a valid name." }, 400);
   }
-  if (!validEmail(email) || unsafeSingleLine.test(email)) {
+  if (!validEmail(email) || hasUnsafeText(payload.email, unsafeSingleLine)) {
     return json({ error: "Please enter a valid email address." }, 400);
   }
-  if (question.length < 10 || question.length > 2000 || unsafeQuestion.test(question)) {
+  if (question.length < 10 || question.length > 2000 || hasUnsafeText(payload.question, unsafeQuestion)) {
     return json({ error: "Question must be between 10 and 2,000 characters." }, 400);
   }
 

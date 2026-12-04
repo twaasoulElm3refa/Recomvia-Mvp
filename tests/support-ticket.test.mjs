@@ -507,3 +507,29 @@ test("support credential generation failures return a private retryable response
   assert.equal(created.at(-1).publicId, ticket.reference);
   assert.equal(created.at(-1).accessKeyHash.length, 64);
 });
+
+
+test("support validates raw controls before trimming and retains ordinary multilingual text", async () => {
+  const before = created.length;
+  const input = { name: "عميل عربي", email: "sender@example.org", question: "Please explain my report." };
+  for (const [field, value] of [
+    ["name", "\t" + input.name], ["name", input.name + "\n"],
+    ["email", "\r" + input.email], ["email", input.email + "\t"],
+    ["question", "\v" + input.question], ["question", input.question + "\f"],
+    ...["name", "email", "question"].flatMap((field) =>
+      ["\u0085", "\u009f", "\u2028", "\u2029", "\ufeff"].map((control) =>
+        [field, control + input[field]])),
+  ]) {
+    const response = await POST(request(JSON.stringify({ ...input, [field]: value })));
+    assert.equal(response.status, 400, field + ": " + JSON.stringify(value));
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(created.length, before);
+  }
+  const valid = { name: "  عميل می\u200cروم  ", email: "  Sender@example.org  ", question: "  أحتاج مساعدة.\n\tPlease explain my report.  " };
+  const response = await POST(request(JSON.stringify(valid)));
+  assert.equal(response.status, 201);
+  assert.equal(created.length, before + 1);
+  assert.equal(created.at(-1).requesterName, valid.name.trim());
+  assert.equal(created.at(-1).requesterEmail, "sender@example.org");
+  assert.equal(created.at(-1).question, valid.question.trim());
+});
