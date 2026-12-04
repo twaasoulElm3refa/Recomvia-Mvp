@@ -1581,3 +1581,36 @@ test("canonical readiness ignores embedded link lookalikes and preserves quoted 
     globalThis.fetch = originalFetch;
   }
 });
+
+test("title readiness scores only complete active title tokens and preserves RCDATA", async () => {
+  const originalFetch = globalThis.fetch;
+  const real = "<title>Research &amp; analysis</title>";
+  const fake = "<meta name=\"example\" content='<title>Fake research title</title>'>";
+  const cases = [
+    { label: "attribute lookalike", head: fake, expected: "" },
+    { label: "attribute lookalike before real title", head: fake + real, expected: "Research & analysis" },
+    { label: "quoted delimiter in opening tag", head: '<title data-note="a > b">Research &amp; analysis</title>', expected: "Research & analysis" },
+    { label: "custom element is not title", head: "<title-example>Fake research title</title>", expected: "" },
+    { label: "duplicate active titles", head: real + real, expected: "" },
+    { label: "literal markup in RCDATA", head: "<title>Research <b>and</b> analysis</title>", expected: "Research <b>and</b> analysis" },
+    { label: "unclosed title", head: "<title>Research and analysis", expected: "" },
+  ];
+  try {
+    for (const entry of cases) {
+      globalThis.fetch = async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+        if (path === "/sitemap.xml") return new Response("<urlset></urlset>");
+        return new Response('<html lang="en"><head>' + entry.head + '</head><body><h1>Fixture</h1></body></html>', { headers: { "content-type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan("https://fixture.example/");
+      const finding = result.findings.find((item) => item.code === "title");
+      assert.ok(finding, entry.label);
+      assert.equal(finding.awardedPoints, entry.expected ? 7 : 0, entry.label);
+      if (entry.expected) assert.equal(finding.evidence, entry.expected.length + " characters · " + entry.expected, entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
