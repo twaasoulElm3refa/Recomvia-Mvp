@@ -302,7 +302,7 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
     // Avoid reloading and serializing private reports or resetting the next run on a report-read outage.
     if (options.monitoring) return json({ status: "completed" }, 201);
     const report = await getReportForUser(workspace.userId, scanId!);
-    if (!report) throw new Error("Stored report could not be loaded.");
+    if (!report || report.scan.id !== scanId) throw new Error("Stored report could not be loaded.");
     return json(
       {
         scan: report.scan,
@@ -395,13 +395,20 @@ export async function runScanForUser(user: AuthUser, payload: Record<string, unk
     );
     const cached = options.monitoring ? null : await findCachedScan(workspace, cacheKey);
     if (cached) {
-      const report = await getReportForUser(workspace.userId, cached.id);
-      if (!report) throw new Error("Cached report could not be loaded.");
-      return json({
-        scan: report.scan,
-        entitlement: report.entitlement,
-        cached: true,
-      });
+      // The saved measurement already exists. A report-store outage is not a
+      // failed analysis and must never fall through to a new provider run.
+      try {
+        const report = await getReportForUser(workspace.userId, cached.id);
+        if (!report || report.scan.id !== cached.id)
+          return json({ code: "temporarily_unavailable" }, 503);
+        return json({
+          scan: report.scan,
+          entitlement: report.entitlement,
+          cached: true,
+        });
+      } catch {
+        return json({ code: "temporarily_unavailable" }, 503);
+      }
     }
     const site = input.websiteUrl
       ? await getOrCreateSite(workspace, {
