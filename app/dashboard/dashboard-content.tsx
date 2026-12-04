@@ -40,8 +40,17 @@ export function DashboardContent({
   const ar = useSiteLocale() === "ar";
   const [project, setProject] = useState("");
   const plan = planById(entitlement.planId || "free")!;
-  const projectNames = [...new Set(scans.map((scan) => scan.target?.name || scan.displayName).filter(Boolean))];
-  const visibleScans = project ? scans.filter((scan) => (scan.target?.name || scan.displayName) === project) : scans;
+  // A person, brand and topic can have the same name. Keep their history
+  // filters separate without exposing additional private report fields.
+  const projectNames = new Map(scans.flatMap((scan) => {
+    const name = scan.target?.name || scan.displayName;
+    const kind = scan.target?.kind || "website";
+    return name ? [[JSON.stringify([kind, name]), { name, kind }] as const] : [];
+  }));
+  // A refreshed history may no longer include the selected target.
+  const selectedProject = projectNames.has(project) ? project : "";
+  const visibleScans = selectedProject ? scans.filter((scan) =>
+    JSON.stringify([scan.target?.kind || "website", scan.target?.name || scan.displayName]) === selectedProject) : scans;
   const t = (en: string, arabic: string) => (ar ? arabic : en);
   const kinds = {
     website: t("Website", "موقع"),
@@ -155,7 +164,7 @@ export function DashboardContent({
         <h2 className="text-lg font-extrabold">
           {t("Recent analyses", "التحليلات الأخيرة")}
         </h2>
-        {projectNames.length > 1 && <label className="mt-4 block text-sm font-semibold">{t("Filter by project", "تصفية حسب المشروع")}<select className="mt-2 block w-full rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm" value={project} onChange={(event) => setProject(event.target.value)}><option value="">{t("All projects", "جميع المشروعات")}</option>{projectNames.map((name) => <option key={name} value={name}>{name}</option>)}</select></label>}
+        {(projectNames.size > 1 || selectedProject) && <label className="mt-4 block text-sm font-semibold">{t("Filter by project", "تصفية حسب المشروع")}<select className="mt-2 block w-full rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm" value={selectedProject} onChange={(event) => setProject(event.target.value)}><option value="">{t("All projects", "جميع المشروعات")}</option>{[...projectNames].map(([key, { name, kind }]) => <option key={key} value={key}>{name} · {kinds[kind]}</option>)}</select></label>}
         <div className="mt-5 space-y-3">
           {visibleScans.map((scan) => (
             <Link
