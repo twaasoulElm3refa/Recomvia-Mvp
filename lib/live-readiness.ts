@@ -226,12 +226,13 @@ function activeDocumentLanguage(html: string) {
 
 // Scan complete head tokens so a quoted > cannot hide a robots directive,
 // and tag-like text inside another element's attribute or title is not metadata.
+// Canonical links use the same token boundaries as robots and description tags.
 // This is deliberately a bounded lexical check, not a complete HTML parser.
-function activeHeadMetaTags(html: string) {
+function activeHeadTags(html: string, tagName: "meta" | "link") {
   const head = activeHeadHtml(html);
   const tokens = /<title(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?<\/title\s*>|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   return Array.from(head.matchAll(tokens))
-    .filter((match) => match[1]?.toLowerCase() === "meta")
+    .filter((match) => match[1]?.toLowerCase() === tagName)
     .map((match) => match[0]);
 }
 
@@ -240,7 +241,7 @@ function activeHeadMetaTags(html: string) {
 // identical copies) should not earn readiness points or seed site context.
 function metaContent(html: string, target: string) {
   let singleContent: string | null = null;
-  for (const tag of activeHeadMetaTags(html)) {
+  for (const tag of activeHeadTags(html, "meta")) {
     const attrs = attributes(tag);
     // HTML attribute values are entity-decoded before their semantic comparison.
     if (decodeHtmlEntities(attrs.name || attrs.property || "").toLowerCase() !== target.toLowerCase()) continue;
@@ -258,7 +259,7 @@ const INDEXING_CRAWLER_NAMES = new Set(["robots", "googlebot", "bingbot", "recom
 function hasRelevantNoindexMeta(html: string) {
   // Robots meta directives are meaningful only in the document head. Ignore
   // lookalike tags in a body, HTML comment or embedded script example.
-  return activeHeadMetaTags(html).some((tag) => {
+  return activeHeadTags(html, "meta").some((tag) => {
     const attrs = attributes(tag);
     if (!INDEXING_CRAWLER_NAMES.has(decodeHtmlEntities(attrs.name || "").trim().toLowerCase())) return false;
     return decodeHtmlEntities(attrs.content || "").toLowerCase()
@@ -289,9 +290,8 @@ function linkHref(html: string, rel: string) {
   // Only active link elements in the document head can declare SEO metadata.
   // Remove comments and inert examples before locating the head, so a fake
   // canonical inside a script, template or body cannot earn readiness points.
-  const head = activeHeadHtml(html);
   let singleHref: string | null = null;
-  for (const tag of head.match(/<link\b[^>]*>/gi) ?? []) {
+  for (const tag of activeHeadTags(html, "link")) {
     const attrs = attributes(tag);
     if (!decodeHtmlEntities(attrs.rel || "").toLowerCase().split(/\s+/).includes(rel.toLowerCase())) continue;
     // Multiple canonical declarations, even identical ones, should not earn

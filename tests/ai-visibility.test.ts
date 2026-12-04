@@ -1546,3 +1546,38 @@ test("OpenRouter requires a positive safe integer search count or a valid citati
     assert.equal(result.estimatedCostMicros, 3_000);
   }
 });
+
+test("canonical readiness ignores embedded link lookalikes and preserves quoted attribute delimiters", async () => {
+  const originalFetch = globalThis.fetch;
+  const real = '<link rel="canonical" href="/articles">';
+  const fakeAttribute = "<meta name=\"example\" content='<link rel=\"canonical\" href=\"/fake\">'>";
+  const cases = [
+    { label: "quoted delimiter before canonical attributes", head: '<link data-example="a > b" rel="canonical" href="/articles">', expected: "https://fixture.example/articles" },
+    { label: "quoted delimiter inside canonical href", head: '<link rel="canonical" href="/articles?filter=a>b">', expected: "https://fixture.example/articles?filter=a%3Eb" },
+    { label: "link lookalike within meta attribute", head: fakeAttribute, expected: "" },
+    { label: "link lookalike within title", head: '<title>Example <link rel="canonical" href="/fake"></title>', expected: "" },
+    { label: "link lookalike does not invalidate real canonical", head: fakeAttribute + real, expected: "https://fixture.example/articles" },
+    { label: "title lookalike does not invalidate real canonical", head: '<title>Example <link rel="canonical" href="/fake"></title>' + real, expected: "https://fixture.example/articles" },
+    { label: "genuine duplicate still fails", head: real + '<link data-example="a > b" rel="canonical" href="/other">', expected: "" },
+    { label: "lookalike custom element is not a link", head: '<link-example rel="canonical" href="/fake">', expected: "" },
+  ];
+  try {
+    for (const entry of cases) {
+      globalThis.fetch = async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /", { headers: { "content-type": "text/plain" } });
+        if (path === "/sitemap.xml") return new Response("<urlset></urlset>", { headers: { "content-type": "application/xml" } });
+        return new Response(`<!doctype html><html lang="en"><head>${entry.head}</head><body><h1>Fixture</h1></body></html>`, { headers: { "content-type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan("https://fixture.example/");
+      const finding = result.findings.find((item) => item.code === "canonical");
+      assert.ok(finding, entry.label);
+      assert.equal(finding.status, entry.expected ? "pass" : "fail", entry.label);
+      assert.equal(finding.awardedPoints, entry.expected ? 7 : 0, entry.label);
+      if (entry.expected) assert.equal(finding.evidence, entry.expected, entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
