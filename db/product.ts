@@ -1325,6 +1325,35 @@ export async function getLatestScanSummaryForUser(userId: string) {
   return row ? toReportSummary(row) : null;
 }
 
+// Dashboard history needs only row labels and status, not report category scores.
+// Keep the full summary API unchanged; avoid one findings aggregation per row.
+type DashboardScanRow = Pick<ReportSummary,
+  "id" | "status" | "target" | "displayName" | "createdAt" |
+  "readinessScore" | "actualVisibilityScore"
+>;
+
+export async function listDashboardScansForUser(userId: string, limit = 20): Promise<DashboardScanRow[]> {
+  const result = await database().prepare(`
+    SELECT s.id, s.status, s.created_at AS createdAt,
+      COALESCE(t.display_name, w.display_name, '') AS displayName,
+      t.kind AS targetKind, t.display_name AS targetName,
+      s.readiness_score AS readinessScore,
+      s.actual_visibility_score AS actualVisibilityScore
+    FROM scans s
+    LEFT JOIN sites w ON w.id = s.site_id
+    LEFT JOIN analysis_targets t ON t.id = s.target_id
+    JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
+    WHERE m.user_id = ?
+    ORDER BY s.created_at DESC LIMIT ?
+  `).bind(userId, Math.max(1, Math.min(50, limit))).all<
+    Omit<DashboardScanRow, "target"> & Pick<ReportSummaryRow, "targetKind" | "targetName">
+  >();
+  return result.results.map(({ targetKind, targetName, ...row }) => ({
+    ...row,
+    target: targetKind && targetName ? { kind: targetKind, name: targetName } : null,
+  }));
+}
+
 export async function listScansForUser(userId: string, limit = 20) {
   const result = await database()
     .prepare(
