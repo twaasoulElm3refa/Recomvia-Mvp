@@ -140,7 +140,7 @@ export function KnowledgeAssistant() {
   const [sending, setSending] = useState(false);
   const [ticket, setTicket] = useState<StoredTicket | null>(null);
   const [checking, setChecking] = useState(false);
-  const [ticketError, setTicketError] = useState("");
+  const [ticketError, setTicketError] = useState<"" | "unavailable" | "not-found">("");
   const [ticketStorageFailed, setTicketStorageFailed] = useState(false);
   const [pageArabic, setPageArabic] = useState(false);
   const latestQuestionRequest = useRef(0);
@@ -416,6 +416,7 @@ export function KnowledgeAssistant() {
     }
     setChecking(true);
     setTicketError("");
+    let failure: "unavailable" | "not-found" = "unavailable";
     try {
       const response = await fetch("/api/support/tickets/status", {
         method: "POST",
@@ -424,8 +425,12 @@ export function KnowledgeAssistant() {
         referrerPolicy: "origin",
         body: JSON.stringify({ reference: currentTicket.reference, accessKey: currentTicket.accessKey }),
       });
-      const data = (await response.json()) as { publicId?: unknown; status?: unknown; humanReply?: unknown; updatedAt?: unknown; error?: unknown } | null;
-      if (!response.ok) throw new Error(typeof data?.error === "string" ? data.error : "The ticket could not be checked.");
+      // Status codes, not arbitrary response bodies, determine public guidance.
+      if (!response.ok) {
+        if (response.status === 404) failure = "not-found";
+        throw new Error("Ticket lookup rejected");
+      }
+      const data = (await response.json()) as { publicId?: unknown; status?: unknown; humanReply?: unknown; updatedAt?: unknown } | null;
       if (requestId !== latestTicketStatusRequest.current) return;
       // Never replace a private reply with a malformed or unrelated response.
       if (response.status !== 200 || !data || data.publicId !== currentTicket.reference ||
@@ -464,9 +469,9 @@ export function KnowledgeAssistant() {
         setTicketStorageFailed(true);
         // The latest reply remains available in the active session.
       }
-    } catch (caught) {
+    } catch {
       if (requestId === latestTicketStatusRequest.current) {
-        setTicketError(caught instanceof Error ? caught.message : "The ticket could not be checked.");
+        setTicketError(failure);
       }
     } finally {
       if (requestId === latestTicketStatusRequest.current) {
@@ -560,7 +565,7 @@ export function KnowledgeAssistant() {
               <div className="flex items-start justify-between gap-3"><div><p className="text-xs font-bold uppercase tracking-[.12em] text-blue-600">{pageArabic ? "الدعم البشري" : "Human support"}</p><p className="mt-1 font-mono text-sm font-extrabold text-slate-900">{ticket.reference}</p></div><span className={`rounded-full px-2.5 py-1 text-[11px] font-bold ${ticket.status === "answered" ? "bg-emerald-100 text-emerald-700" : "bg-amber-100 text-amber-700"}`}>{ticket.status === "answered" ? (pageArabic ? "تم الرد" : "Answered") : (pageArabic ? "بانتظار الرد" : "Waiting")}</span></div>
               <p role="status" className="mt-3 text-xs leading-5 text-slate-600">{ticketStorageFailed ? (pageArabic ? "تعذر حفظ أحدث بيانات التذكرة في هذا المتصفح. يمكنك متابعة الرد في الجلسة الحالية، لكن قد تفقد إمكانية المتابعة بعد إعادة تحميل الصفحة أو إغلاقها. احتفظ بهذا الرقم." : "This browser could not save the latest ticket details. You can still check the reply in this session, but may lose tracking after reloading or closing the page. Keep this reference.") : (pageArabic ? "احتفظ بهذا الرقم. يُحفظ مفتاح الوصول الخاص في هذا المتصفح فقط لتسهيل متابعة الحالة." : "Save this reference. Your private access key is stored only in this browser for convenient status checks.")}</p>
               {ticket.humanReply ? <div className="mt-4 rounded-xl border border-emerald-200 bg-white p-4"><p className="text-xs font-bold text-emerald-700">{pageArabic ? "رد خدمة العملاء" : "Human reply"}</p><p className="mt-2 whitespace-pre-wrap text-sm leading-6 text-slate-700">{ticket.humanReply}</p></div> : <div className="mt-3 flex items-center gap-2 text-xs font-semibold text-slate-600"><Clock3 className="size-3.5" />{pageArabic ? "سيظهر الرد هنا بعد أن يجيب الفريق." : "A reply will appear here after the team answers."}</div>}
-              {ticketError && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{ticketError}</p>}
+              {ticketError && <p className="mt-3 rounded-xl border border-red-200 bg-red-50 p-3 text-sm font-semibold text-red-700" role="alert">{ticketError === "not-found" ? (pageArabic ? "تعذر العثور على التذكرة باستخدام بيانات المتابعة المحفوظة." : "The ticket could not be found with the saved tracking details.") : (pageArabic ? "تعذر التحقق من التذكرة الآن، حاول مرة أخرى." : "The ticket could not be checked. Please try again.")}</p>}
               <Button type="button" variant="outline" onClick={() => void checkTicket()} disabled={checking} className="mt-4 h-10 w-full rounded-xl border-blue-200 bg-white font-bold text-blue-700">{checking ? <><Loader2 className="size-4 animate-spin" />{pageArabic ? "جارٍ التحقق…" : "Checking…"}</> : (pageArabic ? "تحقق من الرد البشري" : "Check for a human reply")}</Button>
             </div>
           )}
