@@ -53,6 +53,10 @@ export function safeSourceUrl(value: unknown): string | null {
   }
 }
 
+// Scan selectors appear in private reports and model prompts. Reject hidden
+// controls and direction overrides without stripping ordinary Arabic letters.
+const UNSAFE_TARGET_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+
 export function parseTargetInput(
   payload: Record<string, unknown>,
 ): TargetInput {
@@ -65,7 +69,7 @@ export function parseTargetInput(
     typeof value !== "string" ||
     value.trim().length < 2 ||
     value.trim().length > 500 ||
-    /[\u0000-\u001f\u007f]/.test(value)
+    UNSAFE_TARGET_TEXT.test(value)
   )
     throw new Error("invalid_input");
   const rawInput = value.trim();
@@ -80,7 +84,8 @@ export function parseTargetInput(
     throw new Error("invalid_kind");
   if (
     payload.context !== undefined &&
-    (typeof payload.context !== "string" || payload.context.length > 200)
+    (typeof payload.context !== "string" || payload.context.length > 200 ||
+      UNSAFE_TARGET_TEXT.test(payload.context))
   )
     throw new Error("invalid_context");
   const context =

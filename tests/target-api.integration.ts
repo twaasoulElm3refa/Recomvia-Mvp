@@ -122,6 +122,25 @@ test("authenticated API: entity discovery, topic mode, isolation, confirmation, 
         db.close();
       }
     });
+    await t.test("invisible control characters in target or clarification cannot consume quota", async () => {
+      const db = createFixture();
+      calls = 0;
+      try {
+        for (const control of ["\u0000", "\u000a", "\u0085", "\u061c", "\u200e", "\u200f", "\u2028", "\u202e", "\u2066", "\u2069"]) {
+          for (const field of ["input", "context"]) {
+            const payload = { input: "Ada Example", kind: "person", [field]: "Ada" + control + " Example" };
+            const res = await POST(request(payload));
+            assert.equal(res.status, 400, JSON.stringify(payload));
+            assert.equal((await res.json() as { code: string }).code, "invalid_input");
+          }
+        }
+        assert.equal(calls, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM scans").get()?.n, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM cost_ledger").get()?.n, 0);
+      } finally {
+        db.close();
+      }
+    });
     await t.test("conflicting target selectors cannot start a scan or consume quota", async () => {
       const db = createFixture();
       calls = 0;
