@@ -42,7 +42,17 @@ function Source({ url, label }: { url: string; label?: string }) {
   ) : null;
 }
 
-function LockedReportCard({ ar, scanId }: { ar: boolean; scanId: string }) {
+function LockedReportCard({ ar, scanId, completed }: { ar: boolean; scanId: string; completed: boolean }) {
+  // A one-time purchase unlocks a saved, completed report, not an unfinished scan.
+  if (!completed) {
+    return (
+      <Panel>
+        <p className="text-sm leading-7 text-slate-600">
+          {ar ? "لا يمكن فتح تقرير غير مكتمل عبر Starter." : "An incomplete analysis cannot be unlocked with Starter."}
+        </p>
+      </Panel>
+    );
+  }
   const copy = REPORT_PAYWALL_COPY[ar ? "ar" : "en"];
   return (
     <Panel>
@@ -159,7 +169,10 @@ export function ReportContent({
           ? t("Topic exploration report", "تقرير استكشاف الموضوع")
           : t("Identity and visibility report", "تقرير الهوية والظهور")
       }
-      description={t(
+      description={scan?.status !== "completed" ? t(
+        "Review the saved analysis status.",
+        "راجع حالة التحليل المحفوظ.",
+      ) : t(
         canViewReport
           ? "Inspect the questions, answers and sources behind each observation."
           : "Review your headline numbers. Unlock the initial report with Starter or choose a monthly plan.",
@@ -408,12 +421,12 @@ export function ReportContent({
                     )}
                   </Panel>
                 ) : (
-                  <LockedReportCard ar={ar} scanId={scan.id} />
+                  <LockedReportCard ar={ar} scanId={scan.id} completed={scan.status === "completed"} />
                 )}
               </>
             )}
             {tab !== "summary" && !canViewReport && (
-              <LockedReportCard ar={ar} scanId={scan.id} />
+              <LockedReportCard ar={ar} scanId={scan.id} completed={scan.status === "completed"} />
             )}
             {tab === "identity" && canViewReport && fullScan && (
               <>
