@@ -8,6 +8,14 @@ import { NavigationLink as Link } from "@/app/components/navigation-link";
 import { useSiteLocale } from "@/hooks/use-site-locale";
 import type { ProjectSlotSummary } from "@/db/project-slots";
 
+// Mirror the server's label validation before sending a request. Check raw
+// characters before trimming and measure the NFC-normalized label.
+function isValidProjectLabel(value: string) {
+  const normalized = value.trim().normalize("NFC");
+  return normalized.length >= 2 && normalized.length <= 80 &&
+    !/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(value);
+}
+
 export function ProjectSlotControls({
   initialProjects, projectLimit, canMonitor,
 }: {
@@ -36,6 +44,7 @@ export function ProjectSlotControls({
   const [saving, setSaving] = useState(false);
   const [error, setError] = useState("");
   const count = projects.filter((item) => item.withinPlanLimit).length;
+  const validLabel = isValidProjectLabel(value);
 
   function begin(project: ProjectSlotSummary) {
     if (inFlight.current || current.current.source !== initialProjects ||
@@ -61,7 +70,7 @@ export function ProjectSlotControls({
     if (currentValue.current !== value) return;
     const project = projects.find((item) => item.id === editing.id);
     const requestedName = value.trim();
-    if (!project || !project.canRename || requestedName.length < 2 || requestedName.length > 80) return;
+    if (!project || !project.canRename || !isValidProjectLabel(value)) return;
     // The server normalizes accepted display names to NFC before saving.
     const expectedDisplayName = requestedName.normalize("NFC");
     inFlight.current = true;
@@ -171,7 +180,7 @@ export function ProjectSlotControls({
                       }} className="mt-1" />
                   </label>
                   <div className="flex items-end gap-2">
-                    <Button type="submit" disabled={saving || value.trim().length < 2} size="sm">
+                    <Button type="submit" disabled={saving || !project.canRename || !validLabel} size="sm">
                       {saving ? (ar ? "جارٍ الحفظ" : "Saving") : (ar ? "حفظ" : "Save")}
                     </Button>
                     <Button type="button" variant="outline" disabled={saving} size="sm"
@@ -179,6 +188,12 @@ export function ProjectSlotControls({
                       {ar ? "إلغاء" : "Cancel"}
                     </Button>
                   </div>
+                  {!validLabel && value.length > 0 && (
+                    <p className="w-full text-xs text-slate-600" role="status">
+                      {ar ? "أدخل اسمًا من حرفين إلى 80 حرفًا دون محارف تحكم مخفية."
+                        : "Enter 2–80 characters without hidden control characters."}
+                    </p>
+                  )}
                 </form>
               )}
             </div>
