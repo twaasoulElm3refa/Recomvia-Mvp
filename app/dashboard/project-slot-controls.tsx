@@ -1,6 +1,6 @@
 "use client";
 
-import { FormEvent, useRef, useState } from "react";
+import { FormEvent, useLayoutEffect, useRef, useState } from "react";
 import { useRouter } from "next/navigation";
 import { Button } from "@/components/ui/button";
 import { Input } from "@/components/ui/input";
@@ -23,6 +23,11 @@ export function ProjectSlotControls({
     source: ProjectSlotSummary[]; projects: ProjectSlotSummary[];
   } | null>(null);
   const projects = optimistic?.source === initialProjects ? optimistic.projects : initialProjects;
+  // Reject callbacks captured before a newer server or optimistic snapshot.
+  const current = useRef({ source: initialProjects, projects });
+  useLayoutEffect(() => {
+    current.current = { source: initialProjects, projects };
+  }, [initialProjects, projects]);
   const [editing, setEditing] = useState<{ id: string } | null>(null);
   const currentEdit = useRef<{ id: string } | null>(null);
   const inFlight = useRef(false);
@@ -33,7 +38,8 @@ export function ProjectSlotControls({
   const count = projects.filter((item) => item.withinPlanLimit).length;
 
   function begin(project: ProjectSlotSummary) {
-    if (inFlight.current) return;
+    if (inFlight.current || current.current.source !== initialProjects ||
+        !current.current.projects.includes(project) || !project.canRename) return;
     const edit = { id: project.id };
     currentEdit.current = edit;
     setEditing(edit);
@@ -49,7 +55,8 @@ export function ProjectSlotControls({
   }
   async function save(event: FormEvent<HTMLFormElement>) {
     event.preventDefault();
-    if (!editing || currentEdit.current !== editing || inFlight.current) return;
+    if (!editing || currentEdit.current !== editing || inFlight.current ||
+        current.current.source !== initialProjects || current.current.projects !== projects) return;
     // A submit captured before the latest input event must not save an older draft.
     if (currentValue.current !== value) return;
     const project = projects.find((item) => item.id === editing.id);
@@ -76,11 +83,12 @@ export function ProjectSlotControls({
           body.projectKeyUnchanged !== true || body.quotasReset !== false) {
         throw new Error(body.code || "rename_failed");
       }
-      setOptimistic((current) => ({
-        source: initialProjects,
-        projects: (current?.source === initialProjects ? current.projects : initialProjects).map((item) =>
-          item.id === project.id ? { ...item, displayName: expectedDisplayName } : item),
-      }));
+      if (current.current.source === initialProjects && current.current.projects === projects) {
+        const next = projects.map((item) =>
+          item.id === project.id ? { ...item, displayName: expectedDisplayName } : item);
+        current.current = { source: initialProjects, projects: next };
+        setOptimistic({ source: initialProjects, projects: next });
+      }
       currentEdit.current = null;
       setEditing(null);
       router.refresh();
