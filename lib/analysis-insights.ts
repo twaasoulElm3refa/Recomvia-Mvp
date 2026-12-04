@@ -90,7 +90,16 @@ export async function buildAnalysisInsights(input: {
   if (citationOpportunities.length) actionPlan.push({ priority: "medium", title: { en: "Review cited sources for missing first-party evidence", ar: "راجع المصادر المستشهد بها وفرص إضافة أدلة أصلية" }, instruction: { en: "Compare the cited answers with your audited pages. Add relevant verifiable information where it is missing; this observation does not prove that content is absent from the whole site or guarantee a citation.", ar: "قارن الإجابات والمصادر بصفحاتك المفحوصة وأضف المعلومات الموثقة المناسبة عند نقصها؛ غياب الاستشهاد في العينة لا يثبت نقص الموقع كاملًا ولا يضمن الاستشهاد بعد التعديل." }, evidenceUrls: unique(citationOpportunities.flatMap((item) => item.urls)).slice(0, 12), runIds: unique(citationOpportunities.flatMap((item) => item.runIds)) });
   const unmentioned = measured.filter((run) => !run.analysis.brandVisible);
   if (!topic && unmentioned.length) actionPlan.push({ priority: "medium", title: { en: "Review questions where the brand was absent", ar: "راجع الأسئلة التي لم تظهر فيها العلامة" }, instruction: { en: "Review the actual answers and named alternatives, then compare your positioning and supporting evidence. Absence in this sample is not proof of a ranking penalty.", ar: "راجع الإجابات الفعلية والبدائل المذكورة ثم قارن تعريفك وأدلتك الداعمة. الغياب في هذه العينة لا يثبت وجود عقوبة ترتيب." }, evidenceUrls: unique(unmentioned.flatMap((run) => run.citations.map((source) => source.url))).slice(0, 12), runIds: unmentioned.map((run) => run.id) });
-  const basis = JSON.stringify([policy.version, models, target.kind, target.name, target.language, target.country, prompts.map((prompt) => [prompt.id, prompt.question])]);
+  // A change in the matching identity or question metadata changes what
+  // the measurement means, even when the question text remains identical.
+  // Version the basis so older, less specific fingerprints cannot produce
+  // misleading deltas; their reports remain available as historical evidence.
+  const basis = JSON.stringify([
+    "comparison-basis-v2", policy.version, models,
+    target.kind, target.name, target.websiteUrl, target.aliases,
+    target.language, target.country,
+    prompts.map((prompt) => [prompt.id, prompt.intent, prompt.question, prompt.language, prompt.country]),
+  ]);
   const digest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(basis));
   const basisKey = Array.from(new Uint8Array(digest), (byte) => byte.toString(16).padStart(2, "0")).join("");
   const advanced = policy.plan === "growth" || policy.plan === "pro";
