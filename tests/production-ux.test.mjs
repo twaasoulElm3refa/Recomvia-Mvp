@@ -610,6 +610,7 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     return new Promise((resolve) => pending.push({
       body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy,
       finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
+      finishRaw: (body, status) => resolve(new Response(body, { status })),
     }));
   };
   new Function("require", "module", "exports", "fetch", "window", js)((id) => {
@@ -758,6 +759,34 @@ test("contact form unlocks after a rejected submission for deliberate retry", as
   assert.equal(stored.length, 1);
 });
 
+
+test("contact form explains rate limits in either language and preserves drafts for later retry", async () => {
+  for (const locale of ["ar", "en"]) {
+    const { render, pending, stored, editMessage } = contactHarness({ locale });
+    const event = { preventDefault() {} };
+    const draft = locale === "ar" ? "رسالة دعم صالحة" : "A valid support message";
+    editMessage(draft);
+    for (const raw of [false, true]) {
+      const request = render().props.onSubmit(event);
+      const response = pending.at(-1);
+      if (raw) response.finishRaw("Upstream rate limit", 429);
+      else response.finish({ error: "Too many requests.", code: "rate_limited" }, 429);
+      await request;
+      const tree = render();
+      const alert = findAssistantElement(tree, (node) => node.props.role === "alert");
+      assert.match(alert.props.children, locale === "ar" ? /يرجى الانتظار قبل إعادة المحاولة/ : /Please wait before trying again/);
+      assert.equal(tree.props["aria-busy"], false);
+      assert.equal(findAssistantElement(tree, (node) => node.props.maxLength === 1800).props.value, draft);
+      assert.equal(stored.length, 0);
+    }
+    assert.equal(pending.length, 2, "no automatic retry");
+    const retry = render().props.onSubmit(event);
+    assert.equal(pending.length, 3);
+    pending[2].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await retry;
+    assert.equal(stored.length, 1);
+  }
+});
 
 test("contact form rejects unconfirmed or malformed ticket credentials without saving them", async () => {
   const { render, pending, stored, writes } = contactHarness();
