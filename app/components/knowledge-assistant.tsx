@@ -231,14 +231,20 @@ export function KnowledgeAssistant() {
     setSupportQuestion(cleanQuestion);
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
+    const arabicQuestion = /[\u0600-\u06ff]/.test(cleanQuestion);
+    // Never display arbitrary response text or transport diagnostics.
+    let failureMessage = arabicQuestion
+      ? "تعذر على المساعد الإجابة الآن، حاول مرة أخرى."
+      : "The assistant could not answer right now.";
     try {
       // The deadline covers both headers and body. Race explicitly so a
       // stalled transport cannot keep the UI or a browser tool waiting.
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
-          reject(new Error(/[\u0600-\u06ff]/.test(cleanQuestion)
+          failureMessage = arabicQuestion
             ? "انتهت مهلة الإجابة، حاول مرة أخرى."
-            : "The assistant timed out. Please try again."));
+            : "The assistant timed out. Please try again.";
+          reject(new Error("Assistant deadline exceeded"));
           controller.abort();
         }, 10_000);
       });
@@ -258,11 +264,7 @@ export function KnowledgeAssistant() {
         })(),
         deadline,
       ]);
-      if (!response.ok) {
-        const message = data && typeof data === "object" ? (data as { error?: unknown }).error : undefined;
-        throw new Error(typeof message === "string" && message ? message : "The assistant could not answer right now.");
-      }
-      if (!isKnowledgeResult(data)) throw new Error("The assistant could not answer right now.");
+      if (!response.ok || !isKnowledgeResult(data)) throw new Error("Invalid assistant response");
       if (requestId === latestQuestionRequest.current) {
         setResult(data);
         if (!data.answered) {
@@ -271,9 +273,9 @@ export function KnowledgeAssistant() {
         }
       }
       return data;
-    } catch (caught) {
+    } catch {
       if (requestId === latestQuestionRequest.current) {
-        setError(caught instanceof Error ? caught.message : "The assistant could not answer right now.");
+        setError(failureMessage);
       }
       return null;
     } finally {

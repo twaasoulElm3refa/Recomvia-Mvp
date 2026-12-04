@@ -505,7 +505,38 @@ test("assistant ignores stale failure while latest question is still pending", a
   assert.equal(writes.length, count, "stale errors must not clear the latest loading state");
   pending[1].finish({ error: "new failure" }, 500);
   assert.equal(await newer, null);
-  assert.deepEqual(writes.slice(count), ["new failure", false]);
+  assert.deepEqual(writes.slice(count), ["The assistant could not answer right now.", false]);
+});
+
+test("assistant question failures use controlled bilingual messages and permit manual recovery", async () => {
+  for (const [question, language, expected] of [
+    ["What is Recomvia?", "en", "The assistant could not answer right now."],
+    ["ما هي Recomvia؟", "ar", "تعذر على المساعد الإجابة الآن، حاول مرة أخرى."],
+  ]) {
+    const h = assistantHarness();
+    const cases = [
+      (request) => request.finish({ error: "Internal upstream diagnostic" }, 503),
+      (request) => request.finish({ error: "Unexpected validation diagnostic" }, 400),
+      (request) => request.finishResponse({ ok: false, json: async () => { throw new Error("Private parser diagnostic"); } }),
+      (request) => request.finish({ answered: true, confidence: 90, language }),
+    ];
+    for (const [index, complete] of cases.entries()) {
+      const asking = h.ask(question);
+      complete(h.pending.at(-1));
+      assert.equal(await asking, null);
+      assert.deepEqual(h.writes.slice(-2), [expected, false]);
+      assert.ok(findAssistantElement(h.render(), (node) =>
+        node.props.role === "alert" && node.props.children === expected));
+      assert.equal(h.pending.length, index + 1, "failure must not retry automatically");
+      assert.equal(h.stored.length, 0);
+    }
+    const retry = h.ask(question);
+    const good = { answered: true, answer: "Approved answer", confidence: 90, language,
+      sourceUrl: language === "ar" ? "/ar/faq#what-is-recomvia" : "/faq#what-is-recomvia" };
+    h.pending.at(-1).finish(good);
+    assert.deepEqual(await retry, good);
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+  }
 });
 
 test("assistant rejects oversized tool questions before fetch or UI changes", async () => {
@@ -2493,18 +2524,18 @@ test("assistant ticket status errors and question errors remain independent duri
   const question = h.ask("Another question about the report");
   h.pending.at(-1).finish({ error: "Question failed" }, 503);
   await question;
-  assert.ok(alert("Question failed"));
+  assert.ok(alert("The assistant could not answer right now."));
   check.finish({ error: "Ticket check failed" }, 503);
   await settleAssistantFetch();
-  assert.ok(alert("Question failed"), "ticket lookup must not overwrite a question error");
+  assert.ok(alert("The assistant could not answer right now."), "ticket lookup must not overwrite a question error");
   assert.ok(alert("Ticket check failed"));
 
   const retry = startAssistantTicketCheck(h, reference);
-  assert.ok(alert("Question failed"), "checking a ticket must not clear a question error");
+  assert.ok(alert("The assistant could not answer right now."), "checking a ticket must not clear a question error");
   assert.equal(alert("Ticket check failed"), undefined);
   retry.finish({ publicId: reference, status: "open", humanReply: null, updatedAt: "2026-11-27 09:00:00" });
   await settleAssistantFetch();
-  assert.ok(alert("Question failed"));
+  assert.ok(alert("The assistant could not answer right now."));
   assert.equal(alert("Ticket check failed"), undefined);
 });
 
