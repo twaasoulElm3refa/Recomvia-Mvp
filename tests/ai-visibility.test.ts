@@ -790,6 +790,13 @@ test("readiness ignores inert JSON-LD examples but accepts genuine head and body
     { label: "double-encoded JSON-LD type", head: '<script type="application/ld&amp;#43;json">{"@type":"Organization"}</script>', points: [0, 0, 0], inspected: 0 },
     { label: "active body closing-tag whitespace", body: '<script type="application/ld+json">{"@type":"Organization"}</script >', points: [8, 8, 0], inspected: 1 },
     { label: "mixed inactive FAQ and active Organization", body: "<template>" + faq + "</template>" + organization, points: [8, 8, 0], inspected: 1 },
+    { label: "script lookalike in attribute", body: "<div data-example='" + organization + "'></div>", points: [0, 0, 0], inspected: 0 },
+    { label: "script lookalike in title", head: "<title>" + organization + "</title>", points: [0, 0, 0], inspected: 0 },
+    { label: "quoted delimiter before type", head: '<script data-note="a > b" type="application/ld+json">{"@type":"Organization"}</script>', points: [8, 8, 0], inspected: 1 },
+    { label: "custom element is not script", body: '<script-example type="application/ld+json">{"@type":"Organization"}</script>', points: [0, 0, 0], inspected: 0 },
+    { label: "attribute lookalike followed by genuine script", body: "<div data-example='" + faq + "'></div>" + organization, points: [8, 8, 0], inspected: 1 },
+    { label: "comment-like string in JSON must not be removed", body: '<script type="application/ld+json">{"@type":"Org<!--example-->anization"}</script>', points: [8, 0, 0], inspected: 1 },
+    { label: "unclosed script is not inspected", body: '<script type="application/ld+json">{"@type":"Organization"}', points: [0, 0, 0], inspected: 0 },
   ];
   try {
     for (const entry of cases) {
