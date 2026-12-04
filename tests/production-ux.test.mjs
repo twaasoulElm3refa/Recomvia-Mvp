@@ -357,9 +357,10 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
   const fakeFetch = (url, options) => {
     assert.ok(["/api/assistant", "/api/support/tickets", "/api/support/tickets/status"].includes(url));
     const body = JSON.parse(options.body);
-    return new Promise((resolve) => pending.push({
+    return new Promise((resolve, reject) => pending.push({
       url, body, question: body.question, referrerPolicy: options.referrerPolicy, signal: options.signal,
       finishResponse: resolve,
+      fail: reject,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -1067,7 +1068,7 @@ test("assistant ignores obsolete ticket status errors and preserves the latest l
   assert.equal(harness.writes.length, count);
   current.finish({ error: "current failure" }, 503);
   await settleAssistantFetch();
-  assert.deepEqual(harness.writes.slice(count), ["current failure", false]);
+  assert.deepEqual(harness.writes.slice(count), ["unavailable", false]);
   assert.equal(harness.stored.at(-1)[1].reference, "RCV-NEW-BBBBBB");
 });
 
@@ -2528,15 +2529,47 @@ test("assistant ticket status errors and question errors remain independent duri
   check.finish({ error: "Ticket check failed" }, 503);
   await settleAssistantFetch();
   assert.ok(alert("The assistant could not answer right now."), "ticket lookup must not overwrite a question error");
-  assert.ok(alert("Ticket check failed"));
+  assert.ok(alert("The ticket could not be checked. Please try again."));
 
   const retry = startAssistantTicketCheck(h, reference);
   assert.ok(alert("The assistant could not answer right now."), "checking a ticket must not clear a question error");
-  assert.equal(alert("Ticket check failed"), undefined);
+  assert.equal(alert("The ticket could not be checked. Please try again."), undefined);
   retry.finish({ publicId: reference, status: "open", humanReply: null, updatedAt: "2026-11-27 09:00:00" });
   await settleAssistantFetch();
   assert.ok(alert("The assistant could not answer right now."));
-  assert.equal(alert("Ticket check failed"), undefined);
+  assert.equal(alert("The ticket could not be checked. Please try again."), undefined);
+});
+
+test("assistant status lookup never exposes diagnostics and preserves tracking on failure", async () => {
+  const h = assistantHarness();
+  const reference = "RCV-SAFE-ABCDEF";
+  await createAssistantTicket(h, reference);
+  const fallback = "The ticket could not be checked. Please try again.";
+  const missing = "The ticket could not be found with the saved tracking details.";
+  const cases = [
+    [(request) => request.finish({ error: "Private database diagnostic" }, 503), fallback],
+    [(request) => request.finish({ error: "Private credential diagnostic" }, 404), missing],
+    [(request) => request.finishResponse(new Response("<html>private proxy diagnostic</html>", { status: 404 })), missing],
+    [(request) => request.finishResponse(new Response("<html>private proxy diagnostic</html>", { status: 502 })), fallback],
+    [(request) => request.finishResponse(new Response("private malformed body", { status: 200 })), fallback],
+    [(request) => request.fail(new Error("Private transport diagnostic")), fallback],
+  ];
+  const initialRequests = h.pending.length;
+  for (const [index, [complete, expected]] of cases.entries()) {
+    complete(startAssistantTicketCheck(h, reference));
+    await settleAssistantFetch();
+    const tree = h.render();
+    assert.ok(findAssistantElement(tree, (node) => node.props.role === "alert" && node.props.children === expected));
+    assert.ok(findAssistantElement(tree, (node) => node.props.children === reference));
+    assert.equal(h.stored.length, 1);
+    assert.equal(h.pending.length, initialRequests + index + 1, "no automatic retries");
+  }
+  startAssistantTicketCheck(h, reference).finish({
+    publicId: reference, status: "answered", humanReply: "Verified reply", updatedAt: "2026-12-04 10:00:00",
+  });
+  await settleAssistantFetch();
+  assert.equal(h.stored.at(-1)[1].humanReply, "Verified reply");
+  assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
 });
 
 test("assistant preserves ticket errors during new questions and clears them for a new ticket", async () => {
@@ -2546,7 +2579,7 @@ test("assistant preserves ticket errors during new questions and clears them for
   check.finish({ error: "Previous ticket unavailable" }, 503);
   await settleAssistantFetch();
   const alert = () => findAssistantElement(h.render(), (node) =>
-    node.props.role === "alert" && node.props.children === "Previous ticket unavailable");
+    node.props.role === "alert" && node.props.children === "The ticket could not be checked. Please try again.");
   assert.ok(alert());
   const question = h.ask("ما الفرق بين الباقات؟");
   assert.ok(alert(), "a new question must not hide a ticket error");
