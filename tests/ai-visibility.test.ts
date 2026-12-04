@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateActualVisibility, hasCompleteMeasurementCoverage, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type VisibilityEngineRun } from "../lib/ai-visibility";
+import { aggregateActualVisibility, hasCompleteMeasurementCoverage, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun } from "../lib/ai-visibility";
 import { generateTargetPrompts, parseTargetDiscovery, type AnalysisTarget, type TargetInput } from "../lib/analysis-target";
 import { runLiveReadinessScan } from "../lib/live-readiness";
 import { decodeHtmlEntities, sanitizeProviderAnswer } from "../lib/answer-text";
