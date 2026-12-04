@@ -224,12 +224,23 @@ function activeDocumentLanguage(html: string) {
   return /^(?:[a-z]{2,8}(?:-[a-z0-9]{1,8})*|[ix](?:-[a-z0-9]{1,8})+)$/i.test(language) ? language : "";
 }
 
+// Scan complete head tokens so a quoted > cannot hide a robots directive,
+// and tag-like text inside another element's attribute or title is not metadata.
+// This is deliberately a bounded lexical check, not a complete HTML parser.
+function activeHeadMetaTags(html: string) {
+  const head = activeHeadHtml(html);
+  const tokens = /<title(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?<\/title\s*>|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  return Array.from(head.matchAll(tokens))
+    .filter((match) => match[1]?.toLowerCase() === "meta")
+    .map((match) => match[0]);
+}
+
 // A meta description or Open Graph field is unambiguous only when a single
 // active head tag declares it. Duplicate declarations (including empty or
 // identical copies) should not earn readiness points or seed site context.
 function metaContent(html: string, target: string) {
   let singleContent: string | null = null;
-  for (const tag of activeHeadHtml(html).match(/<meta\b[^>]*>/gi) ?? []) {
+  for (const tag of activeHeadMetaTags(html)) {
     const attrs = attributes(tag);
     // HTML attribute values are entity-decoded before their semantic comparison.
     if (decodeHtmlEntities(attrs.name || attrs.property || "").toLowerCase() !== target.toLowerCase()) continue;
@@ -247,8 +258,7 @@ const INDEXING_CRAWLER_NAMES = new Set(["robots", "googlebot", "bingbot", "recom
 function hasRelevantNoindexMeta(html: string) {
   // Robots meta directives are meaningful only in the document head. Ignore
   // lookalike tags in a body, HTML comment or embedded script example.
-  const head = activeHeadHtml(html);
-  return (head.match(/<meta\b[^>]*>/gi) ?? []).some((tag) => {
+  return activeHeadMetaTags(html).some((tag) => {
     const attrs = attributes(tag);
     if (!INDEXING_CRAWLER_NAMES.has(decodeHtmlEntities(attrs.name || "").trim().toLowerCase())) return false;
     return decodeHtmlEntities(attrs.content || "").toLowerCase()

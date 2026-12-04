@@ -1203,6 +1203,10 @@ test("homepage meta robots noindex prevents a false indexing readiness pass", as
   const originalFetch = globalThis.fetch;
   const origin = "https://indexing-fixture.example";
   const cases: Array<{ label: string; head: string; blocked: boolean; body?: string }> = [
+    { label: "quoted greater-than before robots attributes", head: '<meta data-note="x > y" name="robots" content="noindex">', blocked: true },
+    { label: "single-quoted greater-than before bot directive", head: "<meta data-note='x > y' name='googlebot' content='none'>", blocked: true },
+    { label: "tag inside another meta attribute is not a directive", head: "<meta name='description' content='<meta name=\"robots\" content=\"noindex\">'>", blocked: false },
+    { label: "literal tag inside a title is not a directive", head: '<title>Example <meta name="robots" content="noindex"></title>', blocked: false },
     { label: "plain noindex", head: '<meta name="robots" content="noindex">', blocked: true },
     { label: "none is equivalent to noindex", head: '<meta name="robots" content="none">', blocked: true },
     { label: "mixed case and comma-separated directives", head: '<meta NAME="ROBOTS" CONTENT="follow, NoIndex">', blocked: true },
@@ -1484,6 +1488,10 @@ test("readiness rejects duplicate active SEO meta and Open Graph declarations", 
     label: string; head: string; body?: string; descriptionPoints: number; ogPoints: number;
   }> = [
     { label: "one of each active field", head: descTag + ogTags, descriptionPoints: 7, ogPoints: 6 },
+    { label: "greater-than in quoted description is preserved", head: '<meta name="description" content="' + description + ' >">' + ogTags, descriptionPoints: 7, ogPoints: 6 },
+    { label: "greater-than before Open Graph attributes", head: descTag + '<meta data-note="x > y" property="og:title" content="Overview">' + ogDescription, descriptionPoints: 7, ogPoints: 6 },
+    { label: "embedded fake description is not a duplicate", head: descTag + "<meta name='keywords' content='<meta name=\"description\" content=\"Fake\">'>" + ogTags, descriptionPoints: 7, ogPoints: 6 },
+
     { label: "same description twice", head: descTag + descTag + ogTags, descriptionPoints: 0, ogPoints: 6 },
     { label: "conflicting descriptions", head: descTag + '<meta name="description" content="Different description">' + ogTags, descriptionPoints: 0, ogPoints: 6 },
     { label: "empty first description", head: '<meta name="description" content="">' + descTag + ogTags, descriptionPoints: 0, ogPoints: 6 },
