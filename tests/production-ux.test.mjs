@@ -1248,9 +1248,11 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const loadedModule = { exports: {} };
-  const fakeFetch = (url, options) => new Promise((resolve) => pending.push({
+  const fakeFetch = (url, options) => new Promise((resolve, reject) => pending.push({
     url, body: JSON.parse(options.body),
     finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
+    raw: (body, status = 200) => resolve(new Response(body, { status })),
+    fail: (error) => reject(error),
   }));
   const inboxMocks = {
     ...mocks,
@@ -3319,4 +3321,57 @@ test("interactive report distinguishes unavailable evidence from measured negati
     assert.ok(render("answers", mixed).includes(unavailable));
     assert.ok(!render("summary", [], { target: { kind: "topic" } }).includes(missing));
   }
+});
+
+test("staff reply never displays untrusted HTTP or transport diagnostics and retains its draft", async () => {
+  const h = staffReplyHarness();
+  h.ticketButton(0).onClick();
+  const draft = "رد عربي واضح للعميل";
+  h.editor().onChange({ target: { value: draft } });
+  const cases = [
+    [400, "Check the reply and try again. Your draft has been retained."],
+    [403, "The ticket or staff access could not be verified. Your draft has been retained."],
+    [404, "The ticket or staff access could not be verified. Your draft has been retained."],
+    [408, "The request timed out. Your draft has been retained."],
+    [413, "Reply is too large to send. Please shorten it."],
+    [429, "Reply could not be saved. Your draft has been retained."],
+    [503, "Reply could not be saved. Your draft has been retained."],
+  ];
+  const verify = (expected, requests) => {
+    assert.equal(h.element((node) => node.props.role === "alert").children, expected);
+    assert.equal(h.dialog().open, true);
+    assert.equal(h.editor().value, draft);
+    assert.equal(h.editor().disabled, false);
+    assert.equal(h.pending.length, requests, "no automatic retry");
+    assert.equal(h.summary().children.join(""), "Showing 2 of 2 loaded tickets");
+  };
+  for (const [status, expected] of cases) {
+    const count = h.pending.length + 1;
+    h.publish().onClick();
+    h.pending.at(-1).finish({ error: "private database or proxy diagnostic" }, status);
+    await settleAssistantFetch();
+    verify(expected, count);
+  }
+  const fallback = "Reply could not be saved. Your draft has been retained.";
+  for (const fail of [
+    (request) => request.raw("<html>private proxy diagnostic</html>", 502),
+    (request) => request.raw("private malformed JSON", 200),
+    (request) => request.fail(new Error("private transport diagnostic")),
+  ]) {
+    const count = h.pending.length + 1;
+    h.publish().onClick();
+    fail(h.pending.at(-1));
+    await settleAssistantFetch();
+    verify(fallback, count);
+  }
+  h.publish().onClick();
+  h.pending.at(-1).finish({ ok: true, status: "answered", ticketId: 2 });
+  await settleAssistantFetch();
+  verify("Reply could not be confirmed. Your draft has been retained.", 11);
+  h.publish().onClick();
+  assert.deepEqual(h.pending.at(-1).body, { reply: draft });
+  h.pending.at(-1).finish({ ok: true, status: "answered", ticketId: 1 });
+  await settleAssistantFetch();
+  assert.equal(h.dialog().open, false);
+  assert.equal(h.summary().children.join(""), "Showing 1 of 2 loaded tickets");
 });
