@@ -1156,6 +1156,56 @@ test("assistant escalation releases its lock after a rejected request", async ()
   assert.equal(harness.stored.length, 1);
 });
 
+test("assistant escalation localizes safe failures without leaking diagnostics or losing drafts", async () => {
+  for (const [language, question] of [
+    ["en", "Please help with my report"],
+    ["ar", "أحتاج مساعدة بشأن التقرير"],
+  ]) {
+    const h = assistantHarness();
+    const asking = h.ask(question);
+    h.pending.at(-1).finish({ answered: false, confidence: 0, language });
+    await asking;
+    const arabic = language === "ar";
+    const fallback = arabic ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
+    const limited = arabic ? "تم تجاوز حد طلبات الدعم، يرجى الانتظار قبل إعادة المحاولة." : "Too many support requests. Please wait before trying again.";
+    const cases = [
+      [(r) => r.finish({ error: "Please enter a valid name." }, 400), arabic ? "يرجى إدخال اسم صالح." : "Please enter a valid name."],
+      [(r) => r.finish({ error: "Please enter a valid email address." }, 400), arabic ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
+      [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), arabic ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters."],
+      [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
+      [(r) => r.finish({ error: "Please enter a valid name." }, 503), fallback],
+      [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 502 })), fallback],
+      [(r) => r.finishResponse(new Response("private malformed body", { status: 201 })), fallback],
+      [(r) => r.fail(new Error("private transport diagnostic")), fallback],
+      [(r) => r.finish({ error: "private rate diagnostic" }, 429), limited],
+      [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 429 })), limited],
+      [(r) => r.finish({ reference: "invalid", accessKey: "a".repeat(36), status: "open" }, 201), fallback],
+    ];
+    const find = (predicate) => findAssistantElement(h.render(), predicate);
+    const form = () => find((node) => node.type === "form" && node.props.className.includes("space-y-3"));
+    const draft = () => find((node) => node.props.maxLength === 2000);
+    const edited = question + "!";
+    draft().props.onChange({ target: { value: edited } });
+    for (const [finish, expected] of cases) {
+      const send = form().props.onSubmit({ preventDefault() {} });
+      finish(h.pending.at(-1));
+      await send;
+      assert.equal(find((node) => node.props.role === "alert").props.children, expected);
+      assert.equal(form().props["aria-busy"], false);
+      assert.equal(draft().props.value, edited);
+      assert.equal(h.stored.length, 0);
+    }
+    assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, cases.length);
+    const retry = form().props.onSubmit({ preventDefault() {} });
+    assert.equal(h.pending.at(-1).body.question, edited);
+    h.pending.at(-1).finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "a".repeat(36), status: "open" }, 201);
+    await retry;
+    assert.equal(h.stored.length, 1);
+    assert.equal(find((node) => node.props.role === "alert"), undefined);
+    assert.equal(form(), undefined);
+  }
+});
+
 test("completed escalation does not dismiss a newer unanswered question", async () => {
   const harness = assistantHarness();
   const question = harness.ask("أحتاج مساعدة بشأن التقرير");
