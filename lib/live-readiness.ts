@@ -228,12 +228,14 @@ function activeDocumentLanguage(html: string) {
 // and tag-like text inside another element's attribute or title is not metadata.
 // Canonical links use the same token boundaries as robots and description tags.
 // This is deliberately a bounded lexical check, not a complete HTML parser.
-function activeHeadTags(html: string, tagName: "meta" | "link") {
+function activeHeadTags(html: string, tagName: "meta" | "link" | "title") {
   const head = activeHeadHtml(html);
-  const tokens = /<title(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?<\/title\s*>|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const tokens = /<(title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>([\s\S]*?)<\/title\s*>|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   return Array.from(head.matchAll(tokens))
-    .filter((match) => match[1]?.toLowerCase() === tagName)
-    .map((match) => match[0]);
+    .filter((match) => tagName === "title"
+      ? match[1]?.toLowerCase() === "title"
+      : match[3]?.toLowerCase() === tagName)
+    .map((match) => tagName === "title" ? match[2] : match[0]);
 }
 
 // A meta description or Open Graph field is unambiguous only when a single
@@ -549,9 +551,10 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   // Only a single title in the active document head is an extractable SEO
   // signal. Body tags, commented examples and duplicate titles must not
   // inflate the score or influence discovered business context.
-  const titleTags = activeHeadHtml(html).match(/<title\b[^>]*>[\s\S]*?<\/title\s*>/gi) ?? [];
+  const titleTags = activeHeadTags(html, "title");
+  // Title is RCDATA: tag-like text inside it is literal, not nested markup.
   const title = titleTags.length === 1
-    ? plainText(titleTags[0].replace(/^<title\b[^>]*>/i, "").replace(/<\/title\s*>$/i, ""))
+    ? decodeHtmlEntities(titleTags[0]).replace(/\s+/g, " ").trim()
     : "";
   const description = metaContent(html, "description");
   const canonical = validatedCanonicalUrl(html, page.url);
