@@ -403,3 +403,28 @@ test("project rename never exposes internal fields for changed or unchanged labe
   }
   assert.equal(writes.length, before + 2);
 });
+
+test("project rename rejects raw edge controls and embedded C1 or line separators", async () => {
+  const before = writes.length;
+  for (const displayName of [
+    "\tNew name", "New name\n", "\rNew name", "New name\u0085",
+    "New\u009f name", "\u2028New name", "New\u2029name",
+  ]) {
+    const response = await POST(request(JSON.stringify({ ...validData, displayName })));
+    assert.equal(response.status, 400, JSON.stringify(displayName));
+    assert.deepEqual(await response.json(), { code: "invalid_request" });
+    assert.equal(writes.length, before);
+  }
+});
+
+test("a legacy malformed expected label can still be replaced by a clean multilingual name", async () => {
+  const before = writes.length;
+  const expectedName = "Old\u009f name";
+  const response = await POST(request(JSON.stringify({
+    ...validData, expectedName, displayName: "  مشروع می\u200cروم  ",
+  })));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).displayName, "مشروع می\u200cروم");
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(writes.at(-1), [{ userId: "owner" }, validData.projectId, expectedName, "مشروع می\u200cروم"]);
+});
