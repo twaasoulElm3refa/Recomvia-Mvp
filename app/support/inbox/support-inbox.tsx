@@ -67,6 +67,18 @@ function validateReply(reply: string): string | null {
   return null;
 }
 
+// Use only controlled messages: a proxy or transport error may contain private diagnostics.
+function replyFailureMessage(status: number): string {
+  switch (status) {
+    case 400: return "Check the reply and try again. Your draft has been retained.";
+    case 403:
+    case 404: return "The ticket or staff access could not be verified. Your draft has been retained.";
+    case 408: return "The request timed out. Your draft has been retained.";
+    case 413: return "Reply is too large to send. Please shorten it.";
+    default: return "Reply could not be saved. Your draft has been retained.";
+  }
+}
+
 export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket[] }) {
   const [tickets, setTickets] = useState(initialTickets);
   const [filter, setFilter] = useState<"open" | "answered" | "all">("open");
@@ -119,17 +131,18 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reply: reply.trim() }),
       });
+      if (!response.ok) {
+        setError(replyFailureMessage(response.status));
+        return;
+      }
       const data: unknown = await response.json();
       const confirmation = data && typeof data === "object" && !Array.isArray(data)
         ? data as Record<string, unknown> : null;
-      if (!response.ok) {
-        const message = confirmation?.error;
-        throw new Error(typeof message === "string" && message.trim() ? message : "Reply could not be saved.");
-      }
       // A generic 2xx response is not evidence that the reply was persisted.
       if (response.status !== 200 || confirmation?.ok !== true || confirmation.status !== "answered" ||
           confirmation.ticketId !== selected.id) {
-        throw new Error("Reply could not be confirmed. Your draft has been retained.");
+        setError("Reply could not be confirmed. Your draft has been retained.");
+        return;
       }
       const updated: SupportTicket = { ...selected, humanReply: reply.trim(), status: "answered", answeredAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
       setTickets((current) => current.map((ticket) => ticket.id === selected.id ? updated : ticket));
@@ -138,8 +151,8 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
       currentDraft.current = "";
       setSelected(null);
       setReply("");
-    } catch (caught) {
-      setError(caught instanceof Error ? caught.message : "Reply could not be saved.");
+    } catch {
+      setError(replyFailureMessage(0));
     } finally {
       replyInFlight.current = false;
       setSaving(false);
