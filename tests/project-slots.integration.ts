@@ -5,7 +5,7 @@ import { listProjectSlotsForUser, renameProjectSlot } from "../db/project-slots"
 import {
   ensureWorkspace, getMonitoringWorkspace, getScanForUser, getLatestScanForUser,
   getReportForUser, getLatestReportForUser, getLatestWebsiteReportForUser,
-  getLatestScanSummaryForUser, listScansForUser,
+  getLatestScanSummaryForUser, listScansForUser, listDashboardScansForUser,
 } from "../db/product";
 import { POST as rename } from "../app/api/projects/rename/route";
 
@@ -206,6 +206,7 @@ test("legacy inconsistent owner membership cannot expose another workspace or re
     assert.equal(await getLatestWebsiteReportForUser(userB.userId), null);
     assert.equal(await getLatestScanSummaryForUser(userB.userId), null);
     assert.deepEqual(await listScansForUser(userB.userId), []);
+    assert.deepEqual(await listDashboardScansForUser(userB.userId), []);
 
     // Legitimate owners and non-owner members keep access. Preserve the
     // inconsistent historical row for a separate, explicitly approved audit.
@@ -216,6 +217,7 @@ test("legacy inconsistent owner membership cannot expose another workspace or re
     assert.equal((await ensureWorkspace(viewer)).organizationId, organizationId);
     assert.equal((await getReportForUser(viewer.userId, "slot-scan-one"))?.scan.id, "slot-scan-one");
     assert.equal((await listScansForUser(viewer.userId))[0]?.id, "slot-scan-one");
+    assert.equal((await listDashboardScansForUser(viewer.userId))[0]?.id, "slot-scan-one");
     assert.equal(db.prepare("SELECT role FROM organization_members WHERE organization_id=? AND user_id=?")
       .get(organizationId, userB.userId)?.role, "owner");
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 1);
@@ -265,6 +267,49 @@ test("project slot reads and label writes recheck ownership after workspace reso
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 1);
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM subscription_projects").get()?.total, 3);
     assert.equal(db.prepare("SELECT COUNT(*) AS total FROM scans").get()?.total, 1);
+  } finally {
+    db.close();
+  }
+});
+
+
+test("dashboard history uses one bounded query and preserves authorized legacy and pending rows", async () => {
+  const db = createFixture();
+  try {
+    seedProjects(db);
+    db.exec(`
+      UPDATE scans SET created_at='2026-11-01 12:00:00', readiness_score=77 WHERE id='slot-scan-one';
+      INSERT INTO analysis_targets (id,organization_id,target_key,kind,input,display_name)
+        VALUES ('history-target','org-target-test-a','history-target','brand','Example','Example');
+      INSERT INTO scans
+        (id,organization_id,target_id,requested_by_user_id,scan_kind,methodology_version,
+         language,country,source_url,cache_key,status,created_at)
+      VALUES ('history-pending','org-target-test-a','history-target','target-test-a','entity_visibility',
+        'entity-visibility-v1','en','Global','','pending-cache','awaiting_identity','2026-11-02 12:00:00');
+    `);
+    const runtime = state.env.DB as { prepare: (query: string) => unknown };
+    const prepare = runtime.prepare.bind(runtime);
+    const queries: string[] = [];
+    runtime.prepare = (query: string) => {
+      queries.push(query);
+      return prepare(query);
+    };
+    const rows = await listDashboardScansForUser(userA.userId);
+    assert.equal(queries.length, 1);
+    assert.doesNotMatch(queries[0], /scan_findings|category_scores/i);
+    assert.deepEqual(rows.map((row) => row.id), ["history-pending", "slot-scan-one"]);
+    assert.deepEqual(rows[0].target, { kind: "brand", name: "Example" });
+    assert.equal(rows[0].status, "awaiting_identity");
+    assert.equal(rows[1].target, null);
+    assert.equal(rows[1].readinessScore, 77);
+    for (const row of rows) assert.deepEqual(Object.keys(row).sort(), [
+      "actualVisibilityScore", "createdAt", "displayName", "id", "readinessScore", "status", "target",
+    ]);
+    assert.deepEqual((await listDashboardScansForUser(userA.userId, 1)).map((row) => row.id), ["history-pending"]);
+    assert.deepEqual(await listDashboardScansForUser(userB.userId), []);
+    const full = await listScansForUser(userA.userId);
+    assert.equal(full.length, 2);
+    assert.ok("categoryScores" in full[0], "public summary contract is unchanged");
   } finally {
     db.close();
   }
