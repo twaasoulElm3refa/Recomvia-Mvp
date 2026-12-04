@@ -607,10 +607,11 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
   const fakeFetch = (url, options) => {
     assert.equal(url, "/api/support/tickets");
     assert.equal(options.method, "POST");
-    return new Promise((resolve) => pending.push({
+    return new Promise((resolve, reject) => pending.push({
       body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy,
       finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
       finishRaw: (body, status) => resolve(new Response(body, { status })),
+      fail: (error) => reject(error),
     }));
   };
   new Function("require", "module", "exports", "fetch", "window", js)((id) => {
@@ -783,6 +784,40 @@ test("contact form explains rate limits in either language and preserves drafts 
     const retry = render().props.onSubmit(event);
     assert.equal(pending.length, 3);
     pending[2].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await retry;
+    assert.equal(stored.length, 1);
+  }
+});
+
+test("contact errors localize known validation and never expose upstream or transport diagnostics", async () => {
+  for (const locale of ["ar", "en"]) {
+    const { render, pending, stored, editMessage } = contactHarness({ locale });
+    const draft = locale === "ar" ? "رسالة دعم صالحة" : "A valid support message";
+    editMessage(draft);
+    const fallback = locale === "ar" ? "تعذر إرسال رسالتك." : "Your message could not be sent.";
+    const cases = [
+      [(r) => r.finish({ error: "Please enter a valid name." }, 400), locale === "ar" ? "يرجى إدخال اسم صالح." : "Please enter a valid name."],
+      [(r) => r.finish({ error: "Please enter a valid email address." }, 400), locale === "ar" ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
+      [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), locale === "ar" ? "يرجى التحقق من طول الرسالة والأحرف المستخدمة." : "Please check your message length and characters."],
+      [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
+      [(r) => r.finish({ error: "Please enter a valid name." }, 503), fallback],
+      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 502), fallback],
+      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 201), fallback],
+      [(r) => r.fail(new Error("private transport diagnostic")), fallback],
+    ];
+    for (const [finish, expected] of cases) {
+      const sent = render().props.onSubmit({ preventDefault() {} });
+      finish(pending.at(-1));
+      await sent;
+      const tree = render();
+      assert.equal(findAssistantElement(tree, (node) => node.props.role === "alert").props.children, expected);
+      assert.equal(tree.props["aria-busy"], false);
+      assert.equal(findAssistantElement(tree, (node) => node.props.maxLength === 1800).props.value, draft);
+      assert.equal(stored.length, 0);
+    }
+    assert.equal(pending.length, cases.length, "no automatic retries");
+    const retry = render().props.onSubmit({ preventDefault() {} });
+    pending.at(-1).finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "a".repeat(36), status: "open" });
     await retry;
     assert.equal(stored.length, 1);
   }
