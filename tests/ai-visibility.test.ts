@@ -1474,6 +1474,29 @@ test("advanced intent rates use planned slots and exclude duplicate, rogue and m
   ]);
 });
 
+test("historical comparison basis distinguishes identity and question metadata changes", async () => {
+  const target: AnalysisTarget = { kind: "brand", input: "Northstar", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: ["Northstar Analytics"], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const prompt: IntentPrompt = { id: "p1", intent: "recommendation", question: "Which analytics tools?", language: "en", country: "Global" };
+  const input = { target, policy: analysisPolicy("growth"), models: ["test/first"], prompts: [prompt], runs: [], pages: [] };
+  const original = await buildAnalysisInsights(input);
+  const repeated = await buildAnalysisInsights({ ...input, target: { ...target, aliases: [...target.aliases] }, prompts: [{ ...prompt }] });
+  assert.equal(repeated.basisKey, original.basisKey);
+  for (const changed of [
+    { ...input, target: { ...target, aliases: ["Another brand alias"] } },
+    { ...input, target: { ...target, websiteUrl: "https://other.example/" } },
+    { ...input, target: { ...target, websiteUrl: null } },
+    { ...input, prompts: [{ ...prompt, intent: "comparison" as const }] },
+    { ...input, prompts: [{ ...prompt, language: "ar" }] },
+    { ...input, prompts: [{ ...prompt, country: "Saudi Arabia" }] },
+  ]) {
+    assert.notEqual((await buildAnalysisInsights(changed)).basisKey, original.basisKey);
+  }
+  const oldBasis = JSON.stringify([input.policy.version, input.models, target.kind, target.name, target.language, target.country, [[prompt.id, prompt.question]]]);
+  const oldDigest = await crypto.subtle.digest("SHA-256", new TextEncoder().encode(oldBasis));
+  const oldKey = Array.from(new Uint8Array(oldDigest), (byte) => byte.toString(16).padStart(2, "0")).join("");
+  assert.notEqual(original.basisKey, oldKey, "legacy incomplete fingerprints must not establish comparability");
+});
+
 test("mismatched measurement intent cannot establish coverage or report evidence", async () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
   const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
