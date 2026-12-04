@@ -888,14 +888,17 @@ test("assistant sends only the source path and origin-only referrers for private
   ]);
 });
 
-test("contact submissions use an origin-only referrer without changing the support payload", async () => {
-  const h = contactHarness();
-  const submitted = h.render().props.onSubmit({ preventDefault() {} });
-  assert.equal(h.pending[0].referrerPolicy, "origin");
-  assert.equal(h.pending[0].body.pageUrl, "/contact");
-  h.pending[0].finish({ reference: "RCV-PRIVATE-ABCDEF", accessKey: "a".repeat(36), status: "open" });
-  await submitted;
-  assert.equal(h.stored.length, 1);
+test("contact submissions preserve their canonical language source with an origin-only referrer", async () => {
+  for (const locale of ["ar", "en"]) {
+    const h = contactHarness({ locale });
+    const submitted = h.render().props.onSubmit({ preventDefault() {} });
+    assert.equal(h.pending[0].referrerPolicy, "origin");
+    assert.equal(h.pending[0].body.pageUrl, locale === "ar" ? "/ar/contact" : "/contact");
+    assert.equal(h.pending[0].body.question, "[Product & sales] A valid support message");
+    h.pending[0].finish({ reference: "RCV-PRIVATE-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await submitted;
+    assert.equal(h.stored.length, 1);
+  }
 });
 
 test("assistant does not restore an old ticket after a newer ticket is created", async () => {

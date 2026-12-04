@@ -78,7 +78,7 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
         headers: { "Content-Type": "application/json" },
         // Keep query parameters out of the Referer while retaining the POST Origin.
         referrerPolicy: "origin",
-        body: JSON.stringify({ name, email, question, pageUrl: "/contact", companyWebsite }),
+        body: JSON.stringify({ name, email, question, pageUrl: locale === "ar" ? "/ar/contact" : "/contact", companyWebsite }),
       });
       const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
       if (!response.ok) {
