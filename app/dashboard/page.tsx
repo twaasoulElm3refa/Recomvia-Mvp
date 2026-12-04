@@ -1,6 +1,6 @@
 import type { Metadata } from "next";
 import { requireAuthenticatedUser } from "@/app/auth";
-import { getLatestScanSummaryForUser, listScansForUser, getEntitlementForUser } from "@/db/product";
+import { getLatestScanSummaryForUser, listDashboardScansForUser, getEntitlementForUser } from "@/db/product";
 import { DashboardContent } from "./dashboard-content";
 import { listMonitoringSchedulesForUser } from "@/db/monitoring-controls";
 import { listProjectSlotsForUser } from "@/db/project-slots";
@@ -14,7 +14,7 @@ export default async function DashboardPage() {
   const user = await requireAuthenticatedUser();
   const [latest, scans, entitlement, monitoringSchedules] = await Promise.all([
     getLatestScanSummaryForUser(user.userId),
-    listScansForUser(user.userId),
+    listDashboardScansForUser(user.userId),
     getEntitlementForUser(user),
     listMonitoringSchedulesForUser(user.userId),
   ]);
