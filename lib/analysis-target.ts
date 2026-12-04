@@ -177,6 +177,18 @@ export function parseTargetDiscovery(
       raw.kind !== input.kind
     )
       continue;
+    // Provider-generated selectors also enter later measurement prompts. Check
+    // the original and decoded values before trimming or truncation can hide
+    // controls. Reject the candidate rather than silently dropping an alias
+    // that is needed to keep unbranded measurements neutral.
+    const identityFields: unknown[] = [
+      raw.name, raw.category, raw.country,
+      ...(Array.isArray(raw.aliases) ? raw.aliases : []),
+    ];
+    if (identityFields.some((value) =>
+      typeof value === "string" &&
+      (UNSAFE_TARGET_TEXT.test(value) || UNSAFE_TARGET_TEXT.test(decodeHtmlEntities(value)))
+    )) continue;
     const name = short(raw.name, 160);
     const sources = [
       ...new Set<string>(
