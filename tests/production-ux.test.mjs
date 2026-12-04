@@ -3481,3 +3481,52 @@ test("staff reply never displays untrusted HTTP or transport diagnostics and ret
   assert.equal(h.dialog().open, false);
   assert.equal(h.summary().children.join(""), "Showing 1 of 2 loaded tickets");
 });
+
+
+test("dashboard history separates same-named target kinds and recovers when the selected target disappears", () => {
+  let selection = "";
+  const { DashboardContent } = load("app/dashboard/dashboard-content.tsx", {
+    ...mocks,
+    react: { ...React, useState: () => [selection, (value) => { selection = value; }] },
+    "@/hooks/use-site-locale": { useSiteLocale: () => locale },
+    "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
+    "./monitoring-controls": { MonitoringControls: () => null },
+    "./project-slot-controls": { ProjectSlotControls: () => null },
+  });
+  const row = (id, kind, name) => ({
+    id, target: { kind, name }, displayName: name, status: "completed",
+    createdAt: "2026-12-04 12:00:00", readinessScore: null, actualVisibilityScore: null,
+  });
+  const person = row("person-1", "person", "Example");
+  const brand = row("brand-1", "brand", "Example");
+  const topic = row("topic-1", "topic", "Example");
+  const legacy = { ...row("legacy-1", "website", "Example"), target: null };
+  const sameBrand = row("brand-2", "brand", "Example");
+  const rows = [person, brand, topic, legacy, sameBrand];
+  const render = (scans) => renderToStaticMarkup(React.createElement(DashboardContent, {
+    displayName: "Tester", latest: null, scans, entitlement: { planId: "free" },
+    monitoringSchedules: [], projectSlots: [],
+  }));
+  for (const lang of ["en", "ar"]) {
+    locale = lang;
+    selection = "";
+    const all = render(rows);
+    assert.equal((all.match(/<option/g) || []).length, 5, "one option for each kind plus all");
+    for (const text of lang === "en" ? ["Personal brand", "Brand", "Topic", "Website"] : ["علامة شخصية", "علامة", "موضوع", "موقع"]) {
+      assert.ok(all.includes("Example · " + text));
+    }
+    selection = JSON.stringify(["brand", "Example"]);
+    const filtered = render(rows);
+    assert.match(filtered, /href="\/report\?scan=brand-1"/);
+    assert.match(filtered, /href="\/report\?scan=brand-2"/);
+    assert.doesNotMatch(filtered, /href="\/report\?scan=(person-1|topic-1|legacy-1)"/);
+    assert.match(render([person, topic]), /href="\/report\?scan=person-1"/);
+    const one = render([legacy]);
+    assert.match(one, /href="\/report\?scan=legacy-1"/);
+    assert.doesNotMatch(one, /<select/);
+    selection = JSON.stringify(["website", "Example"]);
+    const legacyOnly = render(rows);
+    assert.match(legacyOnly, /href="\/report\?scan=legacy-1"/);
+    assert.doesNotMatch(legacyOnly, /href="\/report\?scan=(person-1|topic-1|brand-1|brand-2)"/);
+  }
+});
