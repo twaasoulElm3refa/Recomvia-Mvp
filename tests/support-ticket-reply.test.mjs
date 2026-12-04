@@ -457,3 +457,24 @@ test("staff reply rejects non-string selectors without reading or writing", asyn
     assert.equal(writes.length, before);
   }
 });
+
+
+test("staff replies reject raw boundary controls and C1 controls before persistence", async () => {
+  const before = writes.length;
+  const validText = "شكرًا لتواصلك معنا.";
+  for (const control of ["\u000b", "\u000c", "\u0085", "\u009f", "\u2028", "\u2029", "\ufeff"]) {
+    for (const reply of [control + validText, validText + control, "Hello" + control + " there"]) {
+      const response = await POST(request(JSON.stringify({ reply })), context());
+      assert.equal(response.status, 400, JSON.stringify(reply));
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(writes.length, before);
+    }
+  }
+
+  const reply = "شكرًا لتواصلك معنا.\nمی\u200cتوانیم\tمساعدتك.";
+  const response = await POST(request(JSON.stringify({ reply: "  " + reply + "  " })), context());
+  assert.equal(response.status, 200);
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
+});
