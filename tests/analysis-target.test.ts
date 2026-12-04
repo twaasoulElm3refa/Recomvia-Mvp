@@ -270,6 +270,33 @@ test("resolution requires citations returned by the API, not invented links in m
   );
 });
 
+test("provider identity selectors reject raw and escaped controls before measurement", () => {
+  for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;"]) {
+    for (const field of ["name", "category", "country", "aliases"]) {
+      const value = "Ada" + control + " Example";
+      const malformed = { ...candidate(), [field]: field === "aliases" ? ["Valid alias", value] : value };
+      const provider = response(JSON.stringify({ status: "resolved", candidates: [malformed] }));
+      const result = parseTargetDiscovery(provider, input);
+      assert.equal(result.status, "unresolved", JSON.stringify({ control, field }));
+      assert.deepEqual(result.candidates, []);
+      assert.equal(result.response, provider, "retain provider accounting");
+    }
+  }
+  const valid = { ...candidate("عُمَر مثال"), aliases: ["می\u200cروم", "Omar&nbsp;Example"], country: "المملكة العربية السعودية" };
+  const clean = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [valid] })), input,
+  );
+  assert.equal(clean.status, "resolved");
+  assert.equal(clean.candidates[0].name, valid.name);
+  assert.deepEqual(clean.candidates[0].aliases, valid.aliases);
+  const mixed = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [{ ...candidate(), name: "Ada&#8238; Example" }, valid] })), input,
+  );
+  assert.equal(mixed.status, "ambiguous");
+  assert.equal(mixed.candidates.length, 1);
+  assert.equal(mixed.candidates[0].name, valid.name);
+});
+
 test("entity discovery rejects leftover candidates when provider status is unresolved or invalid", () => {
   for (const kind of ["auto", "person", "brand"] as const) {
     const request = { ...input, kind };
