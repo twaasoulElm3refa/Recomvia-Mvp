@@ -117,3 +117,26 @@ test("warm knowledge indexes preserve results across languages and unrelated que
     }
   }
 });
+
+test("fix FAQ and assistant distinguish planning approval from live execution in both languages", () => {
+  for (const id of ["fix-types", "approval-rollback"]) {
+    const entry = faqEntries.find((item) => item.id === id);
+    assert.ok(entry, id);
+    for (const [question, locale, answer] of [
+      [entry.question, "en", entry.answer],
+      [entry.questionAr, "ar", entry.answerAr],
+    ] as const) {
+      const result = searchKnowledge(question);
+      assert.equal(result.answered, true);
+      assert.equal(result.sourceUrl, `${locale === "ar" ? "/ar" : ""}/faq#${id}`);
+      assert.equal(result.answer, answer);
+      assert.match(answer, locale === "ar" ? /للتخطيط فقط/ : /for planning only/);
+      if (id === "fix-types") {
+        assert.match(answer, locale === "ar" ? /لم يُفتح التنفيذ الحي أو شراء نقاط الإصلاح/ : /Live execution and Fix Credit purchases are not open/);
+      } else {
+        assert.match(answer, locale === "ar" ? /لا يمنح القبول إذنًا بالتنفيذ ولا يخصم نقاطًا/ : /acceptance does not authorize execution or charge credits/);
+        assert.match(answer, locale === "ar" ? /تنفيذ التغييرات على المواقع معطل/ : /live website changes are disabled/);
+      }
+    }
+  }
+});
