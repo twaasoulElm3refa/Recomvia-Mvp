@@ -1076,3 +1076,49 @@ test("monitoring skips invalid legacy owners but preserves legitimate non-owner 
     await releaseMonitoringJob(job, "monitor_failed");
   });
 });
+
+test("cached report outages are temporary and never repeat a saved measurement", async () => {
+  await setup("essential", async (db, requests) => {
+    const initial = await POST(request(person));
+    assert.equal(initial.status, 201);
+    const saved = db.prepare("SELECT id,status,error_message,completed_at FROM scans").get()!;
+    const beforeSchedule = db.prepare("SELECT * FROM monitoring_schedules").get();
+    const beforeCosts = count(db, "cost_ledger");
+    const beforeCalls = requests.length;
+    assert.equal(saved.status, "completed");
+    const fixture = state.env.DB as { prepare: (query: string) => unknown };
+    const original = fixture.prepare;
+    try {
+      for (const mode of ["throw", "missing"] as const) {
+        let reportReads = 0;
+        fixture.prepare = (query) => {
+          if (query.includes("AS actualVisibilityConfidence") && query.includes("WHERE s.id = ? AND m.user_id = ?")) {
+            reportReads++;
+            if (mode === "throw") throw new Error("private cached-report diagnostic");
+            return { bind: () => ({ first: async () => null }) };
+          }
+          return original.call(fixture, query);
+        };
+        const unavailable = await POST(request(person));
+        assert.equal(unavailable.status, 503, mode);
+        assert.equal(unavailable.headers.get("Cache-Control"), "no-store");
+        assert.deepEqual(await unavailable.json(), { code: "temporarily_unavailable" });
+        assert.equal(reportReads, 1);
+        assert.equal(requests.length, beforeCalls);
+        assert.equal(count(db, "cost_ledger"), beforeCosts);
+        assert.equal(count(db, "scans"), 1);
+        assert.deepEqual(db.prepare("SELECT id,status,error_message,completed_at FROM scans").get(), saved);
+        assert.deepEqual(db.prepare("SELECT * FROM monitoring_schedules").get(), beforeSchedule);
+      }
+    } finally {
+      fixture.prepare = original;
+    }
+    const recovered = await POST(request(person));
+    assert.equal(recovered.status, 200);
+    const body = await read(recovered);
+    assert.equal(body.cached, true);
+    assert.equal(body.scan.id, saved.id);
+    assert.equal(requests.length, beforeCalls);
+    assert.equal(count(db, "scans"), 1);
+  });
+});
