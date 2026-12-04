@@ -635,11 +635,47 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     refIndex = 0;
     return loadedModule.exports.ContactForm({ locale });
   };
-  return { render, pending, stored, writes, events };
+  const editMessage = (value) => {
+    const field = findAssistantElement(render(), (node) => node.props.maxLength === 1800);
+    assert.ok(field);
+    field.props.onChange({ target: { value } });
+  };
+  // Model an actual valid draft for tests that directly invoke onSubmit.
+  editMessage("A valid support message");
+  writes.length = 0;
+  return { render, pending, stored, writes, events, editMessage };
 }
 
+
+test("contact form rejects whitespace and short actual messages before sending prefixed tickets", async () => {
+  for (const locale of ["ar", "en"]) {
+    const { render, pending, stored, editMessage } = contactHarness({ locale });
+    const event = { preventDefault() {} };
+    for (const draft of ["", "          ", "\t  \n     ", "   short   ", "   مرحبا     "]) {
+      editMessage(draft);
+      await render().props.onSubmit(event);
+      assert.equal(pending.length, 0);
+      assert.equal(stored.length, 0);
+      const tree = render();
+      assert.equal(tree.props["aria-busy"], false);
+      const alert = findAssistantElement(tree, (node) => node.props.role === "alert");
+      assert.match(alert.props.children, locale === "ar" ? /10 أحرف/ : /at least 10 characters/);
+      const field = findAssistantElement(tree, (node) => node.props.maxLength === 1800);
+      assert.equal(field.props.value, draft);
+    }
+    const valid = locale === "ar" ? "رسالة دعم صالحة" : "0123456789";
+    editMessage("  " + valid + "  ");
+    const sent = render().props.onSubmit(event);
+    assert.equal(pending.length, 1);
+    assert.equal(pending[0].body.question, "[Product & sales] " + valid);
+    pending[0].finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await sent;
+    assert.equal(stored.length, 1);
+  }
+});
+
 test("contact form submits only once even before rerender and after success", async () => {
-  const { render, pending, stored } = contactHarness();
+  const { render, pending, stored, editMessage } = contactHarness();
   const submit = render().props.onSubmit;
   const event = { preventDefault() {} };
   const first = submit(event);
@@ -654,6 +690,7 @@ test("contact form submits only once even before rerender and after success", as
   const again = React.Children.toArray(success.props.children).find((child) => child.props?.onClick);
   assert.ok(again);
   again.props.onClick();
+  editMessage("Another valid support message");
   const second = render().props.onSubmit(event);
   assert.equal(pending.length, 2);
   pending[1].finish({ reference: "RCV-SECOND-ABCDEF", accessKey: "b".repeat(36), status: "open" });
@@ -664,7 +701,7 @@ test("contact form submits only once even before rerender and after success", as
 test("contact form confirms submission but warns when private tracking cannot be saved", async () => {
   for (const locale of ["ar", "en"]) {
     let blocked = true;
-    const { render, pending, stored, events } = contactHarness({ locale, storageFails: () => blocked });
+    const { render, pending, stored, events, editMessage } = contactHarness({ locale, storageFails: () => blocked });
     const event = { preventDefault() {} };
     const submit = render().props.onSubmit;
     const sent = submit(event);
@@ -682,6 +719,7 @@ test("contact form confirms submission but warns when private tracking cannot be
     blocked = false;
     const again = React.Children.toArray(success.props.children).find((child) => child.props?.onClick);
     again.props.onClick();
+    editMessage("Another valid support message");
     const next = render().props.onSubmit(event);
     pending[1].finish({ reference: "RCV-NEXT-ABCDEF", accessKey: "b".repeat(36), status: "open" });
     await next;
