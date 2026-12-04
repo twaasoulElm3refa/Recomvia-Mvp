@@ -340,6 +340,8 @@ export function KnowledgeAssistant() {
     escalationInFlight.current = true;
     setSending(true);
     setError("");
+    const arabicRequest = result.language === "ar" || /[\u0600-\u06ff]/.test(lastQuestion);
+    let failureMessage = arabicRequest ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
     try {
       const response = await fetch("/api/support/tickets", {
         method: "POST",
@@ -354,9 +356,27 @@ export function KnowledgeAssistant() {
           companyWebsite: honeypot,
         }),
       });
+      // Do not display arbitrary upstream errors or transport diagnostics.
+      if (response.status === 429) {
+        failureMessage = arabicRequest ? "تم تجاوز حد طلبات الدعم، يرجى الانتظار قبل إعادة المحاولة." : "Too many support requests. Please wait before trying again.";
+        throw new Error("Support rate limit");
+      }
       const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
       if (!response.ok) {
-        throw new Error(typeof data?.error === "string" && data.error ? data.error : "The request could not be sent.");
+        if (response.status === 400) {
+          switch (data?.error) {
+            case "Please enter a valid name.":
+              failureMessage = arabicRequest ? "يرجى إدخال اسم صالح." : "Please enter a valid name.";
+              break;
+            case "Please enter a valid email address.":
+              failureMessage = arabicRequest ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address.";
+              break;
+            case "Question must be between 10 and 2,000 characters.":
+              failureMessage = arabicRequest ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters.";
+              break;
+          }
+        }
+        throw new Error("Support request rejected");
       }
       // Accept only the server's actual creation contract. Malformed
       // credentials must never replace an existing private ticket or be saved.
@@ -390,9 +410,9 @@ export function KnowledgeAssistant() {
       }
       lastSubmittedQuestionRequest.current = questionRequestId;
       if (questionRequestId === latestQuestionRequest.current) setShowEscalation(false);
-    } catch (caught) {
+    } catch {
       if (questionRequestId === latestQuestionRequest.current) {
-        setError(caught instanceof Error ? caught.message : "The request could not be sent.");
+        setError(failureMessage);
       }
     } finally {
       escalationInFlight.current = false;
