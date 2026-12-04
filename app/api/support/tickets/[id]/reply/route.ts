@@ -95,7 +95,7 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
     return rejectUpload(request, "Invalid ticket.", 400);
   }
 
-  let reply = "";
+  let rawReply = "";
   try {
     const text = await readBoundedBody(request);
     if (text === BODY_TIMEOUT) return json({ error: "Request body timed out." }, 408);
@@ -105,14 +105,15 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
       return json({ error: "Invalid request body." }, 400);
     }
     const value = (payload as Record<string, unknown>).reply;
-    reply = typeof value === "string" ? value.trim() : "";
+    rawReply = typeof value === "string" ? value : "";
   } catch {
     return json({ error: "Invalid request body." }, 400);
   }
-  // Reject invisible control codes, direction marks and bidi overrides in replies shown to customers.
+  // Validate the original reply so trimming cannot erase forbidden boundary controls.
   // Keep normal tabs and line breaks for readable Arabic and English responses.
-  const unsafeReply = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/;
-  if (reply.length < 5 || reply.length > 4000 || unsafeReply.test(reply)) {
+  const unsafeReply = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+  const reply = rawReply.trim();
+  if (reply.length < 5 || reply.length > 4000 || unsafeReply.test(rawReply)) {
     return json({ error: "Reply must be between 5 and 4,000 characters." }, 400);
   }
 
