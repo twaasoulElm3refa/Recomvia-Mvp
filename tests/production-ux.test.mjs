@@ -3530,3 +3530,47 @@ test("dashboard history separates same-named target kinds and recovers when the 
     assert.doesNotMatch(legacyOnly, /href="\/report\?scan=(person-1|topic-1|brand-1|brand-2)"/);
   }
 });
+
+
+test("incomplete reports never offer a Starter purchase on locked tabs", () => {
+  let tab = "summary";
+  const { ReportContent } = load("app/report/report-content.tsx", {
+    ...mocks,
+    react: { ...React, useState: () => [tab, () => {}] },
+    "./analysis-insights-view": { AnalysisInsightsView: () => null },
+    "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
+    "@/app/components/safe-markdown": { SafeMarkdown: () => null },
+    "@/hooks/use-site-locale": { useSiteLocale: () => locale },
+    "@/lib/analysis-target": { safeSourceUrl: () => null },
+    "@/lib/answer-text": { normalizeDisplayText: (value) => value },
+    "@/lib/report-copy": load("lib/report-copy.ts", { "./plans": plans }),
+    "@/lib/report-print": { printReportHref: () => "/report/print" },
+  });
+  const render = (status) => renderToStaticMarkup(React.createElement(ReportContent, {
+    displayName: "Tester",
+    report: {
+      scan: {
+        id: "scan-1", displayName: "Example", status,
+        methodologyVersion: "entity-v1", language: "en", country: "US",
+        readinessScore: null, actualVisibilityScore: null,
+        categoryScores: {}, issueCount: 0, criticalCount: 0, engineRunCount: 0,
+      },
+      entitlement: { canViewStarterReport: false, canViewFullReport: false, reportLevel: "summary" },
+    },
+  }));
+  for (const lang of ["en", "ar"]) {
+    locale = lang;
+    for (const section of ["summary", "identity", "answers", "technical"]) {
+      tab = section;
+      for (const status of ["running", "failed", "awaiting_identity", "needs_clarification"]) {
+        const html = render(status);
+        assert.doesNotMatch(html, /href="\/subscriptions\?/);
+        assert.ok(html.includes(lang === "ar" ? "لا يمكن فتح تقرير غير مكتمل عبر Starter." : "An incomplete analysis cannot be unlocked with Starter."));
+        if (status === "awaiting_identity") assert.match(html, /href="\/\?resume=scan-1"/);
+      }
+      const completed = render("completed");
+      assert.match(completed, /href="\/subscriptions\?flow=starter&amp;scan=scan-1"/);
+      assert.match(completed, /href="\/subscriptions\?plan=essential"/);
+    }
+  }
+});
