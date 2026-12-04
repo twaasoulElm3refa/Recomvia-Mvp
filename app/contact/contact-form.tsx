@@ -13,13 +13,13 @@ const ticketStorageKey = "recomvia-support-ticket";
 
 const copy = {
   en: {
-    failed: "Your message could not be sent.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
+    failed: "Your message could not be sent.", shortMessage: "Please enter at least 10 characters in your message.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
     trackingUnavailable: "Your message was sent, but this browser could not save the private tracking credentials. You may not be able to retrieve the reply here. Keep the reference below and do not send the same message again.",
     name: "Name", namePlaceholder: "Your name", email: "Email", topic: "Topic", message: "Message", messagePlaceholder: "Tell us what you need", website: "Company website", sending: "Sending…", send: "Send to our team", privacy: "A private tracking reference is created for every message. No public conversation is created.",
     categories: [["Product & sales", "Product & sales"], ["Technical support", "Technical support"], ["Expert services", "Expert services"], ["Partnerships & media", "Partnerships & media"]],
   },
   ar: {
-    failed: "تعذر إرسال رسالتك.", successTitle: "وصلت رسالتك إلى فريقنا", successText: "أُنشئت تذكرة لخدمة العملاء، ويمكنك متابعة الرد البشري من خلال مساعد Recomvia في هذا المتصفح.", again: "إرسال رسالة أخرى",
+    failed: "تعذر إرسال رسالتك.", shortMessage: "يرجى كتابة رسالة لا تقل عن 10 أحرف.", successTitle: "وصلت رسالتك إلى فريقنا", successText: "أُنشئت تذكرة لخدمة العملاء، ويمكنك متابعة الرد البشري من خلال مساعد Recomvia في هذا المتصفح.", again: "إرسال رسالة أخرى",
     trackingUnavailable: "أُرسلت رسالتك، لكن هذا المتصفح لم يتمكن من حفظ بيانات المتابعة الخاصة. قد لا تتمكن من استرجاع الرد هنا. احتفظ بالرقم أدناه ولا تُرسل الرسالة نفسها مرة أخرى.",
     name: "الاسم", namePlaceholder: "اكتب اسمك", email: "البريد الإلكتروني", topic: "الموضوع", message: "الرسالة", messagePlaceholder: "اكتب ما تحتاج إليه", website: "موقع الشركة", sending: "جارٍ الإرسال…", send: "إرسال إلى فريقنا", privacy: "يُنشأ رقم متابعة خاص لكل رسالة، ولا تُنشأ أي محادثة عامة.",
     categories: [["Product & sales", "المنتج والمبيعات"], ["Technical support", "الدعم التقني"], ["Expert services", "خدمات الخبراء"], ["Partnerships & media", "الشراكات والإعلام"]],
@@ -61,11 +61,18 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
   async function submit(event: FormEvent) {
     event.preventDefault();
     if (submissionLocked.current) return;
+    // Validate the actual message before adding the category prefix; whitespace
+    // or a short draft must not become a ticket solely because of that prefix.
+    const cleanMessage = message.trim();
+    if (!interestText && cleanMessage.length < 10) {
+      setError(t.shortMessage);
+      return;
+    }
     submissionLocked.current = true;
     setSending(true);
     setError("");
     try {
-      const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${message.trim()}`;
+      const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${cleanMessage}`;
       const response = await fetch("/api/support/tickets", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
