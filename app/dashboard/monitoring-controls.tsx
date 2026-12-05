@@ -63,13 +63,16 @@ export function MonitoringControls({
         body: JSON.stringify({ scheduleId: schedule.id, action }),
         signal: controller.signal,
       }), deadline]);
-      const result: { scheduleId?: string; state?: "active" | "paused"; nextRunAt?: string; scanStarted?: boolean; code?: string } =
-        await Promise.race([response.json(), deadline]);
+      const payload: unknown = await Promise.race([response.json(), deadline]);
+      if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+        throw new Error("Invalid monitoring confirmation");
+      }
+      const result = payload as Record<string, unknown>;
       const expectedState: MonitoringScheduleSummary["state"] = action === "pause" ? "paused" : "active";
       // Never apply a confirmation for a different schedule to the selected row.
       if (!response.ok || result.scheduleId !== schedule.id || result.state !== expectedState ||
           !isSavedUtcDate(result.nextRunAt) || result.scanStarted !== false) {
-        throw new Error(result.code || "Monitoring update failed");
+        throw new Error("Monitoring update failed");
       }
       const nextRunAt = result.nextRunAt;
       if (current.current.source === initialSchedules && current.current.schedules.includes(schedule)) {
