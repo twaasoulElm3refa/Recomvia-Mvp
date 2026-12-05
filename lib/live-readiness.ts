@@ -327,15 +327,17 @@ function validatedCanonicalUrl(html: string, pageUrl: string) {
 // and inert containers may include copyable examples which crawlers never see
 // as structured data; searching raw HTML would award false SEO/entity points.
 function activeJsonLdScripts(html: string) {
-  const activeMarkup = html.replace(
-    /<!--[\s\S]*?-->|<(template|noscript|textarea|style)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    "",
-  );
-  return (activeMarkup.match(/<script\b[^>]*>[\s\S]*?<\/script\s*>/gi) ?? [])
-    .filter((script) => {
-      const opening = script.match(/^<script\b[^>]*>/i)?.[0] ?? "";
-      return decodeHtmlEntities(attributes(opening).type || "").trim().toLowerCase() === "application/ld+json";
-    });
+  // Consume complete opening tags and raw-text/RCDATA containers in document
+  // order. A script lookalike inside an attribute or title is not a script,
+  // and comment-like text inside JSON strings must not be stripped.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|(<(script|style|template|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][\w:-]*(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const scripts: string[] = [];
+  for (const match of html.matchAll(tokens)) {
+    if (match[2]?.toLowerCase() !== "script" || !match[4]) continue;
+    if (decodeHtmlEntities(attributes(match[1]).type || "").trim().toLowerCase() !== "application/ld+json") continue;
+    scripts.push(match[3]);
+  }
+  return scripts;
 }
 
 // Evaluate the crawled page's own URL against wildcard robots rules, not
@@ -580,7 +582,7 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
     return hasTypedJsonLdNode(node["@graph"], depth + 1);
   };
   const parsedJsonLd = jsonLdBlocks.flatMap((block) => {
-    const raw = block.replace(/^<script\b[^>]*>/i, "").replace(/<\/script\s*>$/i, "").trim();
+    const raw = block.trim();
     try {
       const data: unknown = JSON.parse(raw);
       if (hasTypedJsonLdNode(data)) return [data];
