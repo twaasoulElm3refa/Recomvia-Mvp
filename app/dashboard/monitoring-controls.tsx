@@ -45,14 +45,26 @@ export function MonitoringControls({
     inFlight.current = true;
     setBusyId(schedule.id);
     setError("");
+    const controller = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // One deadline for confirmation headers and body, even if abort is ignored.
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Monitoring confirmation deadline"));
+      }, 10_000);
+    });
     try {
-      const response = await fetch("/api/monitoring/control", {
+      const response = await Promise.race([fetch("/api/monitoring/control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ scheduleId: schedule.id, action }),
-      });
+        signal: controller.signal,
+      }), deadline]);
       const result: { scheduleId?: string; state?: "active" | "paused"; nextRunAt?: string; scanStarted?: boolean; code?: string } =
-        await response.json();
+        await Promise.race([response.json(), deadline]);
       const expectedState: MonitoringScheduleSummary["state"] = action === "pause" ? "paused" : "active";
       // Never apply a confirmation for a different schedule to the selected row.
       if (!response.ok || result.scheduleId !== schedule.id || result.state !== expectedState ||
@@ -68,8 +80,12 @@ export function MonitoringControls({
       }
       router.refresh();
     } catch {
-      setError(ar ? "تعذر تحديث حالة المتابعة. حاول مرة أخرى." : "Could not update monitoring. Please try again.");
+      setError(timedOut
+        ? (ar ? "انتهت مهلة التأكيد. ربما تغيرت حالة المتابعة بالفعل؛ حدّث الصفحة للتحقق قبل إعادة المحاولة."
+          : "Confirmation timed out. Monitoring may already have changed; refresh to verify before retrying.")
+        : (ar ? "تعذر تحديث حالة المتابعة. حاول مرة أخرى." : "Could not update monitoring. Please try again."));
     } finally {
+      clearTimeout(timer);
       inFlight.current = false;
       setBusyId(null);
     }
