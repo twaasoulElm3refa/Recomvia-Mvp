@@ -380,6 +380,12 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       setUrl(clean);
       setStatus("scanning");
       setScanResult(null);
+      // A fresh scan supersedes the previous identity prompt even if it fails.
+      // A confirmation retry, in contrast, still belongs to the same scan.
+      if (!choice) {
+        setPending(null);
+        setNeedsClarification(false);
+      }
       try {
         const response = await fetch("/api/scans", {
           method: "POST",
