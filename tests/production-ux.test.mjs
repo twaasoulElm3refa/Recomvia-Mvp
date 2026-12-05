@@ -3670,6 +3670,35 @@ test("manual and browser-tool scans share a single in-flight slot and release it
   }
 });
 
+test("a fresh analysis discards identity prompts from a previous analysis even on failure", async () => {
+  for (const language of ["en", "ar"]) {
+    for (const previousStatus of ["needs_confirmation", "needs_clarification"]) {
+      let tool;
+      const responses = [];
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => new Promise((resolve) => responses.push(resolve)));
+      const cleanup = h.register();
+      const first = tool.execute({ input: "Old brand" });
+      responses.shift()(Response.json({ status: previousStatus, scanId: "old-scan", candidates: [] }));
+      await first;
+      assert.equal(h.state[7]?.scanId ?? null, previousStatus === "needs_confirmation" ? "old-scan" : null);
+      assert.equal(h.state[8], previousStatus === "needs_clarification");
+
+      const next = tool.execute({ input: "New brand" });
+      assert.equal(h.state[7], null);
+      assert.equal(h.state[8], false);
+      responses.shift()(Response.json({ code: "engine_failed" }, { status: 503 }));
+      await assert.rejects(next, language === "ar" ? /غير متاح/ : /temporarily unavailable/);
+      assert.equal(h.state[1], "New brand");
+      assert.equal(h.state[7], null);
+      assert.equal(h.state[8], false);
+      assert.equal(h.state[2], "idle");
+      assert.equal(h.requests.length, 2);
+      cleanup();
+    }
+  }
+});
+
 test("optional scan tool registration failures never disable manual analysis", async () => {
   for (const reject of [
     () => { throw new Error("host unavailable"); },
