@@ -3574,3 +3574,78 @@ test("incomplete reports never offer a Starter purchase on locked tabs", () => {
     }
   }
 });
+
+
+test("ticket lookup deadline releases the status button and ignores late headers", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    const h = assistantHarness();
+    const reference = "RCV-TIMEOUT-ABCDEF";
+    await createAssistantTicket(h, reference);
+    const button = () => findAssistantElement(h.render(), (node) =>
+      node.props.variant === "outline" && typeof node.props.onClick === "function").props;
+    const stalled = startAssistantTicketCheck(h, reference);
+    t.mock.timers.tick(9_999);
+    assert.equal(stalled.signal.aborted, false);
+    assert.equal(button().disabled, true);
+    t.mock.timers.tick(1);
+    await settleAssistantFetch();
+    assert.equal(stalled.signal.aborted, true);
+    assert.equal(button().disabled, false);
+    assert.ok(findAssistantElement(h.render(), (node) => node.props.role === "alert"));
+    assert.equal(h.stored.length, 1);
+    assert.equal(h.pending.length, 3, "no automatic retry");
+    const retry = startAssistantTicketCheck(h, reference);
+    retry.finish({ publicId: reference, status: "answered", humanReply: "Verified reply", updatedAt: "2026-12-05 10:00:00" });
+    await settleAssistantFetch();
+    const writes = h.writes.length;
+    let bodyReads = 0;
+    stalled.finishResponse({ ok: true, status: 200, json: async () => {
+      bodyReads++;
+      return { publicId: reference, status: "answered", humanReply: "Late reply", updatedAt: "2026-12-05 11:00:00" };
+    } });
+    await settleAssistantFetch();
+    assert.equal(bodyReads, 0);
+    assert.equal(h.writes.length, writes);
+    assert.equal(h.stored.at(-1)[1].humanReply, "Verified reply");
+    t.mock.timers.tick(10_000);
+    assert.equal(retry.signal.aborted, false, "success clears its deadline");
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+test("a stalled ticket body cannot unlock or replace a newer ticket lookup", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  let finishBody;
+  const body = new Promise((resolve) => { finishBody = resolve; });
+  try {
+    const h = assistantHarness();
+    await createAssistantTicket(h, "RCV-OLD-ABCDEF");
+    const stalled = startAssistantTicketCheck(h, "RCV-OLD-ABCDEF");
+    let reads = 0;
+    stalled.finishResponse({ ok: true, status: 200, json: () => { reads++; return body; } });
+    await Promise.resolve();
+    assert.equal(reads, 1);
+    t.mock.timers.tick(9_999);
+    await createAssistantTicket(h, "RCV-NEW-ABCDEF");
+    const latest = startAssistantTicketCheck(h, "RCV-NEW-ABCDEF");
+    const writes = h.writes.length;
+    t.mock.timers.tick(1);
+    await settleAssistantFetch();
+    assert.equal(stalled.signal.aborted, true);
+    assert.equal(latest.signal.aborted, false);
+    assert.equal(h.writes.length, writes, "obsolete timeout cannot clear the active loading state");
+    latest.finish({ publicId: "RCV-NEW-ABCDEF", status: "answered", humanReply: "رد موثق", updatedAt: "2026-12-05 10:00:00" });
+    await settleAssistantFetch();
+    const after = h.writes.length;
+    finishBody({ publicId: "RCV-OLD-ABCDEF", status: "answered", humanReply: "Obsolete", updatedAt: "2026-12-05 11:00:00" });
+    await settleAssistantFetch();
+    assert.equal(h.writes.length, after);
+    assert.equal(h.stored.at(-1)[1].reference, "RCV-NEW-ABCDEF");
+    assert.equal(h.stored.at(-1)[1].humanReply, "رد موثق");
+  } finally {
+    finishBody();
+    t.mock.timers.reset();
+  }
+});
