@@ -1667,7 +1667,10 @@ test("HTTP 200 HTML placeholders cannot earn readiness points or trigger auxilia
     { label: "custom element prefix", html: "<html-example><head-example/><body-example/></html-example>", valid: false },
     { label: "nested inert template", html: "<template><template></template>" + validPage + "</template>", valid: false },
     { label: "unclosed comment", html: "<!-- " + validPage, valid: false },
-    { label: "title containing literal document example", html: "<title>" + validPage + "</title>", valid: false },
+    // RCDATA ends at the first matching end tag, so do not embed another </title> in the inert fixture.
+    { label: "title containing literal document example", html: "<title><html><head></head><body>Example</body></html></title>", valid: false },
+    { label: "real body after title closes", html: "<title><html>Example</title><body><h1>Real content</h1></body>", valid: true },
+    { label: "unclosed title containing literal document example", html: "<title><html><head></head><body>Example</body></html>", valid: false },
     { label: "closing tags alone", html: "</head></body></html>", valid: false },
     { label: "real document after inert example", html: '<template><template></template><html></html></template>' + validPage, valid: true },
     { label: "real HTML document", html: validPage, valid: true },
