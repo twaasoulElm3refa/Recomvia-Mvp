@@ -1300,8 +1300,9 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
   }).outputText;
   const loadedModule = { exports: {} };
   const fakeFetch = (url, options) => new Promise((resolve, reject) => pending.push({
-    url, body: JSON.parse(options.body),
+    url, body: JSON.parse(options.body), signal: options.signal,
     finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
+    finishResponse: (response) => resolve(response),
     raw: (body, status = 200) => resolve(new Response(body, { status })),
     fail: (error) => reject(error),
   }));
@@ -3697,6 +3698,58 @@ test("a stalled ticket body cannot unlock or replace a newer ticket lookup", asy
     assert.equal(h.stored.at(-1)[1].humanReply, "رد موثق");
   } finally {
     finishBody();
+    t.mock.timers.reset();
+  }
+});
+
+test("staff reply deadline preserves uncertain drafts and ignores late headers or body", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const stallBody of [false, true]) {
+      const h = staffReplyHarness();
+      h.ticketButton(0).onClick();
+      const draft = "رد واضح للعميل";
+      h.editor().onChange({ target: { value: draft } });
+      h.publish().onClick();
+      const stalled = h.pending[0];
+      const confirmation = { ok: true, status: "answered", ticketId: 1 };
+      let finishBody;
+      const body = new Promise((resolve) => { finishBody = resolve; });
+      let reads = 0;
+      const lateResponse = { ok: true, status: 200, json: () => { reads++; return body; } };
+      if (stallBody) {
+        stalled.finishResponse(lateResponse);
+        await settleAssistantFetch();
+        assert.equal(reads, 1);
+      }
+      t.mock.timers.tick(9_999);
+      assert.equal(stalled.signal.aborted, false);
+      assert.equal(h.editor().disabled, true);
+      t.mock.timers.tick(1);
+      await settleAssistantFetch();
+      assert.equal(stalled.signal.aborted, true);
+      assert.equal(h.editor().disabled, false);
+      assert.equal(h.editor().value, draft);
+      assert.match(h.element((node) => node.props.role === "alert").children, /may already have been saved/);
+      assert.equal(h.pending.length, 1, "no automatic retry");
+      assert.equal(h.dialog().open, true);
+      h.editor().onChange({ target: { value: "A revised staff reply" } });
+      h.publish().onClick();
+      const current = h.pending[1];
+      if (stallBody) finishBody(confirmation);
+      else stalled.finishResponse(lateResponse);
+      await settleAssistantFetch();
+      assert.equal(reads, stallBody ? 1 : 0);
+      assert.equal(h.editor().disabled, true);
+      assert.equal(h.dialog().open, true);
+      assert.equal(h.editor().value, "A revised staff reply");
+      current.finish(confirmation);
+      await settleAssistantFetch();
+      assert.equal(h.dialog().open, false);
+      t.mock.timers.tick(10_000);
+      assert.equal(current.signal.aborted, false, "success clears the deadline");
+    }
+  } finally {
     t.mock.timers.reset();
   }
 });
