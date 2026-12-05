@@ -560,6 +560,33 @@ function hasSitemapRootDocument(text: string) {
   return closing.test(remainder);
 }
 
+// Reject tag-shaped examples before spending auxiliary crawl requests.
+// Preserve support for explicit head/body markup without an html root and
+// for genuine documents served under an incorrect MIME type.
+function hasActiveDocumentMarkup(html: string, htmlMime: boolean) {
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|(<!doctype\s+html(?=[\s>])[^>]*>)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let templateDepth = 0;
+  let hasDocumentTag = false;
+  let hasHtmlMarker = false;
+  for (const match of html.matchAll(tokens)) {
+    const name = match[4]?.toLowerCase();
+    const closing = match[3] === "/";
+    if (name === "template") {
+      if (!closing) templateDepth += 1;
+      else if (templateDepth > 0) templateDepth -= 1;
+      continue;
+    }
+    if (templateDepth > 0) continue;
+    if (match[2]) hasHtmlMarker = true;
+    if (!closing && (name === "html" || name === "head" || name === "body")) {
+      hasDocumentTag = true;
+      if (name === "html") hasHtmlMarker = true;
+    }
+    if (hasDocumentTag && (htmlMime || hasHtmlMarker)) return true;
+  }
+  return false;
+}
+
 export async function runLiveReadinessScan(input: string, requiredOrigin?: string, usage: CrawlUsage = { requestCount: 0, bytesFetched: 0 }): Promise<LiveReadinessResult> {
   const source = normalizeWebsiteInput(input);
   const page = await fetchText(source, MAX_HTML_BYTES, "text/html,application/xhtml+xml;q=0.9,*/*;q=0.1", requiredOrigin, usage);
@@ -573,12 +600,7 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   // homepage contains a document. Reject empty/plain-text placeholders before
   // spending requests on robots.txt or sitemap.xml. Keep support for documents
   // with omitted optional <html> tags, but ignore inert markup examples.
-  const documentMarkup = page.text.replace(
-    /<!--[\s\S]*?-->|<(script|style|template|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    "",
-  );
-  if (!/<(?:html|head|body)\b/i.test(documentMarkup) ||
-      (!page.contentType.toLowerCase().includes("text/html") && !page.text.match(/<!doctype html|<html\b/i))) {
+  if (!hasActiveDocumentMarkup(page.text, page.contentType.toLowerCase().includes("text/html"))) {
     throw new Error("The address did not return an HTML webpage.");
   }
 
