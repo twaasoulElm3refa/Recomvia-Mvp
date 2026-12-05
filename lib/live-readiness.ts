@@ -176,8 +176,11 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
 
 function attributes(tag: string) {
   const output: Record<string, string> = {};
-  const pattern = /([:\w-]+)\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+))/g;
-  for (const match of tag.matchAll(pattern)) {
+  // Consume full attribute names, including framework prefixes and dots,
+  // and retain valueless attributes so a later duplicate cannot override them.
+  const opening = tag.replace(/^<[a-z][\w:-]*/i, "");
+  const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+  for (const match of opening.matchAll(pattern)) {
     const name = match[1].toLowerCase();
     // HTML tokenization retains the first attribute and ignores later duplicates.
     // Do not let a later value override an indexing or identity signal.
