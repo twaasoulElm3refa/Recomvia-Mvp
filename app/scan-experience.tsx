@@ -321,6 +321,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   const [needsSignIn, setNeedsSignIn] = useState(false);
   // A late saved-identity lookup must never replace newer user input.
   const resumeSuperseded = useRef(false);
+  // Manual submissions, identity choices and browser tools share one scan slot.
+  const scanInFlight = useRef(false);
   const t = text[locale];
   const rtl = locale === "ar";
   const blogRoot = rtl ? "/ar/blog" : "/blog";
@@ -366,6 +368,12 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     ) => {
       const clean = target.trim();
       if (clean.length < 2) throw new Error(text[locale].domainError);
+      if (scanInFlight.current) {
+        throw new Error(locale === "ar"
+          ? "يوجد تحليل جارٍ، انتظر اكتماله قبل بدء تحليل آخر."
+          : "An analysis is already running. Wait for it to finish before starting another.");
+      }
+      scanInFlight.current = true;
       resumeSuperseded.current = true;
       setError("");
       setNeedsSignIn(false);
@@ -492,6 +500,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       } catch (cause) {
         setStatus("idle");
         throw cause;
+      } finally {
+        scanInFlight.current = false;
       }
     },
     [locale, kind, clarification],
@@ -518,6 +528,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
 
   function submit(event: FormEvent) {
     event.preventDefault();
+    if (scanInFlight.current) return;
     startLiveScan(url).catch((cause) =>
       setError(cause instanceof Error ? cause.message : t.scanError),
     );
@@ -891,7 +902,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                         type="button"
                         disabled={status === "scanning"}
                         className="mt-3 rounded-xl bg-blue-600"
-                        onClick={() =>
+                        onClick={() => {
+                          if (scanInFlight.current) return;
                           startLiveScan(url, {
                             scanId: pending.scanId,
                             candidateId: candidate.id,
@@ -901,8 +913,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                                 ? cause.message
                                 : t.scanError,
                             ),
-                          )
-                        }
+                          );
+                        }}
                       >
                         {rtl
                           ? "هذا هو المقصود — تابع"
