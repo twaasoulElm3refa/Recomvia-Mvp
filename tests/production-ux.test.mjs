@@ -1907,6 +1907,12 @@ test("monitoring controls serialize actions and discard callbacks for a changed 
 test("monitoring controls reject inconsistent success payloads and allow deliberate retry", async () => {
   const h = monitoringControlHarness();
   for (const payload of [
+    null,
+    false,
+    42,
+    "paused",
+    [],
+    [{ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false }],
     { scheduleId: "two", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { scheduleId: "one", state: "active", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
