@@ -58,7 +58,7 @@ function formatDate(value: string) {
 function validateReply(reply: string): string | null {
   const value = reply.trim();
   if (value.length < 5 || value.length > 4000) return "Reply must be between 5 and 4,000 characters.";
-  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/.test(value)) {
+  if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(reply)) {
     return "Remove invisible control or direction characters from the reply.";
   }
   if (new TextEncoder().encode(JSON.stringify({ reply: value })).byteLength > 16_384) {
