@@ -1809,7 +1809,7 @@ test("project rename visibly disables save while refreshed permissions are revok
   assert.equal(h.pending.length, 0);
 });
 
-function monitoringControlHarness(canMonitor = true) {
+function monitoringControlHarness(canMonitor = true, language = "ar") {
   const state = [];
   const refs = [];
   const pending = [];
@@ -1837,13 +1837,15 @@ function monitoringControlHarness(canMonitor = true) {
     assert.equal(options.method, "POST");
     return new Promise((resolve) => pending.push({
       body: JSON.parse(options.body),
+      signal: options.signal,
+      finishResponse: resolve,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
   const controlMocks = {
     ...mocks, react: fakeReact,
     "next/navigation": { useRouter: () => ({ refresh: () => { refreshes++; } }) },
-    "@/hooks/use-site-locale": { useSiteLocale: () => "ar" },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     controlMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
@@ -1905,6 +1907,12 @@ test("monitoring controls serialize actions and discard callbacks for a changed 
 test("monitoring controls reject inconsistent success payloads and allow deliberate retry", async () => {
   const h = monitoringControlHarness();
   for (const payload of [
+    null,
+    false,
+    42,
+    "paused",
+    [],
+    [{ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false }],
     { scheduleId: "two", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
     { scheduleId: "one", state: "active", nextRunAt: "2026-11-27 00:00:00", scanStarted: false },
@@ -1952,7 +1960,7 @@ test("monitoring controls never request a resume without the plan entitlement", 
 });
 
 
-test("monitoring controls use refreshed schedules and reject stale callbacks after entitlement changes", () => {
+test("monitoring controls use refreshed schedules and reject stale callbacks after entitlement changes", async () => {
   const h = monitoringControlHarness();
   const stalePause = h.button(0).onClick;
   const staleResume = h.button(1).onClick;
@@ -1966,6 +1974,8 @@ test("monitoring controls use refreshed schedules and reject stale callbacks aft
   h.update((rows) => rows, true);
   h.button(0).onClick();
   assert.deepEqual(h.pending[0].body, { scheduleId: "one", action: "resume" });
+  h.pending[0].finish({ scheduleId: "one", state: "active", nextRunAt: "2026-11-28 00:00:00", scanStarted: false });
+  await settleAssistantFetch();
 });
 
 test("a late monitoring confirmation cannot replace a newer server snapshot", async () => {
@@ -1978,6 +1988,59 @@ test("a late monitoring confirmation cannot replace a newer server snapshot", as
   assert.equal(h.button(0).children, "إيقاف المتابعة");
   h.button(0).onClick();
   assert.deepEqual(h.pending[1].body, { scheduleId: "one", action: "pause" });
+  h.pending[1].finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-12-12 00:00:00", scanStarted: false });
+  await settleAssistantFetch();
+});
+
+test("monitoring confirmation deadline releases controls without retry or stale updates", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const language of ["ar", "en"]) {
+      for (const stallBody of [false, true]) {
+        const h = monitoringControlHarness(true, language);
+        const confirmation = { scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false };
+        h.button(0).onClick();
+        const stalled = h.pending[0];
+        let finishBody;
+        const body = new Promise((resolve) => { finishBody = resolve; });
+        let reads = 0;
+        const lateResponse = { ok: true, json: () => { reads++; return body; } };
+        if (stallBody) {
+          stalled.finishResponse(lateResponse);
+          await settleAssistantFetch();
+          assert.equal(reads, 1);
+        }
+        t.mock.timers.tick(9_999);
+        assert.equal(stalled.signal.aborted, false);
+        assert.equal(h.button(0).disabled, true);
+        t.mock.timers.tick(1);
+        await settleAssistantFetch();
+        assert.equal(stalled.signal.aborted, true);
+        assert.equal(h.button(0).disabled, false);
+        assert.equal(h.refreshes(), 0);
+        assert.equal(h.pending.length, 1, "no automatic retry");
+        const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+        assert.match(alert.props.children, language === "ar" ? /ربما تغيرت حالة المتابعة بالفعل/ : /may already have changed/);
+        h.button(0).onClick();
+        const current = h.pending[1];
+        if (stallBody) finishBody(confirmation);
+        else stalled.finishResponse(lateResponse);
+        await settleAssistantFetch();
+        assert.equal(reads, stallBody ? 1 : 0);
+        assert.equal(h.refreshes(), 0);
+        assert.equal(h.button(0).disabled, true);
+        current.finish(confirmation);
+        await settleAssistantFetch();
+        assert.equal(h.refreshes(), 1);
+        assert.equal(h.button(0).children, language === "ar" ? "استئناف المتابعة" : "Resume monitoring");
+        assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+        t.mock.timers.tick(10_000);
+        assert.equal(current.signal.aborted, false, "success clears the deadline");
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
 });
 
 function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext, language = "ar") {
