@@ -916,6 +916,9 @@ test("readiness uses only active same-origin body anchors for identity and page 
     { label: "quoted delimiter before href", body: '<a data-example="a > b" href="/about">About</a>', identity: 6, links: ["https://fixture.example/about"] },
     { label: "quoted delimiter inside href", body: '<a href="/about/a>b">About</a>', identity: 6, links: ["https://fixture.example/about/a%3Eb"] },
     { label: "fake anchor plus genuine Services", body: "<div data-example='" + fakeAbout + "'>Example</div>" + '<a href="/services">Services</a>', identity: 0, links: ["https://fixture.example/services"] },
+    { label: "framework href lookalike", body: '<a @href="/about">Example</a><a .href="/contact">Example</a>', identity: 0, links: [] },
+    { label: "prefixed href before real href", body: '<a data.href="/about" href="/services">Services</a>', identity: 0, links: ["https://fixture.example/services"] },
+    { label: "valueless first href suppresses later duplicate", body: '<a href HREF="/about">Example</a>', identity: 0, links: [] },
     { label: "real About", body: fakeAbout, identity: 6, links: ["https://fixture.example/about"] },
     { label: "relative Company", body: '<a href="./company/">Company</a>', identity: 6, links: ["https://fixture.example/company/"] },
     { label: "real Contact", body: '<a href="/contact">Contact</a>', identity: 6, links: ["https://fixture.example/contact"] },
@@ -1278,6 +1281,33 @@ test("readiness honors the first duplicate HTML attribute rather than the last",
         '<link rel="canonical" href="https://other.example/" HREF="/">' +
         '<script type="text/plain" TYPE="application/ld+json">{"@type":"Organization","name":"Fixture"}</script>',
       points: [0, 0, 0, 0, 0],
+    },
+    {
+      label: "prefixed attributes cannot manufacture readiness or block indexing",
+      root: '<html :lang="en" .lang="ar">',
+      head: '<meta @name="robots" content="noindex">' +
+        '<meta .name="description" content="Fake summary">' +
+        '<link rel="canonical" data.href="/">' +
+        '<script ?type="application/ld+json">{"@type":"Organization"}</script>',
+      points: [7, 0, 0, 0, 0],
+    },
+    {
+      label: "prefixed attributes cannot hide legitimate later attributes",
+      root: '<html .lang="invalid!" lang="ar">',
+      head: '<meta .name="other" name="robots" content="noindex">' +
+        '<meta @name="other" name="description" content="Useful summary">' +
+        '<link rel="canonical" .href="https://other.example/" href="/">' +
+        '<script ?type="text/plain" type="application/ld+json">{"@type":"Organization"}</script>',
+      points: [0, 4, 7, 5, 8],
+    },
+    {
+      label: "valueless first attributes suppress later duplicate values",
+      root: '<html lang LANG="en">',
+      head: '<meta name content="noindex" NAME="robots">' +
+        '<meta name="description" content CONTENT="Fake summary">' +
+        '<link rel="canonical" href HREF="/">' +
+        '<script type TYPE="application/ld+json">{"@type":"Organization"}</script>',
+      points: [7, 0, 0, 0, 0],
     },
     {
       label: "later values cannot hide legitimate readiness",
