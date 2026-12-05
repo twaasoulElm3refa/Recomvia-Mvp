@@ -622,7 +622,12 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   const sitemapHealthy = Boolean(sitemap && sitemap.status === 200 && hasSitemapRootDocument(sitemap.text));
   // Identity signals and extra-page crawl candidates must come from actual
   // body anchors, not commented-out links, scripts, templates or page examples.
-  const bodyAnchors = visibleBody.match(/<a\b[^>]*>/gi) ?? [];
+  // Consume whole opening tokens before examining their names. A literal
+  // anchor in another element's quoted attribute is not a navigation target.
+  const bodyTokens = /<title(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/title\s*>|$)|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const bodyAnchors = Array.from(visibleBody.matchAll(bodyTokens))
+    .filter((match) => match[1]?.toLowerCase() === "a")
+    .map((match) => match[0]);
   const hasIdentityLink = bodyAnchors.some((tag) => {
     const href = decodeHtmlEntities(attributes(tag).href || "");
     if (!href) return false;
