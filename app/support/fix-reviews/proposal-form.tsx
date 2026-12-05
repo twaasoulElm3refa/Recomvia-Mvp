@@ -48,16 +48,30 @@ export function FixProposalForm({ fixId, currentVersion }: { fixId: string; curr
     inFlight.current = true;
     setSending(true);
     setError("");
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/fix-proposals", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ fixId, scope, proposedText, rationale, rollbackPlan }),
+      const request = async () => {
+        const response = await fetch("/api/fix-proposals", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ fixId, scope, proposedText, rationale, rollbackPlan }),
+        });
+        if (controller.signal.aborted) throw new Error("Draft confirmation expired");
+        const payload: { proposal?: { fixId?: string; version?: number; scope?: string; proposedText?: string; rationale?: string; rollbackPlan?: string }; applied?: boolean; approved?: boolean; creditsCharged?: number } = await response.json();
+        return { status: response.status, payload };
+      };
+      const timeout = new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => {
+          controller.abort();
+          reject(new Error("Draft confirmation timed out"));
+        }, 10_000);
       });
-      const payload: { proposal?: { fixId?: string; version?: number; scope?: string; proposedText?: string; rationale?: string; rollbackPlan?: string }; applied?: boolean; approved?: boolean; creditsCharged?: number } = await response.json();
+      const { status, payload } = await Promise.race([request(), timeout]);
       const version = payload.proposal?.version;
       // Only a creation response echoing the submitted, normalized draft may clear it.
-      if (response.status !== 201 || payload.proposal?.fixId !== fixId ||
+      if (status !== 201 || payload.proposal?.fixId !== fixId ||
           payload.proposal.scope !== scope.trim() || payload.proposal.proposedText !== proposedText.trim() ||
           payload.proposal.rationale !== rationale.trim() || payload.proposal.rollbackPlan !== rollbackPlan.trim() ||
           typeof version !== "number" ||
@@ -73,8 +87,11 @@ export function FixProposalForm({ fixId, currentVersion }: { fixId: string; curr
       setRollbackPlan("");
       router.refresh();
     } catch {
-      setError("Could not save this proposal · تعذر حفظ المقترح");
+      setError(controller.signal.aborted
+        ? "Confirmation timed out. This draft may already have been saved; check the proposal history before retrying. · انتهت مهلة التأكيد، ربما حُفظ المقترح بالفعل؛ تحقق من سجل المقترحات قبل إعادة المحاولة."
+        : "Could not save this proposal · تعذر حفظ المقترح");
     } finally {
+      clearTimeout(deadline);
       inFlight.current = false;
       setSending(false);
     }
