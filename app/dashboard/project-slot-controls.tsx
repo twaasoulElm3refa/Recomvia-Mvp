@@ -76,18 +76,32 @@ export function ProjectSlotControls({
     inFlight.current = true;
     setSaving(true);
     setError("");
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/projects/rename", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({
-          projectId: project.id, expectedName: project.displayName, displayName: requestedName,
-        }),
+      const request = async () => {
+        const response = await fetch("/api/projects/rename", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({
+            projectId: project.id, expectedName: project.displayName, displayName: requestedName,
+          }),
+        });
+        if (controller.signal.aborted) throw new Error("rename_timeout");
+        const body: {
+          projectId?: string; displayName?: string; projectKeyUnchanged?: boolean;
+          quotasReset?: boolean; code?: string;
+        } = await response.json();
+        return { response, body };
+      };
+      const timeout = new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => {
+          controller.abort();
+          reject(new Error("rename_timeout"));
+        }, 10_000);
       });
-      const body: {
-        projectId?: string; displayName?: string; projectKeyUnchanged?: boolean;
-        quotasReset?: boolean; code?: string;
-      } = await response.json();
+      const { response, body } = await Promise.race([request(), timeout]);
       if (!response.ok || body.projectId !== project.id || body.displayName !== expectedDisplayName ||
           body.projectKeyUnchanged !== true || body.quotasReset !== false) {
         throw new Error(body.code || "rename_failed");
@@ -102,10 +116,13 @@ export function ProjectSlotControls({
       setEditing(null);
       router.refresh();
     } catch {
-      setError(ar
-        ? "تعذّر حفظ الاسم. قد يكون تغيّر في نافذة أخرى؛ حدّث الصفحة وحاول مجددًا."
-        : "Could not save the name. It may have changed in another tab; refresh and retry.");
+      setError(controller.signal.aborted
+        ? (ar ? "انتهت مهلة تأكيد الحفظ. ربما حُفظ الاسم بالفعل؛ حدّث الصفحة قبل إعادة المحاولة."
+          : "Save confirmation timed out. The name may already have been saved; refresh before retrying.")
+        : (ar ? "تعذّر حفظ الاسم. قد يكون تغيّر في نافذة أخرى؛ حدّث الصفحة وحاول مجددًا."
+          : "Could not save the name. It may have changed in another tab; refresh and retry."));
     } finally {
+      clearTimeout(deadline);
       inFlight.current = false;
       setSaving(false);
     }
