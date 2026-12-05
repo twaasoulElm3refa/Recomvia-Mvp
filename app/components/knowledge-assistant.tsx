@@ -437,20 +437,40 @@ export function KnowledgeAssistant() {
     setChecking(true);
     setTicketError("");
     let failure: "unavailable" | "not-found" = "unavailable";
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/support/tickets/status", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Keep URL parameters out of the Referer without suppressing the POST Origin.
-        referrerPolicy: "origin",
-        body: JSON.stringify({ reference: currentTicket.reference, accessKey: currentTicket.accessKey }),
+      // A read-only lookup must release the UI even when headers or the body
+      // stall. Late transport completions cannot update the ticket or storage.
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          reject(new Error("Ticket lookup deadline exceeded"));
+          controller.abort();
+        }, 10_000);
       });
+      const { response, data } = await Promise.race([
+        (async () => {
+          const response = await fetch("/api/support/tickets/status", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            // Keep URL parameters out of the Referer without suppressing the POST Origin.
+            referrerPolicy: "origin",
+            body: JSON.stringify({ reference: currentTicket.reference, accessKey: currentTicket.accessKey }),
+            signal: controller.signal,
+          });
+          controller.signal.throwIfAborted();
+          const data = response.ok
+            ? (await response.json()) as { publicId?: unknown; status?: unknown; humanReply?: unknown; updatedAt?: unknown } | null
+            : null;
+          return { response, data };
+        })(),
+        deadline,
+      ]);
       // Status codes, not arbitrary response bodies, determine public guidance.
       if (!response.ok) {
         if (response.status === 404) failure = "not-found";
         throw new Error("Ticket lookup rejected");
       }
-      const data = (await response.json()) as { publicId?: unknown; status?: unknown; humanReply?: unknown; updatedAt?: unknown } | null;
       if (requestId !== latestTicketStatusRequest.current) return;
       // Never replace a private reply with a malformed or unrelated response.
       if (response.status !== 200 || !data || data.publicId !== currentTicket.reference ||
@@ -494,6 +514,7 @@ export function KnowledgeAssistant() {
         setTicketError(failure);
       }
     } finally {
+      clearTimeout(timer);
       if (requestId === latestTicketStatusRequest.current) {
         ticketStatusInFlight.current = false;
         setChecking(false);
