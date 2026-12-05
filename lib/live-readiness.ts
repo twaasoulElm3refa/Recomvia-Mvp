@@ -269,12 +269,26 @@ function activeBodyHtml(html: string) {
 // Language is declared on the active document root, not in a copied HTML
 // example, commented markup or a tag inside the document body.
 function activeDocumentLanguage(html: string) {
-  const markup = html.replace(
-    /<!--[\s\S]*?-->|<(script|style|template|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    "",
-  );
-  const beforeContent = markup.split(/<(?:head|body)\b/i, 1)[0];
-  const rootTag = beforeContent.match(/<html\b[^>]*>/i)?.[0] ?? "";
+  // Consume whole tokens rather than cutting at a quoted delimiter or
+  // accepting a custom element whose name merely begins with "html".
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let templateDepth = 0;
+  let rootTag = "";
+  for (const match of html.matchAll(tokens)) {
+    const name = match[3]?.toLowerCase();
+    const closing = match[2] === "/";
+    if (name === "template") {
+      if (!closing) templateDepth += 1;
+      else if (templateDepth > 0) templateDepth -= 1;
+      continue;
+    }
+    if (templateDepth > 0 || !name || closing) continue;
+    if (name === "head" || name === "body") break;
+    if (name === "html") {
+      rootTag = match[0];
+      break;
+    }
+  }
   // Decode before trimming so encoded whitespace cannot masquerade as a language.
   // Reject clearly malformed tokens without restricting valid language, script,
   // region, extension or private-use subtags to a fixed locale catalog.
