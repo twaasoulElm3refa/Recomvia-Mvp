@@ -189,13 +189,41 @@ function attributes(tag: string) {
 // SEO meta tags count only when they are active elements in the real document
 // head. Comments and inert markup may contain examples that browsers ignore.
 function activeHeadHtml(html: string) {
-  const activeMarkup = html.replace(
-    /<!--[\s\S]*?-->|<(script|style|template|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    "",
-  );
-  // A head-like example after the body begins is not the document head.
-  // Match the first boundary rather than searching the whole body for a head.
-  return activeMarkup.match(/<body\b[^>]*>|<head\b[^>]*>([\s\S]*?)<\/head\s*>/i)?.[1] ?? "";
+  // Walk complete tokens, preserving title RCDATA but discarding inert
+  // examples. A quoted head/body boundary must not hide real directives.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let cursor = -1;
+  let templateDepth = 0;
+  const parts: string[] = [];
+  for (const match of html.matchAll(tokens)) {
+    const end = match.index + match[0].length;
+    const name = match[3]?.toLowerCase();
+    const closing = match[2] === "/";
+    if (name === "template") {
+      if (!closing) {
+        if (templateDepth === 0 && cursor >= 0) parts.push(html.slice(cursor, match.index));
+        templateDepth += 1;
+      } else if (templateDepth > 0 && --templateDepth === 0 && cursor >= 0) {
+        cursor = end;
+      }
+      continue;
+    }
+    if (templateDepth > 0) continue;
+    if (name === "body" && !closing) return "";
+    if (name === "head") {
+      if (closing && cursor >= 0) {
+        parts.push(html.slice(cursor, match.index));
+        return parts.join("");
+      }
+      if (!closing && cursor < 0) cursor = end;
+      continue;
+    }
+    if (!name && cursor >= 0 && match[1]?.toLowerCase() !== "title") {
+      parts.push(html.slice(cursor, match.index));
+      cursor = end;
+    }
+  }
+  return "";
 }
 
 // A heading contributes to readiness only if it appears in the rendered body.
