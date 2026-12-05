@@ -6,7 +6,7 @@ import {
   SITE_LOCALE_EVENT,
 } from "@/lib/site-locale";
 
-import { FormEvent, useCallback, useEffect, useMemo, useState } from "react";
+import { FormEvent, useCallback, useEffect, useMemo, useRef, useState } from "react";
 import { NavigationLink as Link } from "@/app/components/navigation-link";
 import {
   ArrowRight,
@@ -319,6 +319,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   } | null>(null);
   const [needsClarification, setNeedsClarification] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
+  // A late saved-identity lookup must never replace newer user input.
+  const resumeSuperseded = useRef(false);
   const t = text[locale];
   const rtl = locale === "ar";
   const blogRoot = rtl ? "/ar/blog" : "/blog";
@@ -364,6 +366,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     ) => {
       const clean = target.trim();
       if (clean.length < 2) throw new Error(text[locale].domainError);
+      resumeSuperseded.current = true;
       setError("");
       setNeedsSignIn(false);
       setUrl(clean);
@@ -566,9 +569,10 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
 
   useEffect(() => {
     const scanId = new URLSearchParams(window.location.search).get("resume");
-    if (!scanId) return;
+    if (!scanId || resumeSuperseded.current) return;
     let cancelled = false;
-    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { referrerPolicy: "origin" })
+    const controller = new AbortController();
+    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { referrerPolicy: "origin", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const data = (await response.json()) as {
@@ -581,7 +585,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
         };
         if (
           cancelled ||
-          data.scan?.status !== "awaiting_identity" ||
+          resumeSuperseded.current ||
+          data.scan?.id !== scanId ||
+          data.scan.status !== "awaiting_identity" ||
           !data.scan.targetInput
         )
           return;
@@ -596,6 +602,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       .catch(() => undefined);
     return () => {
       cancelled = true;
+      controller.abort();
     };
   }, []);
 
@@ -742,6 +749,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                       dir="auto"
                       value={url}
                       onChange={(event) => {
+                        resumeSuperseded.current = true;
                         setUrl(event.target.value);
                         setPending(null);
                         setNeedsClarification(false);
@@ -792,6 +800,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                     <select
                       value={kind}
                       onChange={(event) => {
+                        resumeSuperseded.current = true;
                         setKind(event.target.value as TargetInput["kind"]);
                         setPending(null);
                       }}
@@ -818,6 +827,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                       value={clarification}
                       maxLength={200}
                       onChange={(event) => {
+                        resumeSuperseded.current = true;
                         setClarification(event.target.value);
                         setPending(null);
                       }}
