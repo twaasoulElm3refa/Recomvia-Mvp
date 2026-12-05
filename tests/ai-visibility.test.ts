@@ -1480,6 +1480,15 @@ test("escaped reasoning delimiters do not leak into stored or displayed answers"
   assert.equal(result.estimatedCostMicros, 2_000);
 });
 
+test("nested reasoning wrappers cannot leak truncated outer reasoning", () => {
+  assert.equal(sanitizeProviderAnswer("<think>outer <think>inner</think> Northstar"), "");
+  assert.equal(sanitizeProviderAnswer("Useful answer.<think>outer <think>inner</think> hidden"), "Useful answer.");
+  assert.equal(sanitizeProviderAnswer("&lt;think&gt;outer <think>inner</think> hidden&lt;/think&gt;Visible"), "Visible");
+  assert.equal(sanitizeProviderAnswer("Before<think>outer<think>inner</think>hidden</think>After"), "Before\nAfter");
+  assert.equal(sanitizeProviderAnswer("Hidden without opening</think>Visible"), "Visible");
+  assert.equal(sanitizeProviderAnswer("A <think-tank>research group</think-tank>"), "A <think-tank>research group</think-tank>");
+});
+
 test("interrupted nonempty provider answers never count as visibility evidence", async () => {
   for (const reason of ["length", "content_filter", "error", "tool_calls", "function_call"]) {
     let calls = 0;
