@@ -342,26 +342,48 @@ export function KnowledgeAssistant() {
     setError("");
     const arabicRequest = result.language === "ar" || /[\u0600-\u06ff]/.test(lastQuestion);
     let failureMessage = arabicRequest ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
+    const controller = new AbortController();
+    let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/support/tickets", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        // Keep URL parameters out of the Referer without suppressing the POST Origin.
-        referrerPolicy: "origin",
-        body: JSON.stringify({
-          name,
-          email,
-          question: supportQuestion,
-          pageUrl: window.location.pathname,
-          companyWebsite: honeypot,
-        }),
+      // A timeout cannot prove that the server did not create the ticket.
+      // Bound both headers and body without automatically submitting again.
+      const deadline = new Promise<never>((_, reject) => {
+        timer = setTimeout(() => {
+          failureMessage = arabicRequest
+            ? "انتهت مهلة تأكيد طلب الدعم. ربما تم تسجيله بالفعل؛ تحقق قبل إعادة الإرسال."
+            : "Support confirmation timed out. Your request may already have been saved; check before resending.";
+          reject(new Error("Support confirmation deadline exceeded"));
+          controller.abort();
+        }, 10_000);
       });
+      const { response, data } = await Promise.race([
+        (async () => {
+          const response = await fetch("/api/support/tickets", {
+            method: "POST",
+            headers: { "Content-Type": "application/json" },
+            // Keep URL parameters out of the Referer without suppressing the POST Origin.
+            referrerPolicy: "origin",
+            body: JSON.stringify({
+              name,
+              email,
+              question: supportQuestion,
+              pageUrl: window.location.pathname,
+              companyWebsite: honeypot,
+            }),
+            signal: controller.signal,
+          });
+          controller.signal.throwIfAborted();
+          const data = response.status === 429 ? null :
+            (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
+          return { response, data };
+        })(),
+        deadline,
+      ]);
       // Do not display arbitrary upstream errors or transport diagnostics.
       if (response.status === 429) {
         failureMessage = arabicRequest ? "تم تجاوز حد طلبات الدعم، يرجى الانتظار قبل إعادة المحاولة." : "Too many support requests. Please wait before trying again.";
         throw new Error("Support rate limit");
       }
-      const data = (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
       if (!response.ok) {
         if (response.status === 400) {
           switch (data?.error) {
@@ -415,6 +437,7 @@ export function KnowledgeAssistant() {
         setError(failureMessage);
       }
     } finally {
+      clearTimeout(timer);
       escalationInFlight.current = false;
       setSending(false);
     }

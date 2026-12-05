@@ -1257,6 +1257,70 @@ test("assistant escalation localizes safe failures without leaking diagnostics o
   }
 });
 
+test("assistant escalation deadline releases stalled headers and body without losing the draft or storing late tickets", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const [language, question] of [
+      ["en", "Please help with my report"],
+      ["ar", "أحتاج مساعدة بشأن التقرير"],
+    ]) {
+      for (const phase of ["headers", "body"]) {
+        const h = assistantHarness();
+        const asking = h.ask(question);
+        h.pending.at(-1).finish({ answered: false, confidence: 0, language });
+        await asking;
+        const find = (predicate) => findAssistantElement(h.render(), predicate);
+        const form = () => find((node) => node.type === "form" && node.props.className.includes("space-y-3"));
+        const draft = () => find((node) => node.props.maxLength === 2000);
+        const edited = question + "!";
+        draft().props.onChange({ target: { value: edited } });
+        const event = { preventDefault() {} };
+        const send = form().props.onSubmit(event);
+        const request = h.pending.at(-1);
+        let finishBody;
+        let bodyReads = 0;
+        const late = { reference: "RCV-LATE-ABCDEF", accessKey: "a".repeat(36), status: "open" };
+        const response = { ok: true, status: 201, json: () => {
+          bodyReads++;
+          return new Promise((resolve) => { finishBody = resolve; });
+        } };
+        if (phase === "body") {
+          request.finishResponse(response);
+          await Promise.resolve();
+          assert.equal(bodyReads, 1);
+        }
+        t.mock.timers.tick(9_999);
+        assert.equal(request.signal.aborted, false);
+        assert.equal(form().props["aria-busy"], true);
+        t.mock.timers.tick(1);
+        await send;
+        assert.equal(request.signal.aborted, true);
+        assert.equal(form().props["aria-busy"], false);
+        assert.equal(draft().props.value, edited);
+        assert.match(find((node) => node.props.role === "alert").props.children,
+          language === "ar" ? /ربما تم تسجيله بالفعل/ : /may already have been saved/);
+        assert.equal(h.stored.length, 0);
+        assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 1);
+        const retry = form().props.onSubmit(event);
+        const current = h.pending.at(-1);
+        assert.equal(current.body.question, edited);
+        current.finish({ reference: "RCV-NEW-ABCDEF", accessKey: "b".repeat(36), status: "open" }, 201);
+        await retry;
+        if (phase === "body") finishBody(late);
+        else request.finishResponse(response);
+        await settleAssistantFetch();
+        assert.equal(bodyReads, phase === "body" ? 1 : 0);
+        assert.equal(h.stored.length, 1);
+        assert.equal(h.stored[0][1].reference, "RCV-NEW-ABCDEF");
+        t.mock.timers.tick(10_000);
+        assert.equal(current.signal.aborted, false, "confirmed submission clears its deadline");
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
 test("completed escalation does not dismiss a newer unanswered question", async () => {
   const harness = assistantHarness();
   const question = harness.ask("أحتاج مساعدة بشأن التقرير");
