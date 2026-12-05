@@ -3498,7 +3498,7 @@ test("identity resume lookup explicitly suppresses the source URL even during cl
 });
 
 
-function scanRegistrationHarness(modelContext, language = "en") {
+function scanRegistrationHarness(modelContext, language = "en", respondToScan) {
   const state = [];
   const refs = [];
   const effects = [];
@@ -3529,6 +3529,7 @@ function scanRegistrationHarness(modelContext, language = "en") {
       return new Promise((resolve) => { resolveResume = resolve; });
     }
     requests.push({ url, body: JSON.parse(options.body) });
+    if (respondToScan) return respondToScan();
     return Response.json({ status: "needs_clarification", scanId: "mock-scan" });
   };
   const localMocks = {
@@ -3626,6 +3627,46 @@ test("late identity resume never replaces a newer draft or scan", async () => {
     await settleAssistantFetch();
     assert.equal(unmounted.resumeSignal().aborted, true);
     assert.equal(unmounted.state[7], null);
+  }
+});
+
+test("manual and browser-tool scans share a single in-flight slot and release it on failure or success", async () => {
+  for (const language of ["en", "ar"]) {
+    for (const first of ["manual", "tool"]) {
+      let tool;
+      const pending = [];
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => new Promise((resolve) => pending.push(resolve)));
+      const cleanup = h.register();
+      let active;
+      if (first === "tool") active = tool.execute({ input: "First brand" });
+      else h.manualScan();
+      assert.equal(h.requests.length, 1);
+      const busy = language === "ar" ? /يوجد تحليل جارٍ/ : /already running/;
+      await assert.rejects(tool.execute({ input: "Other brand" }), busy);
+      const form = findAssistantElement(h.render(), (node) => node.type === "form");
+      form.props.onSubmit({ preventDefault() {} });
+      assert.equal(h.requests.length, 1, "queued form and tool callbacks must not send a second request");
+      assert.equal(h.state[2], "scanning");
+      assert.equal(h.state[4], "", "duplicate form callback must not replace the visible error");
+      assert.equal(h.state[1], first === "tool" ? "First brand" : "Example brand");
+
+      pending.shift()(Response.json({ code: "engine_failed" }, { status: 503 }));
+      if (active) await assert.rejects(active, language === "ar" ? /غير متاح/ : /temporarily unavailable/);
+      await settleAssistantFetch();
+      assert.equal(h.state[2], "idle");
+
+      const retry = tool.execute({ input: "Retry brand" });
+      assert.equal(h.requests.length, 2);
+      pending.shift()(Response.json({ status: "needs_clarification", scanId: "retry-scan" }));
+      assert.equal((await retry).scanId, "retry-scan");
+      assert.equal(h.state[8], true);
+      const next = tool.execute({ input: "Next brand" });
+      assert.equal(h.requests.length, 3, "successful clarification must release the slot");
+      pending.shift()(Response.json({ status: "needs_clarification", scanId: "next-scan" }));
+      assert.equal((await next).scanId, "next-scan");
+      cleanup();
+    }
   }
 });
 
