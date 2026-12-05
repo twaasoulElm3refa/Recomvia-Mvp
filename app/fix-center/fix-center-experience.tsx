@@ -60,6 +60,7 @@ const copy = {
     contact: "Ask about Fix Credits", notFound: "No matching findings in this category.",
     reviewRequest: "Request human review", reviewRequested: "Review requested", reviewPending: "Sending request…",
     reviewError: "Could not save this review request. Please try again.",
+    reviewTimeout: "Review confirmation timed out. The request may already have been saved; reload the page before retrying.",
     reviewNote: "A request only records this finding for human review; it does not authorize implementation or charge credits.",
     proposal: "Draft proposal", proposalScope: "Affected area", proposalReason: "Reason", proposalRollback: "Rollback plan",
     proposalNotice: "Proposed text has NOT been applied to your site. Viewing it does not approve a change or purchase Fix Credits.",
@@ -85,6 +86,7 @@ const copy = {
     contact: "استفسر عن نقاط الإصلاح", notFound: "لا توجد ملاحظات مطابقة لهذا التصنيف.",
     reviewRequest: "اطلب مراجعة بشرية", reviewRequested: "طُلِبت المراجعة", reviewPending: "جارٍ إرسال الطلب…",
     reviewError: "تعذر حفظ طلب المراجعة، حاول مرة أخرى.",
+    reviewTimeout: "انتهت مهلة تأكيد المراجعة. ربما حُفظ الطلب بالفعل؛ أعد تحميل الصفحة قبل إعادة المحاولة.",
     reviewNote: "يسجل الطلب الملاحظة للمراجعة البشرية فقط، ولا يسمح بتنفيذ التعديل أو خصم النقاط.",
     proposal: "مسودة التعديل المقترح", proposalScope: "النطاق المستهدف", proposalReason: "أسباب المقترح", proposalRollback: "خطة التراجع",
     proposalNotice: "لم يُنفذ هذا المقترح على موقعك. والاطلاع عليه لا يُعد موافقة على التغيير أو شراء نقاط الإصلاح.",
@@ -186,22 +188,36 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
     reviewInFlight.current = true;
     setRequesting(true);
     setRequestError("");
+    const controller = new AbortController();
+    let deadline: ReturnType<typeof setTimeout> | undefined;
     try {
-      const response = await fetch("/api/fix-reviews", {
-        method: "POST",
-        headers: { "Content-Type": "application/json" },
-        body: JSON.stringify({ scanId, findingId: selected.id }),
+      const request = async () => {
+        const response = await fetch("/api/fix-reviews", {
+          method: "POST",
+          headers: { "Content-Type": "application/json" },
+          signal: controller.signal,
+          body: JSON.stringify({ scanId, findingId: selected.id }),
+        });
+        if (controller.signal.aborted || !response.ok) throw new Error("Review request failed");
+        const result: { request?: { findingId?: string }; executionEnabled?: boolean; approved?: boolean; creditsCharged?: number } =
+          await response.json();
+        return result;
+      };
+      const timeout = new Promise<never>((_, reject) => {
+        deadline = setTimeout(() => {
+          controller.abort();
+          reject(new Error("Review confirmation timed out"));
+        }, 10_000);
       });
-      if (!response.ok) throw new Error("Review request failed");
-      const result: { request?: { findingId?: string }; executionEnabled?: boolean; approved?: boolean; creditsCharged?: number } =
-        await response.json();
+      const result = await Promise.race([request(), timeout]);
       if (result.request?.findingId !== selected.id || result.executionEnabled !== false ||
           result.approved !== false || result.creditsCharged !== 0) throw new Error("Invalid review confirmation");
       confirmedReviews.current.add(selected.id);
       setRequested((current) => current.includes(selected.id) ? current : [...current, selected.id]);
     } catch {
-      setRequestError(t.reviewError);
+      setRequestError(controller.signal.aborted ? t.reviewTimeout : t.reviewError);
     } finally {
+      clearTimeout(deadline);
       reviewInFlight.current = false;
       setRequesting(false);
     }

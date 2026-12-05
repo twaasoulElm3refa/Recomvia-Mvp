@@ -2130,7 +2130,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     assert.ok(["/api/fix-proposals/decision", "/api/fix-reviews"].includes(url));
     assert.equal(options.method, "POST");
     return new Promise((resolve) => pending.push({
-      url, body: JSON.parse(options.body),
+      url, body: JSON.parse(options.body), signal: options.signal, finishResponse: resolve,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -2184,7 +2184,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     comment: () => props((node) => node.type === "textarea"),
     changes: () => props((node) => node.type === Button && node.props.children === "اطلب تعديل المسودة"),
     accept: () => props((node) => node.type === Button && node.props.children === (language === "ar" ? "أقبل المسودة لأغراض التخطيط فقط" : "Accept for planning only")),
-    review: () => props((node) => node.type === Button && ["اطلب مراجعة بشرية", "جارٍ إرسال الطلب…", "طُلِبت المراجعة"].includes(node.props.children)),
+    review: () => props((node) => node.type === Button && ["اطلب مراجعة بشرية", "جارٍ إرسال الطلب…", "طُلِبت المراجعة", "Request human review", "Sending request…", "Review requested"].includes(node.props.children)),
     alert: () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children,
   };
 }
@@ -2419,6 +2419,58 @@ test("human review rejects unsafe confirmations, isolates errors and permits an 
   assert.equal(h.pending.length, 2);
 });
 
+
+test("human review deadline releases the evidence dialog without accepting late confirmation", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const language of ["ar", "en"]) {
+      for (const stallBody of [false, true]) {
+        const h = proposalDecisionHarness([], undefined, language);
+        const requestedLabel = language === "ar" ? "طُلِبت المراجعة" : "Review requested";
+        const confirmation = { request: { findingId: "one" }, executionEnabled: false, approved: false, creditsCharged: 0 };
+        h.open(0).onClick();
+        h.review().onClick();
+        const stalled = h.pending[0];
+        let finishBody;
+        const body = new Promise((resolve) => { finishBody = resolve; });
+        let reads = 0;
+        const late = { ok: true, json: () => { reads++; return body; } };
+        if (stallBody) {
+          stalled.finishResponse(late);
+          await settleAssistantFetch();
+          assert.equal(reads, 1);
+        }
+        t.mock.timers.tick(9_999);
+        assert.equal(h.review().disabled, true);
+        assert.equal(stalled.signal.aborted, false);
+        t.mock.timers.tick(1);
+        await settleAssistantFetch();
+        assert.equal(stalled.signal.aborted, true);
+        assert.equal(h.review().disabled, false);
+        assert.match(h.alert(), language === "ar" ? /ربما حُفظ الطلب بالفعل/ : /may already have been saved/);
+        assert.equal(h.pending.length, 1);
+        assert.notEqual(h.review().children, requestedLabel);
+        h.review().onClick();
+        const current = h.pending[1];
+        assert.deepEqual(current.body, stalled.body);
+        if (stallBody) finishBody(confirmation);
+        else stalled.finishResponse(late);
+        await settleAssistantFetch();
+        assert.equal(reads, stallBody ? 1 : 0);
+        assert.equal(h.review().disabled, true);
+        assert.notEqual(h.review().children, requestedLabel);
+        current.finish(confirmation);
+        await settleAssistantFetch();
+        assert.equal(h.review().children, requestedLabel);
+        assert.equal(h.alert(), undefined);
+        t.mock.timers.tick(10_000);
+        assert.equal(current.signal.aborted, false, "success clears the deadline");
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
 
 function staffProposalHarness() {
   const state = [];
