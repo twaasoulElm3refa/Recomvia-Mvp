@@ -2497,7 +2497,8 @@ function staffProposalHarness() {
   }).outputText;
   const loadedModule = { exports: {} };
   const fakeFetch = (url, options) => new Promise((resolve) => pending.push({
-    url, body: JSON.parse(options.body),
+    url, body: JSON.parse(options.body), signal: options.signal,
+    finishResponse: resolve,
     finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
   }));
   const formMocks = {
@@ -3921,6 +3922,61 @@ test("staff reply deadline preserves uncertain drafts and ignores late headers o
       assert.equal(h.dialog().open, false);
       t.mock.timers.tick(10_000);
       assert.equal(current.signal.aborted, false, "success clears the deadline");
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
+
+
+test("staff planning draft deadline preserves fields and rejects late confirmations", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const stallBody of [false, true]) {
+      const h = staffProposalHarness();
+      h.fill(staffDraftValues);
+      const first = h.submit()(staffSubmitEvent);
+      const stalled = h.pending[0];
+      const confirmation = h.confirmation();
+      let finishBody;
+      const body = new Promise((resolve) => { finishBody = resolve; });
+      let reads = 0;
+      const lateResponse = { status: 201, json: () => { reads++; return body; } };
+      if (stallBody) {
+        stalled.finishResponse(lateResponse);
+        await Promise.resolve();
+        assert.equal(reads, 1);
+      }
+      t.mock.timers.tick(9_999);
+      assert.equal(stalled.signal.aborted, false);
+      assert.ok(h.fields().every((field) => field.disabled));
+      t.mock.timers.tick(1);
+      await first;
+      assert.equal(stalled.signal.aborted, true);
+      assert.ok(h.fields().every((field) => !field.disabled));
+      assert.deepEqual(h.fields().map((field) => field.value), staffDraftValues);
+      assert.match(h.alert(), /may already have been saved/);
+      assert.match(h.alert(), /سجل المقترحات/);
+      assert.equal(h.refreshes(), 0);
+      assert.equal(h.pending.length, 1, "no automatic duplicate draft");
+      const revised = [...staffDraftValues];
+      revised[1] += " إضافي";
+      h.fill(revised);
+      const retry = h.submit()(staffSubmitEvent);
+      const current = h.pending[1];
+      if (stallBody) finishBody(confirmation);
+      else stalled.finishResponse(lateResponse);
+      await settleAssistantFetch();
+      assert.equal(reads, stallBody ? 1 : 0);
+      assert.equal(h.refreshes(), 0);
+      assert.deepEqual(h.fields().map((field) => field.value), revised);
+      assert.ok(h.fields().every((field) => field.disabled));
+      current.finish(h.confirmation(4));
+      await retry;
+      assert.equal(h.refreshes(), 1);
+      assert.deepEqual(h.fields().map((field) => field.value), ["", "", "", ""]);
+      t.mock.timers.tick(10_000);
+      assert.equal(current.signal.aborted, false, "successful confirmation clears its deadline");
     }
   } finally {
     t.mock.timers.reset();
