@@ -399,13 +399,19 @@ function validatedCanonicalUrl(html: string, pageUrl: string) {
 // and inert containers may include copyable examples which crawlers never see
 // as structured data; searching raw HTML would award false SEO/entity points.
 function activeJsonLdScripts(html: string) {
-  // Consume complete opening tags and raw-text/RCDATA containers in document
-  // order. A script lookalike inside an attribute or title is not a script,
-  // and comment-like text inside JSON strings must not be stripped.
-  const tokens = /<!--[\s\S]*?(?:-->|$)|(<(script|style|template|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<[a-z][\w:-]*(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  // Consume complete tokens, keeping raw-text payloads opaque. Templates
+  // are containers, not raw-text elements: nested templates stay inert
+  // until the matching outer closing tag, even around script examples.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|(<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   const scripts: string[] = [];
+  let templateDepth = 0;
   for (const match of html.matchAll(tokens)) {
-    if (match[2]?.toLowerCase() !== "script" || !match[4]) continue;
+    if (match[6]?.toLowerCase() === "template") {
+      if (match[5] !== "/") templateDepth += 1;
+      else if (templateDepth > 0) templateDepth -= 1;
+      continue;
+    }
+    if (templateDepth > 0 || match[2]?.toLowerCase() !== "script" || !match[4]) continue;
     if (decodeHtmlEntities(attributes(match[1]).type || "").trim().toLowerCase() !== "application/ld+json") continue;
     scripts.push(match[3]);
   }
