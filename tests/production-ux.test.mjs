@@ -640,7 +640,8 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     assert.equal(url, "/api/support/tickets");
     assert.equal(options.method, "POST");
     return new Promise((resolve, reject) => pending.push({
-      body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy,
+      body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy, signal: options.signal,
+      finishResponse: resolve,
       finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
       finishRaw: (body, status) => resolve(new Response(body, { status })),
       fail: (error) => reject(error),
@@ -680,6 +681,56 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
   return { render, pending, stored, writes, events, editMessage };
 }
 
+
+test("contact submission deadline covers headers and body without retrying or accepting late credentials", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const locale of ["ar", "en"]) {
+      for (const stallBody of [false, true]) {
+        const h = contactHarness({ locale });
+        const draft = "A preserved contact message";
+        h.editMessage(draft);
+        const event = { preventDefault() {} };
+        const submitted = h.render().props.onSubmit(event);
+        const request = h.pending[0];
+        assert.ok(request.signal);
+        let finishBody;
+        const body = new Promise((resolve) => { finishBody = resolve; });
+        const credentials = { reference: "RCV-LATE-ABCDEF", accessKey: "a".repeat(36), status: "open" };
+        if (stallBody) {
+          request.finishResponse({ status: 201, ok: true, json: () => body });
+          await Promise.resolve();
+        }
+        t.mock.timers.tick(9_999);
+        assert.equal(h.render().props["aria-busy"], true);
+        assert.equal(request.signal.aborted, false);
+        t.mock.timers.tick(1);
+        await submitted;
+        assert.equal(request.signal.aborted, true);
+        assert.equal(h.render().props["aria-busy"], false);
+        assert.equal(h.pending.length, 1, "no automatic retry");
+        assert.equal(h.stored.length, 0);
+        assert.equal(h.events.length, 0);
+        const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+        assert.match(alert.props.children, locale === "ar" ? /قد تكون أُرسلت بالفعل/ : /may already have been sent/);
+        assert.equal(findAssistantElement(h.render(), (node) => node.props.maxLength === 1800).props.value, draft);
+        const retry = h.render().props.onSubmit(event);
+        assert.equal(h.pending.length, 2);
+        h.pending[1].finish({ ...credentials, reference: "RCV-NEW-ABCDEF" });
+        await retry;
+        if (stallBody) finishBody(credentials);
+        else request.finish(credentials);
+        await Promise.resolve();
+        await Promise.resolve();
+        assert.equal(h.stored.length, 1);
+        assert.equal(h.stored[0][1].reference, "RCV-NEW-ABCDEF");
+        assert.equal(h.events.length, 1);
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
 
 test("contact form rejects whitespace and short actual messages before sending prefixed tickets", async () => {
   for (const locale of ["ar", "en"]) {
