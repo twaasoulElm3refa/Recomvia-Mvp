@@ -1663,6 +1663,13 @@ test("HTTP 200 HTML placeholders cannot earn readiness points or trigger auxilia
     { label: "commented-out fake document", html: "<!-- " + validPage + " -->", valid: false },
     { label: "inert script containing fake document", html: "<script>const demo = " + JSON.stringify(validPage) + ";</script>", valid: false },
     { label: "inert template containing fake document", html: "<template>" + validPage + "</template>", valid: false },
+    { label: "document example inside a quoted attribute", html: '<div data-example="<html><head></head><body></body></html>">Example</div>', valid: false },
+    { label: "custom element prefix", html: "<html-example><head-example/><body-example/></html-example>", valid: false },
+    { label: "nested inert template", html: "<template><template></template>" + validPage + "</template>", valid: false },
+    { label: "unclosed comment", html: "<!-- " + validPage, valid: false },
+    { label: "title containing literal document example", html: "<title>" + validPage + "</title>", valid: false },
+    { label: "closing tags alone", html: "</head></body></html>", valid: false },
+    { label: "real document after inert example", html: '<template><template></template><html></html></template>' + validPage, valid: true },
     { label: "real HTML document", html: validPage, valid: true },
     { label: "valid optional html root omitted", html: "<head><title>Valid page</title></head><body><h1>Valid content</h1></body>", valid: true },
   ];
@@ -1701,6 +1708,18 @@ test("HTTP 200 HTML placeholders cannot earn readiness points or trigger auxilia
     };
     const realMarkupWithoutHtmlMime = await runLiveReadinessScan("https://html-status.example/");
     assert.equal(realMarkupWithoutHtmlMime.findings.find((row) => row.code === "page_access")?.awardedPoints, 15);
+    for (const html of [
+      '<div data-example="<html>"></div><body>Not a declared HTML document</body>',
+      "<template><!doctype html></template><body>Plain response</body>",
+    ]) {
+      const requested: string[] = [];
+      globalThis.fetch = async (input) => {
+        requested.push(new URL(String(input)).pathname);
+        return new Response(html, { headers: { "Content-Type": "text/plain" } });
+      };
+      await assert.rejects(runLiveReadinessScan("https://html-status.example/"), /did not return an HTML webpage/);
+      assert.deepEqual(requested, ["/"]);
+    }
   } finally {
     globalThis.fetch = originalFetch;
   }
