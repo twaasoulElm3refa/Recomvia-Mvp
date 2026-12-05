@@ -56,16 +56,25 @@ export function sanitizeProviderAnswer(
     "<$1>",
   );
 
-  // Qwen-style reasoning can arrive as a complete block, a closing tag only,
-  // or a dangling opening block when the provider truncates the response.
-  text = text.replace(/<think\b[^>]*>[\s\S]*?<\/think\s*>/gi, "\n");
-  const closingThinkTags = [...text.matchAll(/<\/think\s*>/gi)];
-  const lastClosingThink = closingThinkTags.at(-1);
-  if (lastClosingThink?.index !== undefined)
-    text = text.slice(lastClosingThink.index + lastClosingThink[0].length);
-  const openingThink = text.search(/<think\b[^>]*>/i);
-  if (openingThink >= 0) text = text.slice(0, openingThink);
-  text = text.replace(/<\/?think\b[^>]*>/gi, "\n").trim();
+  // Track nesting so a truncated outer wrapper cannot expose its reasoning
+  // after a complete inner wrapper. A closing-only tag still discards its
+  // preceding text, as some providers omit the opening delimiter.
+  const chunks: string[] = [];
+  let depth = 0;
+  let cursor = 0;
+  for (const match of text.matchAll(/<(\/think\s*|think(?:\s[^<>]*)?)>/gi)) {
+    const index = match.index;
+    if (match[1].startsWith("/")) {
+      if (depth === 0) chunks.length = 0;
+      else depth--;
+      cursor = index + match[0].length;
+    } else {
+      if (depth === 0) chunks.push(text.slice(cursor, index), "\n");
+      depth++;
+    }
+  }
+  if (depth === 0) chunks.push(text.slice(cursor));
+  text = chunks.join("").trim();
 
   const lines = text.split("\n");
   while (lines.length) {
