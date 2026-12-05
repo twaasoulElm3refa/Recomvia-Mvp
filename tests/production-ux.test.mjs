@@ -3430,15 +3430,19 @@ test("both public scan entry routes protect private resume referrers and retain 
 
 test("identity resume lookup explicitly suppresses the source URL even during client navigation", () => {
   const client = source("app/scan-experience.tsx");
-  assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*referrerPolicy:\s*"origin"\s*\}\)/);
+  assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*referrerPolicy:\s*"origin",\s*signal:\s*controller\.signal\s*\}\)/);
 });
 
 
-function scanRegistrationHarness(modelContext) {
+function scanRegistrationHarness(modelContext, language = "en") {
   const state = [];
+  const refs = [];
   const effects = [];
   const requests = [];
   let stateIndex = 0;
+  let refIndex = 0;
+  let resolveResume;
+  let resumeSignal;
   const fakeReact = {
     ...React,
     useState: (initial) => {
@@ -3446,6 +3450,7 @@ function scanRegistrationHarness(modelContext) {
       if (!(index in state)) state[index] = initial;
       return [state[index], (value) => { state[index] = value; }];
     },
+    useRef: (initial) => refs[refIndex++] ??= { current: initial },
     useEffect: (effect) => effects.push(effect),
     useMemo: (callback) => callback(),
     useCallback: (callback) => callback,
@@ -3455,6 +3460,10 @@ function scanRegistrationHarness(modelContext) {
   }).outputText;
   const loaded = { exports: {} };
   const fakeFetch = async (url, options) => {
+    if (url.startsWith("/api/scans?scan=")) {
+      resumeSignal = options.signal;
+      return new Promise((resolve) => { resolveResume = resolve; });
+    }
     requests.push({ url, body: JSON.parse(options.body) });
     return Response.json({ status: "needs_clarification", scanId: "mock-scan" });
   };
@@ -3470,24 +3479,91 @@ function scanRegistrationHarness(modelContext) {
     "@/lib/answer-text": { normalizeDisplayText: (value) => value },
     "@/hooks/use-account-entry": { useAccountEntry: () => true },
   };
-  new Function("require", "module", "exports", "fetch", "document", js)(
-    (id) => localMocks[id] ?? require(id), loaded, loaded.exports, fakeFetch, { modelContext },
+  new Function("require", "module", "exports", "fetch", "document", "window", js)(
+    (id) => localMocks[id] ?? require(id), loaded, loaded.exports, fakeFetch, { modelContext }, { location: { search: "?resume=saved-scan" } },
   );
   const render = () => {
     stateIndex = 0;
+    refIndex = 0;
     effects.length = 0;
-    return loaded.exports.ScanExperience({ paymentsEnabled: false });
+    return loaded.exports.ScanExperience({ paymentsEnabled: false, initialLocale: language });
   };
   render();
   const register = () => effects[3]();
   const manualScan = () => {
-    const field = findAssistantElement(render(), (node) => node.props["aria-label"] === "Website, name, brand or topic");
+    const field = findAssistantElement(render(), (node) => node.props["aria-label"] === (language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic"));
     field.props.onChange({ target: { value: "Example brand" } });
     const form = findAssistantElement(render(), (node) => node.type === "form");
     form.props.onSubmit({ preventDefault() {} });
   };
-  return { register, manualScan, requests };
+  return { register, manualScan, requests, render, state, resume: () => effects[4](),
+    resumeSignal: () => resumeSignal,
+    finishResume: (id = "saved-scan") => resolveResume(Response.json({ scan: {
+      id, status: "awaiting_identity", targetInput: { input: "Old brand", kind: "brand", context: "Old context" },
+      discovery: { candidates: [] },
+    } })),
+  };
 }
+
+test("saved identity resume restores only the requested scan when the draft is untouched", async () => {
+  for (const language of ["en", "ar"]) {
+    const h = scanRegistrationHarness(undefined, language);
+    const cleanup = h.resume();
+    h.finishResume();
+    await settleAssistantFetch();
+    assert.equal(h.state[1], "Old brand");
+    assert.equal(h.state[5], "brand");
+    assert.equal(h.state[6], "Old context");
+    assert.equal(h.state[7].scanId, "saved-scan");
+    cleanup();
+    assert.equal(h.resumeSignal().aborted, true);
+    const mismatch = scanRegistrationHarness(undefined, language);
+    mismatch.resume();
+    mismatch.finishResume("different-scan");
+    await settleAssistantFetch();
+    assert.equal(mismatch.state[1], "");
+    assert.equal(mismatch.state[7], null);
+  }
+});
+
+test("late identity resume never replaces a newer draft or scan", async () => {
+  for (const language of ["en", "ar"]) {
+    const label = language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic";
+    const fields = [
+      [(node) => node.props["aria-label"] === label, "New brand", 1],
+      [(node) => node.type === "select", "person", 5],
+      [(node) => node.props.maxLength === 200, "New context", 6],
+    ];
+    for (const [findField, value, index] of fields) {
+      const h = scanRegistrationHarness(undefined, language);
+      h.resume();
+      findAssistantElement(h.render(), findField).props.onChange({ target: { value } });
+      h.finishResume();
+      await settleAssistantFetch();
+      assert.equal(h.state[index], value);
+      assert.equal(h.state[7], null);
+      assert.equal(h.requests.length, 0);
+    }
+    let tool;
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language);
+    h.resume();
+    h.register();
+    await tool.execute({ input: "New scan" });
+    h.finishResume();
+    await settleAssistantFetch();
+    assert.equal(h.state[1], "New scan");
+    assert.equal(h.state[7], null);
+    assert.equal(h.state[8], true);
+    assert.equal(h.requests.length, 1);
+    const unmounted = scanRegistrationHarness(undefined, language);
+    const cleanup = unmounted.resume();
+    cleanup();
+    unmounted.finishResume();
+    await settleAssistantFetch();
+    assert.equal(unmounted.resumeSignal().aborted, true);
+    assert.equal(unmounted.state[7], null);
+  }
+});
 
 test("optional scan tool registration failures never disable manual analysis", async () => {
   for (const reject of [
