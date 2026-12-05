@@ -1634,3 +1634,38 @@ test("title readiness scores only complete active title tokens and preserves RCD
     globalThis.fetch = originalFetch;
   }
 });
+
+test("readiness head boundaries ignore quoted tokens and nested inert examples", async () => {
+  const originalFetch = globalThis.fetch;
+  const description = "Northstar provides reliable retail analytics, inventory planning, and demand forecasting for merchants.";
+  const meta = '<meta name="description" content="' + description + '">';
+  const blocked = '<meta name="robots" content="noindex">';
+  const body = '<body><h1>Fixture</h1></body></html>';
+  const wrap = (head: string) => '<html lang="en"><head>' + head + '</head>' + body;
+  const cases = [
+    { label: "quoted body before actual head", html: '<html lang="en" data-example="<body>"><head>' + meta + blocked + '</head>' + body, valid: true, blocked: true },
+    { label: "quoted closing head before noindex", html: wrap('<meta data-example="</head>">' + meta + blocked), valid: true, blocked: true },
+    { label: "closing head inside title", html: wrap('<title>Literal </head> example</title>' + meta + blocked), valid: true, blocked: true },
+    { label: "fake head inside root attribute", html: "<html data-example='<head>" + meta + blocked + "</head>'><head></head>" + body, valid: false, blocked: false },
+    { label: "nested template hides fake metadata", html: wrap('<template><template></template>' + meta + blocked + '</template>'), valid: false, blocked: false },
+    { label: "real metadata after nested template", html: wrap('<template><template></template>' + meta + blocked + '</template>' + meta), valid: true, blocked: false },
+    { label: "custom element is not head", html: '<html><head-example>' + meta + blocked + '</head-example>' + body, valid: false, blocked: false },
+    { label: "quoted opening head delimiter", html: '<html><head data-note="a > b">' + meta + blocked + '</head>' + body, valid: true, blocked: true },
+  ];
+  try {
+    for (const entry of cases) {
+      globalThis.fetch = async (input) => {
+        const path = new URL(String(input)).pathname;
+        if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /", { headers: { "content-type": "text/plain" } });
+        if (path === "/sitemap.xml") return new Response("<urlset></urlset>", { headers: { "content-type": "application/xml" } });
+        return new Response(entry.html, { headers: { "content-type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan("https://fixture.example/");
+      assert.equal(result.findings.find((item) => item.code === "meta_description")?.awardedPoints, entry.valid ? 7 : 0, entry.label);
+      assert.equal(result.findings.find((item) => item.code === "robots_policy")?.awardedPoints, entry.blocked ? 0 : 7, entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
