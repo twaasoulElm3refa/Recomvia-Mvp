@@ -1476,7 +1476,7 @@ test("obsolete escalation failures do not overwrite a newer question and its sup
 });
 
 
-function projectRenameHarness() {
+function projectRenameHarness(language = "ar") {
   const state = [];
   const refs = [];
   const pending = [];
@@ -1504,6 +1504,8 @@ function projectRenameHarness() {
     assert.equal(options.method, "POST");
     return new Promise((resolve) => pending.push({
       body: JSON.parse(options.body),
+      signal: options.signal,
+      finishResponse: resolve,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -1511,7 +1513,7 @@ function projectRenameHarness() {
     ...mocks, react: fakeReact,
     "next/navigation": { useRouter: () => ({ refresh: () => { refreshes++; } }) },
     "@/components/ui/input": { Input: wrap },
-    "@/hooks/use-site-locale": { useSiteLocale: () => "ar" },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     projectMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
@@ -1533,7 +1535,7 @@ function projectRenameHarness() {
     const buttons = [];
     function walk(node) {
       if (!React.isValidElement(node)) return;
-      if (node.type === Button && node.props.children === "تعديل الاسم") buttons.push(node.props);
+      if (node.type === Button && node.props.children === (language === "ar" ? "تعديل الاسم" : "Rename")) buttons.push(node.props);
       React.Children.toArray(node.props.children).forEach(walk);
     }
     walk(render());
@@ -1545,9 +1547,65 @@ function projectRenameHarness() {
     refreshProjects: (update) => { initialProjects = initialProjects.map(update); },
     editor: () => props((node) => node.props.maxLength === 80),
     form: () => props((node) => node.type === "form"),
-    cancel: () => props((node) => node.type === Button && node.props.children === "إلغاء"),
+    cancel: () => props((node) => node.type === Button && node.props.children === (language === "ar" ? "إلغاء" : "Cancel")),
   };
 }
+
+test("project rename deadline preserves the draft and ignores late confirmations", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  try {
+    for (const language of ["ar", "en"]) {
+      for (const stallBody of [false, true]) {
+        const h = projectRenameHarness(language);
+        const event = { preventDefault() {} };
+        const draft = "مشروع جديد";
+        const confirmation = { projectId: "one", displayName: draft, projectKeyUnchanged: true, quotasReset: false };
+        h.rename().onClick();
+        h.editor().onChange({ target: { value: draft } });
+        const save = h.form().onSubmit(event);
+        const stalled = h.pending[0];
+        let finishBody;
+        const body = new Promise((resolve) => { finishBody = resolve; });
+        let reads = 0;
+        const lateResponse = { ok: true, json: () => { reads++; return body; } };
+        if (stallBody) {
+          stalled.finishResponse(lateResponse);
+          await settleAssistantFetch();
+          assert.equal(reads, 1);
+        }
+        t.mock.timers.tick(9_999);
+        assert.equal(stalled.signal.aborted, false);
+        assert.equal(h.editor().disabled, true);
+        t.mock.timers.tick(1);
+        await save;
+        assert.equal(stalled.signal.aborted, true);
+        assert.equal(h.editor().disabled, false);
+        assert.equal(h.editor().value, draft);
+        assert.equal(h.refreshes(), 0);
+        assert.equal(h.pending.length, 1, "no automatic retry");
+        const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+        assert.match(alert.props.children, language === "ar" ? /ربما حُفظ الاسم بالفعل/ : /may already have been saved/);
+        const retry = h.form().onSubmit(event);
+        const current = h.pending[1];
+        if (stallBody) finishBody(confirmation);
+        else stalled.finishResponse(lateResponse);
+        await settleAssistantFetch();
+        assert.equal(reads, stallBody ? 1 : 0);
+        assert.equal(h.refreshes(), 0);
+        assert.equal(h.editor().disabled, true);
+        current.finish(confirmation);
+        await retry;
+        assert.equal(h.refreshes(), 1);
+        assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+        assert.match(renderToStaticMarkup(h.render()), /مشروع جديد/);
+        t.mock.timers.tick(10_000);
+        assert.equal(current.signal.aborted, false, "success clears its deadline");
+      }
+    }
+  } finally {
+    t.mock.timers.reset();
+  }
+});
 
 test("project rename serializes requests and protects the active draft from switching or editing", async () => {
   const h = projectRenameHarness();
