@@ -634,11 +634,29 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   const canonical = validatedCanonicalUrl(html, page.url);
   const htmlLang = activeDocumentLanguage(html);
   const visibleBody = activeBodyHtml(html);
-  const h1Count = (visibleBody.match(/<h1\b[^>]*>/gi) || []).length;
-  // Empty headings do not frame a subject, even if their markup is present.
-  // Keep the structural count so an extra empty H1 cannot earn a clean pass.
-  const nonemptyH1Count = Array.from(visibleBody.matchAll(/<h1\b[^>]*>([\s\S]*?)<\/h1\s*>/gi))
-    .filter((match) => plainText(match[1]).trim().length > 0).length;
+  // Consume complete body tokens: a heading in an attribute or a custom
+  // element with a similar name cannot contribute to the structural score.
+  const headingTokens = /<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let h1Count = 0;
+  const headings: { level: string; label: string }[] = [];
+  let pendingHeading: { level: string; start: number } | null = null;
+  for (const token of visibleBody.matchAll(headingTokens)) {
+    const level = token[2].toLowerCase();
+    if (!/^h[1-6]$/.test(level)) continue;
+    if (!token[1]) {
+      if (level === "h1") h1Count += 1;
+      pendingHeading = { level, start: token.index + token[0].length };
+    } else {
+      if (pendingHeading?.level === level) {
+        const label = decodeHtmlEntities(visibleBody.slice(pendingHeading.start, token.index)
+          .replace(headingTokens, " ")).replace(/\s+/g, " ").trim();
+        headings.push({ level, label });
+      }
+      pendingHeading = null;
+    }
+  }
+  // An empty or incomplete H1 still counts structurally, but earns no text credit.
+  const nonemptyH1Count = headings.filter((heading) => heading.level === "h1" && heading.label.length > 0).length;
   const jsonLdBlocks = activeJsonLdScripts(html);
   // A script tag does not prove valid structured data. Parse each bounded JSON-LD
   // block independently so malformed markup cannot inflate readiness or entity scores.
@@ -680,8 +698,8 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   // Detect question-led headings rather than substrings in ordinary words
   // (e.g. "Business services"). Extract visible text so inline formatting and
   // HTML entities do not hide real English or Arabic question headings.
-  const hasQuestionHeadings = Array.from(visibleBody.matchAll(/<h([2-4])\b[^>]*>([\s\S]*?)<\/h\1\s*>/gi)).some((heading) => {
-    const label = plainText(heading[2]).trim();
+  const hasQuestionHeadings = headings.some(({ level, label }) => {
+    if (!/^h[2-4]$/.test(level)) return false;
     return /[?؟]$/.test(label) ||
       /^(?:(?:what|how|why|when|where|who|can|does|do|did|is|are|will|should|could|would|which|whose|whom|has|have)\b|(?:ما|ماذا|كيف|لماذا|هل|متى|أين|اين|من|كم|أي)(?=\s|[?؟]))/iu.test(label);
   });
