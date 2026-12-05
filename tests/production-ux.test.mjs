@@ -2803,7 +2803,7 @@ test("assistant preserves ticket errors during new questions and clears them for
 test("staff reply rejects invalid input locally and sends a corrected trimmed Arabic reply", async () => {
   const h = staffReplyHarness();
   h.ticketButton(0).onClick();
-  for (const invalid of ["  ", "abcd", "a".repeat(4001), "رد\u202e للعميل", "hello\u0000world", "\ud800".repeat(3000)]) {
+  for (const invalid of ["  ", "abcd", "a".repeat(4001), "رد\u202e للعميل", "hello\u0000world", "\u000bvalid reply", "valid reply\u000c", "\ufeffvalid reply", "valid reply\ufeff", "valid\u0085reply", "valid\u009freply", "\u2028valid reply", "valid reply\u2029", "\ud800".repeat(3000)]) {
     h.editor().onChange({ target: { value: invalid } });
     assert.equal(h.publish().disabled, true);
     assert.equal(h.editor()["aria-invalid"], true);
