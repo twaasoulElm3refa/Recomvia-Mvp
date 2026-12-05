@@ -117,6 +117,9 @@ test("contact structured data uses the canonical URL of each language route", ()
     assert.equal(schema.url, base + expectedPath);
     assert.equal(schema.url, page.metadata.alternates.canonical);
     assert.equal(schema.url, page.metadata.openGraph.url);
+    assert.equal(page.metadata.referrer, "origin", `${locale} contact must not send private query selectors in Referer`);
+    assert.notEqual(page.metadata.robots?.index, false, "the public contact page remains indexable");
+    assert.deepEqual(page.metadata.alternates.languages, { en: base + "/contact", ar: base + "/ar/contact" });
     assert.equal(schema.about["@id"], base + "/#organization");
   }
 });
