@@ -125,17 +125,29 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
     replyInFlight.current = true;
     setSaving(true);
     setError("");
+    const controller = new AbortController();
+    let timedOut = false;
+    let timer: ReturnType<typeof setTimeout> | undefined;
+    // Bound both headers and body, even when an adapter ignores abort.
+    const deadline = new Promise<never>((_, reject) => {
+      timer = setTimeout(() => {
+        timedOut = true;
+        controller.abort();
+        reject(new Error("Staff reply deadline"));
+      }, 10_000);
+    });
     try {
-      const response = await fetch(`/api/support/tickets/${selected.id}/reply`, {
+      const response = await Promise.race([fetch(`/api/support/tickets/${selected.id}/reply`, {
         method: "POST",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reply: reply.trim() }),
-      });
+        signal: controller.signal,
+      }), deadline]);
       if (!response.ok) {
         setError(replyFailureMessage(response.status));
         return;
       }
-      const data: unknown = await response.json();
+      const data: unknown = await Promise.race([response.json(), deadline]);
       const confirmation = data && typeof data === "object" && !Array.isArray(data)
         ? data as Record<string, unknown> : null;
       // A generic 2xx response is not evidence that the reply was persisted.
@@ -152,8 +164,11 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
       setSelected(null);
       setReply("");
     } catch {
-      setError(replyFailureMessage(0));
+      setError(timedOut
+        ? "Reply confirmation timed out. Your draft has been retained. It may already have been saved; verify the ticket before retrying."
+        : replyFailureMessage(0));
     } finally {
+      clearTimeout(timer);
       replyInFlight.current = false;
       setSaving(false);
     }
