@@ -201,11 +201,41 @@ function activeHeadHtml(html: string) {
 // A heading contributes to readiness only if it appears in the rendered body.
 // Ignore HTML comments and inert containers (including markup used as examples).
 function activeBodyHtml(html: string) {
-  const activeMarkup = html.replace(
-    /<!--[\s\S]*?-->|<(script|style|template|noscript|textarea)\b[^>]*>[\s\S]*?<\/\1\s*>/gi,
-    "",
-  );
-  return activeMarkup.match(/<body\b[^>]*>([\s\S]*?)<\/body\s*>/i)?.[1] ?? "";
+  // Walk complete tokens so quoted attributes and raw-text examples cannot
+  // supply fake body boundaries. Retain only the first complete active body.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let cursor = -1;
+  let templateDepth = 0;
+  const parts: string[] = [];
+  for (const match of html.matchAll(tokens)) {
+    const end = match.index + match[0].length;
+    const name = match[3]?.toLowerCase();
+    const closing = match[2] === "/";
+    if (name === "template") {
+      if (!closing) {
+        if (templateDepth === 0 && cursor >= 0) parts.push(html.slice(cursor, match.index));
+        templateDepth += 1;
+      } else if (templateDepth > 0 && --templateDepth === 0 && cursor >= 0) {
+        cursor = end;
+      }
+      continue;
+    }
+    if (templateDepth > 0) continue;
+    if (name === "body") {
+      if (closing && cursor >= 0) {
+        parts.push(html.slice(cursor, match.index));
+        return parts.join("");
+      }
+      if (!closing && cursor < 0) cursor = end;
+      continue;
+    }
+    if (!name && cursor >= 0) {
+      // Remove comments and inert/raw-text containers from body evidence.
+      parts.push(html.slice(cursor, match.index));
+      cursor = end;
+    }
+  }
+  return "";
 }
 
 // Language is declared on the active document root, not in a copied HTML
