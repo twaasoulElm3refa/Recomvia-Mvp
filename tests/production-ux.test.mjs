@@ -4506,3 +4506,67 @@ test("malformed identity candidates never reach the prompt or its source links",
     stop();
   }
 });
+
+
+test("completed scan preview rejects malformed reports and accepts summary and full report responses", async () => {
+  const summary = {
+    id: "completed-scan", status: "completed", target: { kind: "website", name: "Example" },
+    readinessScore: 80, actualVisibilityScore: 0, issueCount: 2, criticalCount: 1,
+    engineRunCount: 3, categoryScores: { "Technical AEO": 80 },
+  };
+  const invalid = [
+    null, [], true, {},
+    { ...summary, id: "private/report?scan=other" },
+    { ...summary, status: "running" },
+    { ...summary, readinessScore: "80" },
+    { ...summary, actualVisibilityScore: 101 },
+    { ...summary, issueCount: {} },
+    { ...summary, engineRunCount: -1 },
+    { ...summary, categoryScores: null },
+    { ...summary, categoryScores: { "Technical AEO": {} } },
+    { ...summary, target: { kind: "unknown", name: "Example" } },
+  ];
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "تعذر إكمال الفحص الحي للموقع." : "Unable to complete the live website scan.";
+    for (const scan of invalid) {
+      let tool;
+      let attempts = 0;
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => Response.json({ scan: attempts++ === 0 ? scan : summary, cached: false }), "");
+      const cleanup = h.register();
+      await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+      assert.equal(h.state[2], "idle");
+      assert.equal(h.state[3], null);
+      assert.equal(h.requests.length, 1, "no automatic retry");
+      h.render();
+      const retry = await tool.execute({ input: "Example brand" });
+      assert.equal(retry.scanId, summary.id);
+      assert.equal(retry.actualVisibilityScore, 0);
+      assert.equal(h.state[2], "done");
+      h.render();
+      cleanup();
+    }
+    const manual = scanRegistrationHarness(undefined, language,
+      () => Response.json({ scan: { ...summary, categoryScores: undefined } }), "");
+    manual.manualScan();
+    await settleAssistantFetch();
+    assert.equal(manual.state[4], expected);
+    assert.equal(manual.state[3], null);
+    manual.render();
+
+    for (const target of [null, { kind: "topic", name: "Example topic", aliases: [], country: "Global" }]) {
+      let tool;
+      const scan = { ...summary, target, readinessScore: null, actualVisibilityScore: null, categoryScores: {} };
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => Response.json({ scan, cached: true }), "");
+      const cleanup = h.register();
+      const result = await tool.execute({ input: "Example topic" });
+      assert.equal(result.cached, true);
+      assert.equal(result.readinessScore, null);
+      assert.deepEqual(result.target, target);
+      assert.equal(h.state[2], "done");
+      h.render();
+      cleanup();
+    }
+  }
+});
