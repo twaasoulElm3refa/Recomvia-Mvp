@@ -224,6 +224,40 @@ test("private report and print selectors are bounded before database lookups", a
   await PrintReportPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
 });
 
+test("report tab state is scoped to the selected report and available insights", async () => {
+  const baseScan = { id: "scan-1", engineRuns: [], insights: {}, language: "en" };
+  const baseEntitlement = { canViewStarterReport: true, reportLevel: "advanced" };
+  let report = { scan: baseScan, entitlement: baseEntitlement };
+  const { default: ReportPage } = load("app/report/page.tsx", {
+    "@/app/auth": { requireAuthenticatedUser: async () => ({ userId: "account-1", displayName: "Tester" }) },
+    "@/db/product": {
+      getReportForUser: async () => report,
+      getLatestReportForUser: async () => report,
+    },
+    "next/navigation": { notFound: () => { throw new Error("not_found"); } },
+    "./report-content": { ReportContent: () => null },
+  });
+  const render = (scan) => ReportPage({ searchParams: Promise.resolve(scan === undefined ? {} : { scan }) });
+  const original = await render("scan-1");
+  assert.equal(original.props.report, report);
+  assert.equal((await render()).key, original.key, "latest and explicit links to the same report share state");
+  report = { scan: { ...baseScan, language: "ar" }, entitlement: { ...baseEntitlement } };
+  assert.equal((await render("scan-1")).key, original.key, "ordinary refresh preserves the selected tab");
+  report = { scan: { ...baseScan, id: "scan-2" }, entitlement: baseEntitlement };
+  assert.notEqual((await render("scan-2")).key, original.key, "another report starts on the summary tab");
+  report = { scan: { ...baseScan, insights: undefined }, entitlement: baseEntitlement };
+  assert.notEqual((await render("scan-1")).key, original.key, "removed insights cannot leave an invisible active tab");
+  report = { scan: baseScan, entitlement: { ...baseEntitlement, reportLevel: "starter" } };
+  assert.notEqual((await render("scan-1")).key, original.key, "downgrade resets conditional tabs");
+  report = { scan: { id: "scan-1" }, entitlement: { canViewStarterReport: false, reportLevel: "summary" } };
+  assert.notEqual((await render("scan-1")).key, original.key, "summary-only access resets prior tab state");
+  report = null;
+  const empty = await render();
+  assert.notEqual(empty.key, original.key);
+  assert.equal(empty.props.report, null);
+  assert.equal((await render()).key, empty.key);
+});
+
 test("Fix Center rejects malformed and repeated report IDs without private report reads", async () => {
   const calls = [];
   const reviewCalls = [];
