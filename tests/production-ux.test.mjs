@@ -3768,6 +3768,63 @@ test("analysis target fields cannot change while a request is in flight", async 
   }
 });
 
+test("identity actions reject obsolete prompts and cannot dismiss an active confirmation", async () => {
+  for (const language of ["en", "ar"]) {
+    let tool;
+    const responses = [];
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+      () => new Promise((resolve) => responses.push(resolve)));
+    const cleanup = h.register();
+    const candidate = { id: "candidate", name: "Example", description: "Example brand", category: "Brand", country: "US", sources: [] };
+    const prompt = (scanId) => Response.json({ status: "needs_confirmation", scanId, candidates: [candidate] });
+    const chooseText = language === "ar" ? "هذا هو المقصود — تابع" : "This is the one — continue";
+    const noneText = language === "ar" ? "لا شيء من هذه النتائج" : "None of these";
+    const button = (label) => findAssistantElement(h.render(), (node) => node.props.children === label && typeof node.props.onClick === "function");
+
+    const first = tool.execute({ input: "First brand" });
+    responses.shift()(prompt("first-scan"));
+    await first;
+    const oldChoose = button(chooseText).props.onClick;
+    const oldNone = button(noneText).props.onClick;
+    const label = language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic";
+    findAssistantElement(h.render(), (node) => node.props["aria-label"] === label).props.onChange({ target: { value: "Second brand" } });
+    oldChoose();
+    oldNone();
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.state[7], null);
+    assert.equal(h.state[8], false);
+    assert.equal(h.state[1], "Second brand");
+
+    const second = tool.execute({ input: "Second brand" });
+    responses.shift()(prompt("second-scan"));
+    await second;
+    oldChoose();
+    oldNone();
+    assert.equal(h.requests.length, 2);
+    assert.equal(h.state[7].scanId, "second-scan");
+    const choose = button(chooseText).props.onClick;
+    const none = button(noneText).props.onClick;
+    choose();
+    assert.deepEqual(h.requests[2].body, { scanId: "second-scan", candidateId: "candidate" });
+    assert.equal(button(noneText).props.disabled, true);
+    none();
+    choose();
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.state[7].scanId, "second-scan");
+    assert.equal(h.state[8], false);
+    responses.shift()(Response.json({ code: "engine_failed" }, { status: 503 }));
+    await settleAssistantFetch();
+    assert.equal(button(noneText).props.disabled, false);
+    // Failure preserves the current prompt so the user can deliberately dismiss it.
+    button(noneText).props.onClick();
+    choose();
+    assert.equal(h.requests.length, 3);
+    assert.equal(h.state[7], null);
+    assert.equal(h.state[8], true);
+    cleanup();
+  }
+});
+
 test("optional scan tool registration failures never disable manual analysis", async () => {
   for (const reject of [
     () => { throw new Error("host unavailable"); },
