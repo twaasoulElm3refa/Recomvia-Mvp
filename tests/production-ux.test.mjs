@@ -3578,8 +3578,8 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     savedDrafts, restoreDraft: () => effects[2](),
     runTimers: () => { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     resumeSignal: () => resumeSignal,
-    finishResume: (id = "saved-scan", candidates = []) => resolveResume(Response.json({ scan: {
-      id, status: "awaiting_identity", targetInput: { input: "Old brand", kind: "brand", context: "Old context" },
+    finishResume: (id = "saved-scan", candidates = [], targetInput = { input: "Old brand", kind: "brand", context: "Old context" }) => resolveResume(Response.json({ scan: {
+      id, status: "awaiting_identity", targetInput,
       discovery: { candidates },
     } })),
   };
@@ -4568,5 +4568,39 @@ test("completed scan preview rejects malformed reports and accepts summary and f
       h.render();
       cleanup();
     }
+  }
+});
+
+
+test("identity resume rejects ambiguous selectors and malformed saved target fields", async () => {
+  for (const language of ["en", "ar"]) {
+    for (const query of ["?resume=", "?resume=one&resume=two", "?resume=one&resume=one",
+      "?resume=private%2Freport", "?resume=" + "x".repeat(101)]) {
+      const h = scanRegistrationHarness(undefined, language, undefined, query);
+      h.resume();
+      assert.equal(h.resumeSignal(), undefined, "invalid selectors must not fetch");
+      assert.equal(h.state[7], null);
+    }
+    const valid = { input: "Example brand", kind: "brand", context: "Example context" };
+    for (const target of [null, [], {}, { ...valid, input: {} }, { ...valid, input: " " },
+      { ...valid, kind: "invalid" }, { ...valid, kind: null }, { ...valid, context: [] },
+      { ...valid, context: null }]) {
+      const h = scanRegistrationHarness(undefined, language);
+      const stop = h.resume();
+      h.finishResume("saved-scan", [], target);
+      await settleAssistantFetch();
+      assert.equal(h.state[7], null);
+      assert.equal(h.state[1], "");
+      h.render();
+      stop();
+    }
+    const h = scanRegistrationHarness(undefined, language);
+    const stop = h.resume();
+    h.finishResume("saved-scan", [], valid);
+    await settleAssistantFetch();
+    assert.deepEqual([h.state[1], h.state[5], h.state[6]], [valid.input, valid.kind, valid.context]);
+    assert.equal(h.state[7].scanId, "saved-scan");
+    h.render();
+    stop();
   }
 });
