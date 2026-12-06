@@ -672,8 +672,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   }, [startLiveScan]);
 
   useEffect(() => {
-    const scanId = new URLSearchParams(window.location.search).get("resume");
-    if (!scanId || resumeSuperseded.current) return;
+    const selectors = new URLSearchParams(window.location.search).getAll("resume");
+    const scanId = selectors[0];
+    if (selectors.length !== 1 || !/^[a-zA-Z0-9_-]{1,100}$/.test(scanId) || resumeSuperseded.current) return;
     let cancelled = false;
     const controller = new AbortController();
     fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { referrerPolicy: "origin", signal: controller.signal })
@@ -693,6 +694,10 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           data.scan?.id !== scanId ||
           data.scan.status !== "awaiting_identity" ||
           !data.scan.targetInput ||
+          typeof data.scan.targetInput.input !== "string" ||
+          !data.scan.targetInput.input.trim() ||
+          !["auto", "website", "person", "brand", "topic"].includes(data.scan.targetInput.kind) ||
+          typeof data.scan.targetInput.context !== "string" ||
           !validIdentityCandidates(data.scan.discovery?.candidates)
         )
           return;
