@@ -3723,6 +3723,51 @@ test("input-only browser scans do not inherit a previous manual target kind or c
   }
 });
 
+test("analysis target fields cannot change while a request is in flight", async () => {
+  for (const language of ["en", "ar"]) {
+    for (const resultStatus of ["needs_confirmation", "engine_failed"]) {
+      let tool;
+      const responses = [];
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => new Promise((resolve) => responses.push(resolve)));
+      const label = language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic";
+      const fields = [
+        [(node) => node.props["aria-label"] === label, "Different brand", 1],
+        [(node) => node.type === "select", "person", 5],
+        [(node) => node.props.maxLength === 200, "Different context", 6],
+      ];
+      const before = fields.map(([find]) => findAssistantElement(h.render(), find));
+      const cleanup = h.register();
+      const request = tool.execute({ input: "Original brand" });
+      for (const [i, [find, value]] of fields.entries()) {
+        const field = findAssistantElement(h.render(), find);
+        assert.equal(field.props.disabled, true);
+        // Even queued events from the previous render cannot mutate the active target.
+        before[i].props.onChange({ target: { value } });
+        field.props.onChange({ target: { value } });
+      }
+      assert.deepEqual([h.state[1], h.state[5], h.state[6]], ["Original brand", "auto", ""]);
+      assert.equal(h.requests.length, 1);
+      if (resultStatus === "needs_confirmation") {
+        responses.shift()(Response.json({ status: resultStatus, scanId: "original-scan", candidates: [] }));
+        await request;
+        assert.equal(h.state[7].scanId, "original-scan");
+      } else {
+        responses.shift()(Response.json({ code: resultStatus }, { status: 503 }));
+        await assert.rejects(request);
+      }
+      for (const [find, value, index] of fields) {
+        const field = findAssistantElement(h.render(), find);
+        assert.equal(field.props.disabled, false);
+        field.props.onChange({ target: { value } });
+        assert.equal(h.state[index], value);
+      }
+      assert.equal(h.state[7], null);
+      cleanup();
+    }
+  }
+});
+
 test("optional scan tool registration failures never disable manual analysis", async () => {
   for (const reject of [
     () => { throw new Error("host unavailable"); },

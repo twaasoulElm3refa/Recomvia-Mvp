@@ -774,7 +774,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                     <Input
                       dir="auto"
                       value={url}
+                      disabled={status === "scanning"}
                       onChange={(event) => {
+                        if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setUrl(event.target.value);
                         setPending(null);
@@ -825,7 +827,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                     {rtl ? "نوع التحليل" : "Analysis type"}
                     <select
                       value={kind}
+                      disabled={status === "scanning"}
                       onChange={(event) => {
+                        if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setKind(event.target.value as TargetInput["kind"]);
                         setPending(null);
@@ -852,7 +856,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                     <Input
                       value={clarification}
                       maxLength={200}
+                      disabled={status === "scanning"}
                       onChange={(event) => {
+                        if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setClarification(event.target.value);
                         setPending(null);
