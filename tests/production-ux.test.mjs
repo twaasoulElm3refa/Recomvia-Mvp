@@ -3578,9 +3578,9 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     savedDrafts, restoreDraft: () => effects[2](),
     runTimers: () => { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     resumeSignal: () => resumeSignal,
-    finishResume: (id = "saved-scan") => resolveResume(Response.json({ scan: {
+    finishResume: (id = "saved-scan", candidates = []) => resolveResume(Response.json({ scan: {
       id, status: "awaiting_identity", targetInput: { input: "Old brand", kind: "brand", context: "Old context" },
-      discovery: { candidates: [] },
+      discovery: { candidates },
     } })),
   };
 }
@@ -4446,5 +4446,63 @@ test("scan sign-in recovery preserves input even when the 401 response has no JS
         cleanup();
       }
     }
+  }
+});
+
+
+test("malformed identity candidates never reach the prompt or its source links", async () => {
+  const candidate = { id: "candidate", name: "Example", description: "Example brand", category: "Brand", country: "US", sources: ["https://example.com/evidence"] };
+  const invalid = [
+    {},
+    [null],
+    [{ ...candidate, id: 123 }],
+    [{ ...candidate, name: {} }],
+    [{ ...candidate, sources: null }],
+    [{ ...candidate, sources: ["javascript:alert(1)"] }],
+    [{ ...candidate, sources: ["https://user:pass@example.com"] }],
+    [{ ...candidate, sources: [42] }],
+  ];
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "تعذر إكمال الفحص الحي للموقع." : "Unable to complete the live website scan.";
+    for (const candidates of invalid) {
+      let tool;
+      let attempts = 0;
+      const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+        () => Response.json({ status: "needs_confirmation", scanId: "scan-id", candidates: attempts++ === 0 ? candidates : [candidate] }), "");
+      const cleanup = h.register();
+      await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+      assert.equal(h.state[7], null);
+      assert.equal(h.state[2], "idle");
+      assert.equal(h.requests.length, 1);
+      h.render();
+      assert.equal((await tool.execute({ input: "Example brand" })).scanId, "scan-id");
+      assert.deepEqual(h.state[7].candidates, [candidate]);
+      h.render();
+      cleanup();
+
+      const resumed = scanRegistrationHarness(undefined, language);
+      const stop = resumed.resume();
+      resumed.finishResume("saved-scan", candidates);
+      await settleAssistantFetch();
+      assert.equal(resumed.state[7], null);
+      assert.equal(resumed.state[1], "");
+      resumed.render();
+      stop();
+    }
+    const manual = scanRegistrationHarness(undefined, language,
+      () => Response.json({ status: "needs_confirmation", scanId: {}, candidates: [candidate] }), "");
+    manual.manualScan();
+    await settleAssistantFetch();
+    assert.equal(manual.state[4], expected);
+    assert.equal(manual.state[7], null);
+    assert.equal(manual.state[2], "idle");
+
+    const resumed = scanRegistrationHarness(undefined, language);
+    const stop = resumed.resume();
+    resumed.finishResume("saved-scan", [candidate]);
+    await settleAssistantFetch();
+    assert.deepEqual(resumed.state[7].candidates, [candidate]);
+    resumed.render();
+    stop();
   }
 });
