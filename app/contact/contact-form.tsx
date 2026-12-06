@@ -74,7 +74,9 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     setSending(true);
     setError("");
     // Never render arbitrary upstream response text or browser exception details.
-    let failureMessage: string = t.failed;
+    // A lost or malformed response can follow a committed ticket. Only an
+    // explicit client rejection is safe to describe as not sent.
+    let failureMessage: string = t.timedOut;
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -98,6 +100,7 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
             signal: controller.signal,
           });
           controller.signal.throwIfAborted();
+          if (response.status >= 400 && response.status < 500) failureMessage = t.failed;
           // An upstream rate limit may not have a JSON body.
           const data = response.status === 429 ? null : (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
           return { response, data };
