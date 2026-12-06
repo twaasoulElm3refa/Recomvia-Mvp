@@ -418,6 +418,13 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     ) => {
       const clean = target.trim();
       if (clean.length < 2) throw new Error(text[locale].domainError);
+      // Mirror the server's outer input bounds before allocating a request.
+      // Confirmations send only stored selectors, and tools ignore the manual context.
+      if (!choice && (clean.length > 500 || (!fromTool && clarification.length > 200))) {
+        throw new Error(locale === "ar"
+          ? "الحد الأقصى للهدف 500 حرف وللتوضيح 200 حرف."
+          : "Use at most 500 characters for the target and 200 for identifying context.");
+      }
       if (scanInFlight.current) {
         throw new Error(locale === "ar"
           ? "يوجد تحليل جارٍ، انتظر اكتماله قبل بدء تحليل آخر."
