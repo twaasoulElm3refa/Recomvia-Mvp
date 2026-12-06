@@ -493,7 +493,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           scan?: LiveScan;
           cached?: boolean;
           error?: string;
-          code?: string;
+          code?: unknown;
           status?: string;
           scanId?: string;
           candidates?: IdentityCandidate[];
@@ -545,10 +545,13 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               "هذا الاختيار لم يعد متاحًا.",
             ],
           };
-          throw new Error(
-            errors[data.code || ""]?.[locale === "ar" ? 1 : 0] ||
-              text[locale].scanError,
-          );
+          // Only recognized string codes may select public error copy.
+          // Never coerce an untrusted JSON object into a property key.
+          const message = typeof data.code === "string" &&
+            Object.prototype.hasOwnProperty.call(errors, data.code)
+            ? errors[data.code][locale === "ar" ? 1 : 0]
+            : text[locale].scanError;
+          throw new Error(message);
         }
         // A stored identity choice can only complete or fail. A new discovery
         // prompt here would replace the owner-scoped selection with unrelated data.
