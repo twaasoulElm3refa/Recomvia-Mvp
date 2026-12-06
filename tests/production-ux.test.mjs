@@ -1248,19 +1248,22 @@ test("assistant escalation localizes safe failures without leaking diagnostics o
     await asking;
     const arabic = language === "ar";
     const fallback = arabic ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
+    const uncertain = arabic ? "تعذر تأكيد وصول طلب الدعم، وربما تم تسجيله بالفعل؛ تحقق قبل إعادة الإرسال." : "We could not confirm whether your support request was received. It may already have been saved; check before resending.";
     const limited = arabic ? "تم تجاوز حد طلبات الدعم، يرجى الانتظار قبل إعادة المحاولة." : "Too many support requests. Please wait before trying again.";
     const cases = [
       [(r) => r.finish({ error: "Please enter a valid name." }, 400), arabic ? "يرجى إدخال اسم صالح." : "Please enter a valid name."],
       [(r) => r.finish({ error: "Please enter a valid email address." }, 400), arabic ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
       [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), arabic ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters."],
       [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
-      [(r) => r.finish({ error: "Please enter a valid name." }, 503), fallback],
-      [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 502 })), fallback],
-      [(r) => r.finishResponse(new Response("private malformed body", { status: 201 })), fallback],
-      [(r) => r.fail(new Error("private transport diagnostic")), fallback],
+      [(r) => r.finish({ error: "Please enter a valid name." }, 503), uncertain],
+      [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 502 })), uncertain],
+      [(r) => r.finishResponse(new Response("private malformed body", { status: 201 })), uncertain],
+      [(r) => r.fail(new Error("private transport diagnostic")), uncertain],
+      [(r) => r.finishResponse(new Response(null, { status: 204 })), uncertain],
+      [(r) => r.finishResponse(new Response("private malformed rejection", { status: 400 })), fallback],
       [(r) => r.finish({ error: "private rate diagnostic" }, 429), limited],
       [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 429 })), limited],
-      [(r) => r.finish({ reference: "invalid", accessKey: "a".repeat(36), status: "open" }, 201), fallback],
+      [(r) => r.finish({ reference: "invalid", accessKey: "a".repeat(36), status: "open" }, 201), uncertain],
     ];
     const find = (predicate) => findAssistantElement(h.render(), predicate);
     const form = () => find((node) => node.type === "form" && node.props.className.includes("space-y-3"));
