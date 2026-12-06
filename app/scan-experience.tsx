@@ -883,6 +883,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                         if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setUrl(event.target.value);
+                        setScanResult(null);
+                        setStatus("idle");
                         setPending(null);
                         setNeedsClarification(false);
                       }}
@@ -936,6 +938,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                         if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setKind(event.target.value as TargetInput["kind"]);
+                        setScanResult(null);
+                        setStatus("idle");
                         setPending(null);
                       }}
                       className="mt-1 h-11 w-full rounded-xl border border-slate-200 bg-white px-3"
@@ -965,6 +969,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                         if (scanInFlight.current) return;
                         resumeSuperseded.current = true;
                         setClarification(event.target.value);
+                        setScanResult(null);
+                        setStatus("idle");
                         setPending(null);
                       }}
                       placeholder={
