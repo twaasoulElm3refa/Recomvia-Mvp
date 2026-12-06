@@ -144,6 +144,7 @@ export function KnowledgeAssistant() {
   const [ticketStorageFailed, setTicketStorageFailed] = useState(false);
   const [pageArabic, setPageArabic] = useState(false);
   const latestQuestionRequest = useRef(0);
+  const manualQuestionInFlight = useRef(false);
   const escalationInFlight = useRef(false);
   const activeEscalationResult = useRef<KnowledgeResult | null>(null);
   const lastSubmittedQuestionRequest = useRef<number | null>(null);
@@ -321,9 +322,17 @@ export function KnowledgeAssistant() {
     return () => lifecycle.abort();
   }, [ask]);
 
-  function submitQuestion(event: FormEvent) {
+  async function submitQuestion(event: FormEvent) {
     event.preventDefault();
-    void ask(question);
+    // React may not have disabled the form yet when a second submit arrives.
+    // Keep browser tool requests independent; only serialize manual submits.
+    if (asking || manualQuestionInFlight.current) return;
+    manualQuestionInFlight.current = true;
+    try {
+      await ask(question);
+    } finally {
+      manualQuestionInFlight.current = false;
+    }
   }
 
   // Preserve the submitted draft and ignore queued callbacks from obsolete forms.
