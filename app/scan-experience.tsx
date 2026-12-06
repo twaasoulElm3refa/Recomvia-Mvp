@@ -550,6 +550,11 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               text[locale].scanError,
           );
         }
+        // A stored identity choice can only complete or fail. A new discovery
+        // prompt here would replace the owner-scoped selection with unrelated data.
+        if (choice && (data.status === "needs_confirmation" || data.status === "needs_clarification")) {
+          throw new Error(text[locale].scanError);
+        }
         if (data.status === "needs_confirmation") {
           if (typeof data.scanId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.scanId) ||
               !validIdentityCandidates(data.candidates)) {
