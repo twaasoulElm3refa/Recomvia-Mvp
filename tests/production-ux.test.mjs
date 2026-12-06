@@ -759,6 +759,33 @@ test("contact form rejects whitespace and short actual messages before sending p
   }
 });
 
+test("contact draft preflight rejects oversized and hidden control text before network activity", async () => {
+  for (const locale of ["ar", "en"]) {
+    const h = contactHarness({ locale });
+    const event = { preventDefault() {} };
+    const normal = locale === "ar" ? "رسالة دعم صالحة" : "A valid support message";
+    const expected = locale === "ar" ? "يرجى التحقق من طول الرسالة والأحرف المستخدمة." : "Please check your message length and characters.";
+    for (const draft of ["x".repeat(1801), "\ufeff" + normal, normal + "\u202e", normal + "\u0000", "\u061c" + normal]) {
+      h.editMessage(draft);
+      await h.render().props.onSubmit(event);
+      assert.equal(h.pending.length, 0);
+      assert.equal(h.stored.length, 0);
+      const tree = h.render();
+      assert.equal(tree.props["aria-busy"], false);
+      assert.equal(findAssistantElement(tree, (node) => node.props.role === "alert").props.children, expected);
+      assert.equal(findAssistantElement(tree, (node) => node.props.maxLength === 1800).props.value, draft);
+    }
+    const valid = (normal + "\n").padEnd(1800, locale === "ar" ? "ع" : "x");
+    h.editMessage(valid);
+    const submitted = h.render().props.onSubmit(event);
+    assert.equal(h.pending.length, 1);
+    assert.equal(h.pending[0].body.question, "[Product & sales] " + valid);
+    h.pending[0].finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await submitted;
+    assert.equal(h.stored.length, 1);
+  }
+});
+
 test("contact form submits only once even before rerender and after success", async () => {
   const { render, pending, stored, editMessage } = contactHarness();
   const submit = render().props.onSubmit;

@@ -66,6 +66,14 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     // Validate the actual message before adding the category prefix; whitespace
     // or a short draft must not become a ticket solely because of that prefix.
     const cleanMessage = message.trim();
+    const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${cleanMessage}`;
+    // Match the support endpoint's control-character policy before trimming.
+    // Keep ordinary multiline Arabic and English text intact.
+    if (message.length > 1800 || question.length > 2000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(message)) {
+      setError(t.invalidQuestion);
+      return;
+    }
     if (!interestText && cleanMessage.length < 10) {
       setError(t.shortMessage);
       return;
@@ -80,7 +88,6 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
-      const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${cleanMessage}`;
       // Cover headers and response body without retrying a potentially committed POST.
       const deadline = new Promise<never>((_, reject) => {
         timer = setTimeout(() => {
