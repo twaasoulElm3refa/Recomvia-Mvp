@@ -4399,6 +4399,11 @@ test("scan transport and malformed response diagnostics stay private in both ent
         () => new Response("private malformed JSON", { status: 200 }),
         () => Response.json(null),
         () => Response.json([]),
+        () => Response.json({ code: { toString: null, valueOf: null } }, { status: 502 }),
+        () => Response.json({ code: ["scan_limit"] }, { status: 429 }),
+        () => Response.json({ code: "__proto__" }, { status: 502 }),
+        () => Response.json({ code: "constructor" }, { status: 502 }),
+        () => Response.json({ code: "unknown_private_code", error: "private diagnostics" }, { status: 502 }),
       ]) {
         let tool;
         let attempt = 0;
@@ -4741,5 +4746,22 @@ test("identity confirmation cannot replace its saved prompt with a discovery res
         assert.equal(h.state[3].id, "original-scan");
       }
     }
+  }
+});
+
+
+test("recognized string scan error codes retain their localized public messages", async () => {
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar"
+      ? "هذا الاختيار لم يعد متاحًا."
+      : "This selection is no longer available.";
+    let tool;
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+      () => Response.json({ code: "invalid_choice", error: "private server details" }, { status: 409 }), "");
+    const stop = h.register();
+    await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+    assert.equal(h.state[2], "idle");
+    assert.equal(h.requests.length, 1);
+    stop();
   }
 });
