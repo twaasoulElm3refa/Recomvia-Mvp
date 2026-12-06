@@ -4387,3 +4387,64 @@ test("staff planning draft deadline preserves fields and rejects late confirmati
     t.mock.timers.reset();
   }
 });
+
+
+test("scan transport and malformed response diagnostics stay private in both entry paths and languages", async () => {
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "تعذر إكمال الفحص الحي للموقع." : "Unable to complete the live website scan.";
+    for (const mode of ["manual", "tool"]) {
+      for (const failure of [
+        () => { throw new Error("private upstream URL and transport diagnostic"); },
+        () => new Response("<html>private proxy diagnostic</html>", { status: 502 }),
+        () => new Response("private malformed JSON", { status: 200 }),
+        () => Response.json(null),
+        () => Response.json([]),
+      ]) {
+        let tool;
+        let attempt = 0;
+        const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+          () => attempt++ === 0 ? failure() : Response.json({ status: "needs_clarification", scanId: "retry-scan" }), "");
+        const cleanup = h.register();
+        if (mode === "manual") {
+          h.manualScan();
+          await settleAssistantFetch();
+          assert.equal(h.state[4], expected);
+        } else {
+          await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+        }
+        assert.equal(h.state[2], "idle");
+        assert.equal(h.requests.length, 1, "no automatic retry");
+        assert.equal((await tool.execute({ input: "Retry brand" })).scanId, "retry-scan");
+        assert.equal(h.requests.length, 2);
+        cleanup();
+      }
+    }
+  }
+});
+
+test("scan sign-in recovery preserves input even when the 401 response has no JSON", async () => {
+  const key = "recomvia-pending-input";
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "سجل الدخول لبدء التحليل." : "Sign in to start your analysis.";
+    for (const mode of ["manual", "tool"]) {
+      for (const body of [null, "<html>private authentication diagnostic</html>"]) {
+        let tool;
+        const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+          () => new Response(body, { status: 401 }), "");
+        const cleanup = h.register();
+        if (mode === "manual") {
+          h.manualScan();
+          await settleAssistantFetch();
+          assert.equal(h.state[4], expected);
+        } else {
+          await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+        }
+        assert.equal(h.state[2], "idle");
+        assert.equal(h.state[9], true);
+        assert.deepEqual(JSON.parse(h.savedDrafts.get(key)), { input: "Example brand", kind: "auto", clarification: "" });
+        assert.equal(h.requests.length, 1, "no automatic retry");
+        cleanup();
+      }
+    }
+  }
+});

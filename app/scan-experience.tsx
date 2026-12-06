@@ -413,16 +413,12 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               language: locale,
             },
           ),
+        }).catch(() => {
+          // Transport diagnostics may include internal URLs or proxy details.
+          throw new Error(text[locale].scanError);
         });
-        const data = (await response.json()) as {
-          scan?: LiveScan;
-          cached?: boolean;
-          error?: string;
-          code?: string;
-          status?: string;
-          scanId?: string;
-          candidates?: IdentityCandidate[];
-        };
+        // Authentication is determined by the HTTP status even when a proxy
+        // returns an empty or non-JSON response.
         if (response.status === 401) {
           setNeedsSignIn(true);
           try {
@@ -433,7 +429,25 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           } catch {
             /* Optional convenience storage. */
           }
+          void response.body?.cancel().catch(() => undefined);
+          throw new Error(locale === "ar" ? "سجل الدخول لبدء التحليل." : "Sign in to start your analysis.");
         }
+        const payload: unknown = await response.json().catch(() => {
+          // JSON parser errors can quote the untrusted response body.
+          throw new Error(text[locale].scanError);
+        });
+        if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
+          throw new Error(text[locale].scanError);
+        }
+        const data = payload as {
+          scan?: LiveScan;
+          cached?: boolean;
+          error?: string;
+          code?: string;
+          status?: string;
+          scanId?: string;
+          candidates?: IdentityCandidate[];
+        };
         if (!response.ok) {
           const errors: Record<string, [string, string]> = {
             sign_in: [
