@@ -139,16 +139,17 @@ test("private report and print selectors are bounded before database lookups", a
     scan: { id: "scan-1", engineRuns: [], language: "en" },
     entitlement: { canViewStarterReport: true, reportLevel: "full", planId: "growth" },
   };
+  let latestReport = report;
   const routeMocks = {
     "@/app/auth": { requireAuthenticatedUser: async () => ({ userId: "account-1", displayName: "Tester" }) },
     "@/db/product": {
       getReportForUser: async (userId, scanId) => {
         calls.push(["scan", userId, scanId]);
-        return report;
+        return scanId === "missing-scan" || scanId === "other-account-scan" ? null : report;
       },
       getLatestReportForUser: async (userId) => {
         calls.push(["latest", userId]);
-        return report;
+        return latestReport;
       },
     },
     "next/navigation": { notFound: () => { throw new Error("not_found"); } },
@@ -192,6 +193,23 @@ test("private report and print selectors are bounded before database lookups", a
     ["scan", "account-1", "scan-1"],
     ["scan", "account-1", "scan-1"],
   ], "valid selectors still request only the authenticated user's report");
+
+  calls.length = 0;
+  // An absent or inaccessible explicit report must not look like an empty account.
+  for (const scan of ["missing-scan", "other-account-scan"]) {
+    for (const page of [ReportPage, PrintReportPage]) {
+      await assert.rejects(() => page({ searchParams: Promise.resolve({ scan }) }), /not_found/);
+    }
+  }
+  assert.deepEqual(calls, [
+    ["scan", "account-1", "missing-scan"], ["scan", "account-1", "missing-scan"],
+    ["scan", "account-1", "other-account-scan"], ["scan", "account-1", "other-account-scan"],
+  ], "explicit unavailable selectors never fall back to the latest report");
+  calls.length = 0;
+  latestReport = null;
+  await ReportPage({ searchParams: Promise.resolve({}) });
+  assert.deepEqual(calls, [["latest", "account-1"]], "a new account can still open the empty report view");
+  latestReport = report;
 
   // A store returning a different ID must never render its private contents.
   report.scan.id = "another-scan";
