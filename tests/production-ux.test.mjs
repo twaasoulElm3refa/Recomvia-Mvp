@@ -4651,3 +4651,50 @@ test("identity response selectors must be bounded and candidate IDs unique", asy
     stop();
   }
 });
+
+
+test("oversized scan targets and manual context are rejected without a network request", async () => {
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar"
+      ? "الحد الأقصى للهدف 500 حرف وللتوضيح 200 حرف."
+      : "Use at most 500 characters for the target and 200 for identifying context.";
+    let tool;
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language, undefined, "");
+    const stop = h.register();
+    const target = language === "ar" ? "ع" : "x";
+    const oversized = target.repeat(501);
+    await assert.rejects(tool.execute({ input: oversized }), (error) => error.message === expected);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.state[2], "idle");
+    assert.equal(h.state[1], "");
+    const field = findAssistantElement(h.render(), (node) => node.props["aria-label"] === (language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic"));
+    field.props.onChange({ target: { value: oversized } });
+    const submit = () => findAssistantElement(h.render(), (node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+    submit();
+    await settleAssistantFetch();
+    assert.equal(h.state[4], expected);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.state[1], oversized);
+    h.state[1] = "Example brand";
+    h.state[6] = target.repeat(201);
+    submit();
+    await settleAssistantFetch();
+    assert.equal(h.state[4], expected);
+    assert.equal(h.requests.length, 0);
+    assert.equal(h.state[6].length, 201);
+    // A browser tool supplies its own target and must not inherit manual context.
+    await tool.execute({ input: "Example brand" });
+    assert.equal(h.requests.length, 1);
+    assert.equal(h.requests[0].body.context, "");
+    stop();
+    // A URL at the outer length bound is not rejected by the client.
+    let boundaryTool;
+    const boundary = scanRegistrationHarness({ registerTool: (registered) => { boundaryTool = registered; } }, language, undefined, "");
+    const cleanup = boundary.register();
+    const url = "https://example.test/" + "x".repeat(479);
+    assert.equal(url.length, 500);
+    await boundaryTool.execute({ input: url });
+    assert.equal(boundary.requests.length, 1);
+    cleanup();
+  }
+});
