@@ -9,3 +9,18 @@ test("does not emit credentials or invalid schemes into metadata", () => {
     assert.equal(normalizedOrigin(value), "https://recomvia-ai-visibility.omarghazi85.chatgpt.site");
   }
 });
+
+test("canonical origin uses the first valid configured value in priority order", () => {
+  const primary = "https://primary.example/path";
+  const secondary = "https://secondary.example/path";
+  const tertiary = "https://tertiary.example/path";
+  assert.equal(normalizedOrigin(primary, secondary, tertiary), "https://primary.example");
+  assert.equal(normalizedOrigin(undefined, secondary, tertiary), "https://secondary.example");
+  assert.equal(normalizedOrigin("", undefined, tertiary), "https://tertiary.example");
+  for (const invalid of ["not a URL", "javascript:alert(1)", "https://user:password@example.com", "http://public.example"]) {
+    assert.equal(normalizedOrigin(invalid, secondary, tertiary), "https://secondary.example");
+    assert.equal(normalizedOrigin(invalid, invalid, tertiary), "https://tertiary.example");
+  }
+  assert.equal(normalizedOrigin("http://localhost:3000/path", secondary), "http://localhost:3000");
+  assert.equal(normalizedOrigin("bad", "ftp://example.com", undefined), normalizedOrigin(undefined));
+});
