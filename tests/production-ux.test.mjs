@@ -3498,7 +3498,7 @@ test("identity resume lookup explicitly suppresses the source URL even during cl
 });
 
 
-function scanRegistrationHarness(modelContext, language = "en", respondToScan) {
+function scanRegistrationHarness(modelContext, language = "en", respondToScan, locationSearch = "?resume=saved-scan") {
   const state = [];
   const refs = [];
   const effects = [];
@@ -3544,8 +3544,21 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan) {
     "@/lib/answer-text": { normalizeDisplayText: (value) => value },
     "@/hooks/use-account-entry": { useAccountEntry: () => true },
   };
-  new Function("require", "module", "exports", "fetch", "document", "window", js)(
-    (id) => localMocks[id] ?? require(id), loaded, loaded.exports, fakeFetch, { modelContext }, { location: { search: "?resume=saved-scan" } },
+  const savedDrafts = new Map();
+  const timers = new Map();
+  let timerId = 0;
+  const session = {
+    getItem: (key) => savedDrafts.get(key) ?? null,
+    setItem: (key, value) => savedDrafts.set(key, value),
+    removeItem: (key) => savedDrafts.delete(key),
+  };
+  const fakeWindow = {
+    location: { search: locationSearch },
+    setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
+    clearTimeout: (id) => timers.delete(id),
+  };
+  new Function("require", "module", "exports", "fetch", "document", "window", "sessionStorage", js)(
+    (id) => localMocks[id] ?? require(id), loaded, loaded.exports, fakeFetch, { modelContext }, fakeWindow, session,
   );
   const render = () => {
     stateIndex = 0;
@@ -3562,6 +3575,8 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan) {
     form.props.onSubmit({ preventDefault() {} });
   };
   return { register, manualScan, requests, render, state, resume: () => effects[4](),
+    savedDrafts, restoreDraft: () => effects[2](),
+    runTimers: () => { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     resumeSignal: () => resumeSignal,
     finishResume: (id = "saved-scan") => resolveResume(Response.json({ scan: {
       id, status: "awaiting_identity", targetInput: { input: "Old brand", kind: "brand", context: "Old context" },
@@ -3569,6 +3584,60 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan) {
     } })),
   };
 }
+
+test("sign-in draft restoration respects newer input, explicit identity resume and newer stored drafts", async () => {
+  const key = "recomvia-pending-input";
+  const saved = JSON.stringify({ input: "Saved brand", kind: "brand", clarification: "Saved context" });
+  for (const language of ["en", "ar"]) {
+    const fresh = () => scanRegistrationHarness(undefined, language, undefined, "");
+    const normal = fresh();
+    normal.savedDrafts.set(key, saved);
+    normal.restoreDraft();
+    normal.runTimers();
+    assert.deepEqual([normal.state[1], normal.state[5], normal.state[6]], ["Saved brand", "brand", "Saved context"]);
+    assert.equal(normal.savedDrafts.has(key), false);
+
+    const edited = fresh();
+    edited.savedDrafts.set(key, saved);
+    edited.restoreDraft();
+    const label = language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic";
+    findAssistantElement(edited.render(), (node) => node.props["aria-label"] === label).props.onChange({ target: { value: "New brand" } });
+    edited.runTimers();
+    assert.equal(edited.state[1], "New brand");
+    assert.equal(edited.state[6], "");
+    assert.equal(edited.savedDrafts.has(key), false);
+
+    const resume = scanRegistrationHarness(undefined, language);
+    resume.savedDrafts.set(key, saved);
+    resume.restoreDraft();
+    resume.resume();
+    resume.finishResume();
+    await settleAssistantFetch();
+    resume.runTimers();
+    assert.equal(resume.state[1], "Old brand");
+    assert.equal(resume.state[7].scanId, "saved-scan");
+
+    const newer = fresh();
+    newer.savedDrafts.set(key, saved);
+    newer.restoreDraft();
+    newer.savedDrafts.set(key, "newer draft");
+    newer.runTimers();
+    assert.equal(newer.savedDrafts.get(key), "newer draft");
+    assert.equal(newer.state[1], "");
+
+    const invalid = fresh();
+    invalid.savedDrafts.set(key, JSON.stringify({ input: 123, kind: {}, clarification: [] }));
+    invalid.restoreDraft();
+    invalid.runTimers();
+    assert.equal(invalid.state[1], "");
+    const cancelled = fresh();
+    cancelled.savedDrafts.set(key, saved);
+    cancelled.restoreDraft()();
+    cancelled.runTimers();
+    assert.equal(cancelled.state[1], "");
+    assert.equal(cancelled.savedDrafts.get(key), saved);
+  }
+});
 
 test("saved identity resume restores only the requested scan when the draft is untouched", async () => {
   for (const language of ["en", "ar"]) {

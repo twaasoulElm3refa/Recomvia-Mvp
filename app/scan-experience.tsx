@@ -529,22 +529,32 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   );
 
   useEffect(() => {
+    const key = "recomvia-pending-input";
+    let snapshot: string | null;
+    try {
+      snapshot = sessionStorage.getItem(key);
+    } catch {
+      return;
+    }
+    if (!snapshot) return;
     const timer = window.setTimeout(() => {
       try {
-        const saved = JSON.parse(
-          sessionStorage.getItem("recomvia-pending-input") || "null",
-        );
-        if (saved?.input) {
+        // Never consume a newer sign-in draft written after this effect started.
+        if (sessionStorage.getItem(key) !== snapshot) return;
+        sessionStorage.removeItem(key);
+        // Explicit identity resumption and newer input take precedence over an old draft.
+        if (resumeSuperseded.current || new URLSearchParams(window.location.search).get("resume")) return;
+        const saved = JSON.parse(snapshot);
+        if (typeof saved?.input === "string" && saved.input.trim()) {
           setUrl(saved.input);
-          setKind(saved.kind || "auto");
-          setClarification(saved.clarification || "");
-          sessionStorage.removeItem("recomvia-pending-input");
+          setKind(["auto", "website", "person", "brand", "topic"].includes(saved.kind) ? saved.kind : "auto");
+          setClarification(typeof saved.clarification === "string" ? saved.clarification : "");
         }
       } catch {
         /* Input restoration is optional. */
       }
     }, 0);
-    return () => clearTimeout(timer);
+    return () => window.clearTimeout(timer);
   }, []);
 
   function submit(event: FormEvent) {
