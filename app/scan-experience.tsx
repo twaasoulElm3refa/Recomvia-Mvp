@@ -70,11 +70,13 @@ type LiveScan = {
 // Saved and fresh identity prompts cross an HTTP boundary. Validate the
 // fields rendered by the UI before committing the prompt to React state.
 function validIdentityCandidates(value: unknown): boolean {
+  const ids = new Set<string>();
   return Array.isArray(value) && value.every((item: unknown) => {
     if (!item || typeof item !== "object" || Array.isArray(item)) return false;
     const candidate = item as Record<string, unknown>;
-    return typeof candidate.id === "string" && Boolean(candidate.id.trim()) &&
-      ["name", "description", "category", "country"].every((key) => typeof candidate[key] === "string") &&
+    if (typeof candidate.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(candidate.id) || ids.has(candidate.id)) return false;
+    ids.add(candidate.id);
+    return ["name", "description", "category", "country"].every((key) => typeof candidate[key] === "string") &&
       Array.isArray(candidate.sources) && candidate.sources.every((source: unknown) => {
         if (typeof source !== "string") return false;
         try {
@@ -542,7 +544,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           );
         }
         if (data.status === "needs_confirmation") {
-          if (typeof data.scanId !== "string" || !data.scanId.trim() ||
+          if (typeof data.scanId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.scanId) ||
               !validIdentityCandidates(data.candidates)) {
             throw new Error(text[locale].scanError);
           }
@@ -559,6 +561,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           };
         }
         if (data.status === "needs_clarification") {
+          if (typeof data.scanId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(data.scanId)) {
+            throw new Error(text[locale].scanError);
+          }
           setPending(null);
           setNeedsClarification(true);
           setStatus("idle");
