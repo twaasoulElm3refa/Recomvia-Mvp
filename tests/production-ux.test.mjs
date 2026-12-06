@@ -4604,3 +4604,50 @@ test("identity resume rejects ambiguous selectors and malformed saved target fie
     stop();
   }
 });
+
+test("identity response selectors must be bounded and candidate IDs unique", async () => {
+  const candidate = { id: "candidate_1", name: "Example", description: "Example brand", category: "Brand", country: "US", sources: [] };
+  const invalidIds = ["", " ", "invalid/id", "invalid id", "عربي", "x".repeat(101), null, 42];
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "تعذر إكمال الفحص الحي للموقع." : "Unable to complete the live website scan.";
+    for (const status of ["needs_confirmation", "needs_clarification"]) {
+      for (const scanId of invalidIds) {
+        let tool;
+        const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+          () => Response.json({ status, scanId, candidates: [candidate] }), "");
+        const stop = h.register();
+        await assert.rejects(tool.execute({ input: "Example brand" }), (error) => error.message === expected);
+        assert.equal(h.state[7], null);
+        assert.equal(h.state[2], "idle");
+        assert.equal(h.requests.length, 1);
+        stop();
+      }
+    }
+    for (const candidates of [...invalidIds.map((id) => [{ ...candidate, id }]),
+      [candidate, { ...candidate, name: "Different identity" }]]) {
+      const h = scanRegistrationHarness(undefined, language);
+      const stop = h.resume();
+      h.finishResume("saved-scan", candidates);
+      await settleAssistantFetch();
+      assert.equal(h.state[7], null);
+      assert.equal(h.state[1], "");
+      stop();
+      const manual = scanRegistrationHarness(undefined, language,
+        () => Response.json({ status: "needs_confirmation", scanId: "scan_1", candidates }), "");
+      manual.manualScan();
+      await settleAssistantFetch();
+      assert.equal(manual.state[4], expected);
+      assert.equal(manual.state[7], null);
+      assert.equal(manual.requests.length, 1);
+    }
+    let tool;
+    const candidates = [candidate, { ...candidate, id: "candidate-2" }];
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language,
+      () => Response.json({ status: "needs_confirmation", scanId: "scan_1", candidates }), "");
+    const stop = h.register();
+    assert.equal((await tool.execute({ input: "Example brand" })).scanId, "scan_1");
+    assert.deepEqual(h.state[7].candidates, candidates);
+    h.render();
+    stop();
+  }
+});
