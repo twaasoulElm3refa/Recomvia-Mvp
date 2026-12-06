@@ -51,7 +51,7 @@ type ModelContext = {
 type LiveScan = {
   id: string;
   readinessScore: number | null;
-  target: AnalysisTarget | null;
+  target: Pick<AnalysisTarget, "kind" | "name"> | null;
   confidence: number;
   issueCount: number;
   criticalCount: number;
@@ -85,6 +85,27 @@ function validIdentityCandidates(value: unknown): boolean {
         }
       });
   });
+}
+
+// Free reports contain a summary target rather than the full private target.
+// Validate only the preview fields shared by summary and full reports.
+function validCompletedScan(value: unknown, expectedId?: string): boolean {
+  if (!value || typeof value !== "object" || Array.isArray(value)) return false;
+  const scan = value as Record<string, unknown>;
+  const score = (item: unknown) => typeof item === "number" && Number.isFinite(item) && item >= 0 && item <= 100;
+  const count = (item: unknown) => typeof item === "number" && Number.isSafeInteger(item) && item >= 0;
+  if (scan.status !== "completed" ||
+      typeof scan.id !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(scan.id) ||
+      (expectedId !== undefined && scan.id !== expectedId) ||
+      ![scan.readinessScore, scan.actualVisibilityScore].every((item) => item === null || score(item)) ||
+      ![scan.issueCount, scan.criticalCount, scan.engineRunCount].every(count) ||
+      !scan.categoryScores || typeof scan.categoryScores !== "object" || Array.isArray(scan.categoryScores) ||
+      !Object.values(scan.categoryScores).every(score)) return false;
+  if (scan.target === null) return true;
+  if (!scan.target || typeof scan.target !== "object" || Array.isArray(scan.target)) return false;
+  const target = scan.target as Record<string, unknown>;
+  return ["website", "person", "brand", "topic"].some((kind) => kind === target.kind) &&
+    typeof target.name === "string";
 }
 
 const text = {
@@ -543,7 +564,10 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           setStatus("idle");
           return { status: data.status, scanId: data.scanId };
         }
-        if (!data.scan) throw new Error(text[locale].scanError);
+        if (!data.scan || !validCompletedScan(data.scan, choice?.scanId) ||
+            (data.cached !== undefined && typeof data.cached !== "boolean")) {
+          throw new Error(text[locale].scanError);
+        }
         setPending(null);
         setNeedsClarification(false);
         setScanResult(data.scan);
