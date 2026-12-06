@@ -835,7 +835,7 @@ test("contact form unlocks after a rejected submission for deliberate retry", as
   pending[0].finish({ error: "unavailable" }, 503);
   await first;
   assert.equal(stored.length, 0);
-  assert.ok(writes.includes("تعذر إرسال رسالتك."));
+  assert.ok(writes.includes("تعذر تأكيد وصول رسالتك، وقد تكون أُرسلت بالفعل. يرجى التحقق قبل إرسالها مرة أخرى."));
   const retry = render().props.onSubmit(event);
   assert.equal(pending.length, 2);
   pending[1].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "c".repeat(36), status: "open" });
@@ -878,15 +878,18 @@ test("contact errors localize known validation and never expose upstream or tran
     const draft = locale === "ar" ? "رسالة دعم صالحة" : "A valid support message";
     editMessage(draft);
     const fallback = locale === "ar" ? "تعذر إرسال رسالتك." : "Your message could not be sent.";
+    const uncertain = locale === "ar" ? "تعذر تأكيد وصول رسالتك، وقد تكون أُرسلت بالفعل. يرجى التحقق قبل إرسالها مرة أخرى." : "We could not confirm whether your message was received. It may already have been sent. Check before sending it again.";
     const cases = [
       [(r) => r.finish({ error: "Please enter a valid name." }, 400), locale === "ar" ? "يرجى إدخال اسم صالح." : "Please enter a valid name."],
       [(r) => r.finish({ error: "Please enter a valid email address." }, 400), locale === "ar" ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
       [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), locale === "ar" ? "يرجى التحقق من طول الرسالة والأحرف المستخدمة." : "Please check your message length and characters."],
       [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
-      [(r) => r.finish({ error: "Please enter a valid name." }, 503), fallback],
-      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 502), fallback],
-      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 201), fallback],
-      [(r) => r.fail(new Error("private transport diagnostic")), fallback],
+      [(r) => r.finish({ error: "Please enter a valid name." }, 503), uncertain],
+      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 502), uncertain],
+      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 201), uncertain],
+      [(r) => r.finishRaw(null, 204), uncertain],
+      [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 400), fallback],
+      [(r) => r.fail(new Error("private transport diagnostic")), uncertain],
     ];
     for (const [finish, expected] of cases) {
       const sent = render().props.onSubmit({ preventDefault() {} });
@@ -906,7 +909,7 @@ test("contact errors localize known validation and never expose upstream or tran
   }
 });
 
-test("contact form rejects unconfirmed or malformed ticket credentials without saving them", async () => {
+test("contact form warns about uncertain delivery without saving unconfirmed or malformed credentials", async () => {
   const { render, pending, stored, writes } = contactHarness();
   const event = { preventDefault() {} };
   const valid = { reference: "RCV-CONTACT-ABCDEF", accessKey: "a".repeat(36), status: "open" };
@@ -927,7 +930,7 @@ test("contact form rejects unconfirmed or malformed ticket credentials without s
     pending.at(-1).finish(payload, status);
     await request;
     assert.equal(stored.length, 0);
-    assert.ok(writes.slice(before).includes("تعذر إرسال رسالتك."));
+    assert.ok(writes.slice(before).includes("تعذر تأكيد وصول رسالتك، وقد تكون أُرسلت بالفعل. يرجى التحقق قبل إرسالها مرة أخرى."));
     assert.equal(typeof render().props.onSubmit, "function");
   }
   const retry = render().props.onSubmit(event);
