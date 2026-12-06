@@ -341,7 +341,11 @@ export function KnowledgeAssistant() {
     setSending(true);
     setError("");
     const arabicRequest = result.language === "ar" || /[\u0600-\u06ff]/.test(lastQuestion);
-    let failureMessage = arabicRequest ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
+    const rejectedMessage = arabicRequest ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
+    // A lost or malformed confirmation may follow a committed ticket.
+    let failureMessage = arabicRequest
+      ? "تعذر تأكيد وصول طلب الدعم، وربما تم تسجيله بالفعل؛ تحقق قبل إعادة الإرسال."
+      : "We could not confirm whether your support request was received. It may already have been saved; check before resending.";
     const controller = new AbortController();
     let timer: ReturnType<typeof setTimeout> | undefined;
     try {
@@ -373,6 +377,7 @@ export function KnowledgeAssistant() {
             signal: controller.signal,
           });
           controller.signal.throwIfAborted();
+          if (response.status >= 400 && response.status < 500) failureMessage = rejectedMessage;
           const data = response.status === 429 ? null :
             (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
           return { response, data };
