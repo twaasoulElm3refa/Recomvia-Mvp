@@ -322,17 +322,24 @@ export function KnowledgeAssistant() {
     return () => lifecycle.abort();
   }, [ask]);
 
-  async function submitQuestion(event: FormEvent) {
-    event.preventDefault();
-    // React may not have disabled the form yet when a second submit arrives.
-    // Keep browser tool requests independent; only serialize manual submits.
-    if (asking || manualQuestionInFlight.current) return;
+  async function askManually(value: string, suggested = false) {
+    // Share the synchronous lock across the form and initial suggestions.
+    // Once a conversation starts, queued callbacks from hidden suggestions
+    // must not change the draft or replace the current answer.
+    if (asking || manualQuestionInFlight.current ||
+        (suggested && latestQuestionRequest.current !== 0)) return;
     manualQuestionInFlight.current = true;
     try {
-      await ask(question);
+      if (suggested) setQuestion(value);
+      await ask(value);
     } finally {
       manualQuestionInFlight.current = false;
     }
+  }
+
+  async function submitQuestion(event: FormEvent) {
+    event.preventDefault();
+    await askManually(question);
   }
 
   // Preserve the submitted draft and ignore queued callbacks from obsolete forms.
@@ -603,7 +610,7 @@ export function KnowledgeAssistant() {
             <div className="mt-5 space-y-2">
               <p className="text-[11px] font-bold uppercase tracking-[.14em] text-slate-400">{pageArabic ? "جرّب سؤالًا" : "Try a question"}</p>
               {suggestions.map((item) => (
-                <button key={item} type="button" onClick={() => { setQuestion(item); void ask(item); }} className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-start text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700">
+                <button key={item} type="button" onClick={() => askManually(item, true)} className="flex w-full items-center justify-between gap-3 rounded-xl border border-slate-200 bg-white px-4 py-3 text-start text-sm font-semibold text-slate-700 transition hover:border-blue-300 hover:text-blue-700">
                   <span dir={/[\u0600-\u06ff]/.test(item) ? "rtl" : "ltr"}>{item}</span><ArrowRight className="size-4 shrink-0" />
                 </button>
               ))}
