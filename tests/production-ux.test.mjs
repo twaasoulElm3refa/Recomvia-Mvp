@@ -3699,6 +3699,30 @@ test("a fresh analysis discards identity prompts from a previous analysis even o
   }
 });
 
+test("input-only browser scans do not inherit a previous manual target kind or context", async () => {
+  for (const language of ["en", "ar"]) {
+    let tool;
+    const h = scanRegistrationHarness({ registerTool: (registered) => { tool = registered; } }, language);
+    findAssistantElement(h.render(), (node) => node.type === "select").props.onChange({ target: { value: "person" } });
+    findAssistantElement(h.render(), (node) => node.props.maxLength === 200).props.onChange({ target: { value: "Old personal context" } });
+    h.manualScan();
+    await settleAssistantFetch();
+    assert.deepEqual(h.requests[0].body, { input: "Example brand", kind: "person", context: "Old personal context", language });
+    const cleanup = h.register();
+    await assert.rejects(tool.execute({ input: " " }));
+    assert.equal(h.state[5], "person");
+    assert.equal(h.state[6], "Old personal context");
+    assert.equal(h.requests.length, 1);
+
+    await tool.execute({ input: "https://example.com" });
+    assert.deepEqual(h.requests[1].body, { input: "https://example.com", kind: "auto", context: "", language });
+    assert.equal(h.state[1], "https://example.com");
+    assert.equal(h.state[5], "auto");
+    assert.equal(h.state[6], "");
+    cleanup();
+  }
+});
+
 test("optional scan tool registration failures never disable manual analysis", async () => {
   for (const reject of [
     () => { throw new Error("host unavailable"); },

@@ -365,6 +365,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     async (
       target: string,
       choice?: { scanId: string; candidateId: string },
+      fromTool = false,
     ) => {
       const clean = target.trim();
       if (clean.length < 2) throw new Error(text[locale].domainError);
@@ -378,6 +379,14 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       setError("");
       setNeedsSignIn(false);
       setUrl(clean);
+      // The browser tool accepts only an input, not the manual draft’s kind or context.
+      // Reset these only after acquiring the shared slot so rejected calls cannot edit it.
+      const requestedKind = fromTool ? "auto" : kind;
+      const requestedContext = fromTool ? "" : clarification;
+      if (fromTool) {
+        setKind(requestedKind);
+        setClarification(requestedContext);
+      }
       setStatus("scanning");
       setScanResult(null);
       // A fresh scan supersedes the previous identity prompt even if it fails.
@@ -393,8 +402,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           body: JSON.stringify(
             choice || {
               input: clean,
-              kind,
-              context: clarification,
+              kind: requestedKind,
+              context: requestedContext,
               language: locale,
             },
           ),
@@ -413,7 +422,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           try {
             sessionStorage.setItem(
               "recomvia-pending-input",
-              JSON.stringify({ input: clean, kind, clarification }),
+              JSON.stringify({ input: clean, kind: requestedKind, clarification: requestedContext }),
             );
           } catch {
             /* Optional convenience storage. */
@@ -572,7 +581,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
             const value = input as { input?: unknown };
             if (typeof value.input !== "string")
               throw new Error("input is required.");
-            return startLiveScan(value.input);
+            return startLiveScan(value.input, undefined, true);
           },
         },
         { signal: lifecycle.signal },
