@@ -572,14 +572,15 @@ test("manual assistant submits once before rerender and permits deliberate retry
 
 test("initial assistant suggestions cannot submit twice or replace a newer conversation", async () => {
   const h = assistantHarness();
-  const suggestions = () => {
-    const view = h.render();
-    return [
-      findAssistantElement(view, (node) => node.type === "button" && node.key === "What does the free score include?"),
-      findAssistantElement(view, (node) => node.type === "button" && node.key === "Can you guarantee an AI recommendation?"),
-    ];
-  };
-  const [first, second] = suggestions();
+  const firstQuestion = "What does the free score include?";
+  const secondQuestion = "Can you guarantee an AI recommendation?";
+  // React.Children.toArray rewrites keys while traversing nested children.
+  // Locate the actual visible button label rather than its traversal key.
+  const suggestion = (label) => findAssistantElement(h.render(), (node) =>
+    node.type === "button" && !!findAssistantElement(node,
+      (child) => child.type === "span" && child.props.children === label));
+  const first = suggestion(firstQuestion);
+  const second = suggestion(secondQuestion);
   assert.ok(first && second);
   const input = () => findAssistantElement(h.render(), (node) => node.props.maxLength === 600);
   input().props.onChange({ target: { value: "My own question" } });
@@ -589,20 +590,20 @@ test("initial assistant suggestions cannot submit twice or replace a newer conve
   await second.props.onClick();
   await form.props.onSubmit({ preventDefault() {} });
   assert.equal(h.pending.length, 1);
-  assert.equal(h.pending[0].question, first.key);
-  assert.equal(input().props.value, first.key);
+  assert.equal(h.pending[0].question, firstQuestion);
+  assert.equal(input().props.value, firstQuestion);
   h.pending[0].finish({ answered: false, confidence: 0, language: "en" });
   await asking;
   await second.props.onClick();
   assert.equal(h.pending.length, 1, "hidden suggestions cannot replace an active conversation");
-  assert.equal(input().props.value, first.key);
+  assert.equal(input().props.value, firstQuestion);
   const toolQuestion = h.ask("أحتاج إلى شرح التقرير");
   assert.equal(h.pending.length, 2, "independent tool questions remain available");
   h.pending[1].finish({ answered: false, confidence: 0, language: "ar" });
   await toolQuestion;
   await first.props.onClick();
   assert.equal(h.pending.length, 2);
-  assert.equal(input().props.value, first.key);
+  assert.equal(input().props.value, firstQuestion);
 });
 
 test("assistant rejects oversized tool questions before fetch or UI changes", async () => {
