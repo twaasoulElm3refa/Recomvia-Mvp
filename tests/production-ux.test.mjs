@@ -540,6 +540,36 @@ test("assistant question failures use controlled bilingual messages and permit m
   }
 });
 
+test("manual assistant submits once before rerender and permits deliberate retry in both languages", async () => {
+  for (const [question, language] of [
+    ["Please explain the report", "en"],
+    ["أحتاج إلى شرح التقرير", "ar"],
+  ]) {
+    const h = assistantHarness();
+    const input = findAssistantElement(h.render(), (node) => node.props.maxLength === 600);
+    input.props.onChange({ target: { value: question } });
+    const getForm = () => findAssistantElement(h.render(), (node) =>
+      node.type === "form" && node.props.className.includes("border-t border-slate-200 bg-white p-4"));
+    const form = getForm();
+    const event = { preventDefault() {} };
+    const first = form.props.onSubmit(event);
+    await form.props.onSubmit(event);
+    await getForm().props.onSubmit(event);
+    assert.equal(h.pending.length, 1, "duplicate manual events must not send a new request");
+    assert.equal(h.pending[0].question, question);
+    h.pending[0].finish({ error: "unavailable" }, 503);
+    await first;
+    assert.equal(getForm().props["aria-busy"], false);
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.maxLength === 600).props.value, question);
+    const retry = getForm().props.onSubmit(event);
+    assert.equal(h.pending.length, 2, "a deliberate retry must remain available");
+    h.pending[1].finish({ answered: false, confidence: 0, language });
+    await retry;
+    assert.equal(getForm().props["aria-busy"], false);
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+  }
+});
+
 test("assistant rejects oversized tool questions before fetch or UI changes", async () => {
   const { ask, writes, pending } = assistantHarness();
   assert.equal(await ask("س".repeat(601)), null);
