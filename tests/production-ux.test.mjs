@@ -1290,6 +1290,42 @@ test("assistant escalation localizes safe failures without leaking diagnostics o
   }
 });
 
+test("assistant escalation rejects invalid drafts locally and permits bilingual boundary recovery", async () => {
+  for (const [language, question] of [
+    ["en", "Please help with my report"],
+    ["ar", "أحتاج مساعدة بشأن التقرير"],
+  ]) {
+    const h = assistantHarness();
+    const asking = h.ask(question);
+    h.pending.at(-1).finish({ answered: false, confidence: 0, language });
+    await asking;
+    const find = (predicate) => findAssistantElement(h.render(), predicate);
+    const form = () => find((node) => node.type === "form" && node.props.className.includes("space-y-3"));
+    const draft = () => find((node) => node.props.maxLength === 2000);
+    const expected = language === "ar" ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters.";
+    const event = { preventDefault() {} };
+    for (const invalid of [" ".repeat(20), "  123456789  ", "x".repeat(2001), "\ufeff" + question, question + "\u202e", question + "\u0000", "\u061c" + question]) {
+      draft().props.onChange({ target: { value: invalid } });
+      await form().props.onSubmit(event);
+      assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 0);
+      assert.equal(h.stored.length, 0);
+      assert.equal(form().props["aria-busy"], false);
+      assert.equal(draft().props.value, invalid);
+      assert.equal(find((node) => node.props.role === "alert").props.children, expected);
+    }
+    const valid = (question + "\n").padEnd(2000, language === "ar" ? "ع" : "x");
+    draft().props.onChange({ target: { value: valid } });
+    const send = form().props.onSubmit(event);
+    assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 1);
+    assert.equal(h.pending.at(-1).body.question, valid);
+    h.pending.at(-1).finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" }, 201);
+    await send;
+    assert.equal(h.stored.length, 1);
+    assert.equal(form(), undefined);
+    assert.equal(find((node) => node.props.role === "alert"), undefined);
+  }
+});
+
 test("assistant escalation deadline releases stalled headers and body without losing the draft or storing late tickets", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {

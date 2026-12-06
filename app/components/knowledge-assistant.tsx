@@ -337,10 +337,17 @@ export function KnowledgeAssistant() {
     event.preventDefault();
     const questionRequestId = latestQuestionRequest.current;
     if (!result || result !== activeEscalationResult.current || escalationInFlight.current || lastSubmittedQuestionRequest.current === questionRequestId) return;
+    const arabicRequest = result.language === "ar" || /[\u0600-\u06ff]/.test(lastQuestion);
+    // Match the support endpoint's question limits and control policy before
+    // starting a request; keep the raw draft available for correction.
+    if (supportQuestion.trim().length < 10 || supportQuestion.trim().length > 2000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(supportQuestion)) {
+      setError(arabicRequest ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters.");
+      return;
+    }
     escalationInFlight.current = true;
     setSending(true);
     setError("");
-    const arabicRequest = result.language === "ar" || /[\u0600-\u06ff]/.test(lastQuestion);
     const rejectedMessage = arabicRequest ? "تعذر إرسال طلب الدعم." : "The support request could not be sent.";
     // A lost or malformed confirmation may follow a committed ticket.
     let failureMessage = arabicRequest
