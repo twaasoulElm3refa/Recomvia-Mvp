@@ -4698,3 +4698,48 @@ test("oversized scan targets and manual context are rejected without a network r
     cleanup();
   }
 });
+
+test("identity confirmation cannot replace its saved prompt with a discovery response", async () => {
+  const candidate = { id: "candidate", name: "Example", description: "Example brand", category: "Brand", country: "US", sources: [] };
+  const completed = {
+    id: "original-scan", status: "completed", target: { kind: "brand", name: "Example" },
+    readinessScore: null, actualVisibilityScore: 0, issueCount: 0, criticalCount: 0,
+    engineRunCount: 2, categoryScores: {},
+  };
+  for (const language of ["en", "ar"]) {
+    const expected = language === "ar" ? "تعذر إكمال الفحص الحي للموقع." : "Unable to complete the live website scan.";
+    for (const status of ["needs_confirmation", "needs_clarification"]) {
+      for (const scanId of ["original-scan", "unrelated-scan"]) {
+        const responses = [
+          Response.json({ status: "needs_confirmation", scanId: "original-scan", candidates: [candidate] }, { status: 202 }),
+          Response.json({ status, scanId, candidates: [{ ...candidate, id: "other-candidate" }] }, { status: 202 }),
+          Response.json({ scan: completed, cached: false }, { status: 201 }),
+        ];
+        const h = scanRegistrationHarness(undefined, language, () => responses.shift(), "");
+        h.manualScan();
+        await settleAssistantFetch();
+        const original = h.state[7];
+        assert.equal(original.scanId, "original-scan");
+        const chooseText = language === "ar" ? "هذا هو المقصود — تابع" : "This is the one — continue";
+        const choose = () => findAssistantElement(h.render(), (node) => node.props.children === chooseText && typeof node.props.onClick === "function");
+        choose().props.onClick();
+        await settleAssistantFetch();
+        assert.equal(h.state[4], expected);
+        assert.equal(h.state[2], "idle");
+        assert.equal(h.state[7], original);
+        assert.equal(h.state[8], false);
+        assert.equal(h.state[3], null);
+        assert.equal(h.requests.length, 2, "no automatic retry");
+        choose().props.onClick();
+        await settleAssistantFetch();
+        assert.deepEqual(h.requests.slice(1).map((request) => request.body), [
+          { scanId: "original-scan", candidateId: "candidate" },
+          { scanId: "original-scan", candidateId: "candidate" },
+        ]);
+        assert.equal(h.state[2], "done");
+        assert.equal(h.state[7], null);
+        assert.equal(h.state[3].id, "original-scan");
+      }
+    }
+  }
+});
