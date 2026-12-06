@@ -4765,3 +4765,43 @@ test("recognized string scan error codes retain their localized public messages"
     stop();
   }
 });
+
+
+test("editing scan inputs never presents a previous report as the new target", async () => {
+  const summary = {
+    id: "previous-scan", status: "completed", target: { kind: "brand", name: "Example brand" },
+    readinessScore: null, actualVisibilityScore: 73, issueCount: 0, criticalCount: 0,
+    engineRunCount: 3, categoryScores: {},
+  };
+  for (const language of ["en", "ar"]) {
+    const label = language === "ar" ? "موقع أو اسم أو علامة أو موضوع" : "Website, name, brand or topic";
+    const fields = [
+      [(node) => node.props["aria-label"] === label, "New brand", 1],
+      [(node) => node.type === "select", "person", 5],
+      [(node) => node.props.maxLength === 200, "New context", 6],
+    ];
+    for (const [findField, value, index] of fields) {
+      let calls = 0;
+      const h = scanRegistrationHarness(undefined, language, () => Response.json({
+        scan: calls++ === 0 ? summary : { ...summary, id: "next-scan", actualVisibilityScore: 25 },
+      }), "");
+      h.manualScan();
+      await settleAssistantFetch();
+      assert.equal(h.state[2], "done");
+      assert.equal(h.state[3].actualVisibilityScore, 73);
+      assert.ok(findAssistantElement(h.render(), (node) => node.props.href === "/report?scan=previous-scan"));
+      findAssistantElement(h.render(), findField).props.onChange({ target: { value } });
+      assert.equal(h.state[index], value);
+      assert.equal(h.state[2], "idle");
+      assert.equal(h.state[3], null);
+      assert.equal(h.requests.length, 1, "editing must not trigger another analysis");
+      assert.equal(findAssistantElement(h.render(), (node) => node.props.href === "/report?scan=previous-scan"), undefined);
+      findAssistantElement(h.render(), (node) => node.type === "form").props.onSubmit({ preventDefault() {} });
+      await settleAssistantFetch();
+      assert.equal(h.requests.length, 2);
+      assert.equal(h.state[2], "done");
+      assert.equal(h.state[3].actualVisibilityScore, 25);
+      assert.ok(findAssistantElement(h.render(), (node) => node.props.href === "/report?scan=next-scan"));
+    }
+  }
+});
