@@ -313,10 +313,16 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   const [error, setError] = useState("");
   const [kind, setKind] = useState<TargetInput["kind"]>("auto");
   const [clarification, setClarification] = useState("");
-  const [pending, setPending] = useState<{
+  const [pending, setPendingState] = useState<{
     scanId: string;
     candidates: IdentityCandidate[];
   } | null>(null);
+  // Invalidate old event closures synchronously, before React renders a new prompt.
+  const activePrompt = useRef<typeof pending>(null);
+  const setPending = useCallback((next: typeof pending) => {
+    activePrompt.current = next;
+    setPendingState(next);
+  }, []);
   const [needsClarification, setNeedsClarification] = useState(false);
   const [needsSignIn, setNeedsSignIn] = useState(false);
   // A late saved-identity lookup must never replace newer user input.
@@ -519,7 +525,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
         scanInFlight.current = false;
       }
     },
-    [locale, kind, clarification],
+    [locale, kind, clarification, setPending],
   );
 
   useEffect(() => {
@@ -630,7 +636,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       cancelled = true;
       controller.abort();
     };
-  }, []);
+  }, [setPending]);
 
   const navigation: SiteNavItem[] = [
     { href: "/#product", label: t.product },
@@ -924,7 +930,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                         disabled={status === "scanning"}
                         className="mt-3 rounded-xl bg-blue-600"
                         onClick={() => {
-                          if (scanInFlight.current) return;
+                          if (scanInFlight.current || activePrompt.current !== pending) return;
                           startLiveScan(url, {
                             scanId: pending.scanId,
                             candidateId: candidate.id,
@@ -946,7 +952,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                   <Button
                     type="button"
                     variant="outline"
+                    disabled={status === "scanning"}
                     onClick={() => {
+                      if (scanInFlight.current || activePrompt.current !== pending) return;
                       setPending(null);
                       setNeedsClarification(true);
                     }}
