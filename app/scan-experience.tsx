@@ -67,6 +67,26 @@ type LiveScan = {
   }>;
 };
 
+// Saved and fresh identity prompts cross an HTTP boundary. Validate the
+// fields rendered by the UI before committing the prompt to React state.
+function validIdentityCandidates(value: unknown): boolean {
+  return Array.isArray(value) && value.every((item: unknown) => {
+    if (!item || typeof item !== "object" || Array.isArray(item)) return false;
+    const candidate = item as Record<string, unknown>;
+    return typeof candidate.id === "string" && Boolean(candidate.id.trim()) &&
+      ["name", "description", "category", "country"].every((key) => typeof candidate[key] === "string") &&
+      Array.isArray(candidate.sources) && candidate.sources.every((source: unknown) => {
+        if (typeof source !== "string") return false;
+        try {
+          const url = new URL(source);
+          return (url.protocol === "https:" || url.protocol === "http:") && !url.username && !url.password;
+        } catch {
+          return false;
+        }
+      });
+  });
+}
+
 const text = {
   en: {
     product: "Platform",
@@ -500,7 +520,11 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               text[locale].scanError,
           );
         }
-        if (data.status === "needs_confirmation" && data.scanId) {
+        if (data.status === "needs_confirmation") {
+          if (typeof data.scanId !== "string" || !data.scanId.trim() ||
+              !validIdentityCandidates(data.candidates)) {
+            throw new Error(text[locale].scanError);
+          }
           setPending({
             scanId: data.scanId,
             candidates: data.candidates || [],
@@ -644,7 +668,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
           resumeSuperseded.current ||
           data.scan?.id !== scanId ||
           data.scan.status !== "awaiting_identity" ||
-          !data.scan.targetInput
+          !data.scan.targetInput ||
+          !validIdentityCandidates(data.scan.discovery?.candidates)
         )
           return;
         setUrl(data.scan.targetInput.input);
