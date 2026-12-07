@@ -226,16 +226,16 @@ test("FAQ search announces results and language controls preserve canonical deep
     { id: "billing", category: "Billing", question: "What is the price?", answer: "Plans", questionAr: "ما السعر؟", answerAr: "الباقات" },
   ];
   let cursor = 0;
-  let effect;
+  const effects = [];
   const state = [];
   const react = {
     useState(initial) {
       const index = cursor++;
       if (!(index in state)) state[index] = initial;
-      return [state[index], (value) => { state[index] = value; }];
+      return [state[index], (value) => { state[index] = typeof value === "function" ? value(state[index]) : value; }];
     },
     useMemo: (compute) => compute(),
-    useEffect: (callback) => { effect = callback; },
+    useEffect: (callback) => { effects.push(callback); },
   };
   function load(path, dependencies = {}) {
     const js = ts.transpileModule(readFileSync(path, "utf8"), {
@@ -280,7 +280,8 @@ test("FAQ search announces results and language controls preserve canonical deep
   try {
     const first = render();
     assert.equal(first.props.dir, "rtl");
-    const cleanup = effect();
+    const cleanups = effects.slice().map((effect) => effect());
+    assert.deepEqual(state[3], ["billing"], "the initial citation opens its referenced answer");
     const tree = nodes(render());
     assert.equal(state[0], "ar", "trailing slash must not let stored English override Arabic route");
     const search = tree.find((node) => node.type === Input).props;
@@ -311,7 +312,7 @@ test("FAQ search announces results and language controls preserve canonical deep
     const englishNodes = nodes(english);
     assert.equal(englishNodes.find((node) => node.type === Input).props["aria-label"], "Search questions and answers");
     assert.deepEqual(englishNodes.filter((node) => node.type === Button).map((node) => node.props["aria-pressed"]), [false, true]);
-    cleanup();
+    for (const cleanup of cleanups) cleanup();
     assert.equal(listeners.size, 0);
   } finally {
     if (previousWindow) Object.defineProperty(globalThis, "window", previousWindow);
