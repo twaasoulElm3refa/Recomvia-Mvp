@@ -3758,7 +3758,7 @@ test("identity resume lookup explicitly suppresses the source URL even during cl
 });
 
 
-function scanRegistrationHarness(modelContext, language = "en", respondToScan, locationSearch = "?resume=saved-scan") {
+function scanRegistrationHarness(modelContext, language = "en", respondToScan, locationSearch = "?resume=saved-scan", locationHash = "") {
   const state = [];
   const refs = [];
   const effects = [];
@@ -3812,8 +3812,9 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     setItem: (key, value) => savedDrafts.set(key, value),
     removeItem: (key) => savedDrafts.delete(key),
   };
+  const navigations = [];
   const fakeWindow = {
-    location: { search: locationSearch },
+    location: { search: locationSearch, hash: locationHash, assign: (href) => navigations.push(href) },
     setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
     clearTimeout: (id) => timers.delete(id),
   };
@@ -3834,7 +3835,7 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     const form = findAssistantElement(render(), (node) => node.type === "form");
     form.props.onSubmit({ preventDefault() {} });
   };
-  return { register, manualScan, requests, render, state, resume: () => effects[4](),
+  return { register, manualScan, requests, render, state, navigations, resume: () => effects[4](),
     savedDrafts, restoreDraft: () => effects[2](),
     runTimers: () => { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     resumeSignal: () => resumeSignal,
@@ -3844,6 +3845,30 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     } })),
   };
 }
+
+test("homepage navigation preserves its canonical locale and saved identity resume on language switch", () => {
+  for (const language of ["en", "ar"]) {
+    const home = language === "ar" ? "/ar" : "/";
+    const alternate = language === "ar" ? "/" : "/ar";
+    for (const [search, hash] of [["?resume=saved-scan", "#product"], ["", ""], ["?resume=one&resume=two", "#product"]]) {
+      const h = scanRegistrationHarness(undefined, language, undefined, search, hash);
+      const tree = h.render();
+      const brand = findAssistantElement(tree, (node) => node.props.className === "shrink-0 rounded-xl" && typeof node.props.href === "string");
+      assert.equal(brand?.props.href, home);
+      const productHref = `${home}#product`;
+      const mobileMenu = findAssistantElement(tree, (node) => Array.isArray(node.props.items) && node.props.ctaHref);
+      assert.ok(mobileMenu);
+      assert.equal(mobileMenu.props.items[0].href, productHref);
+      assert.ok(findAssistantElement(tree, (node) => node.props.href === productHref));
+      const toggle = findAssistantElement(tree, (node) => typeof node.props.onClick === "function" &&
+        React.Children.toArray(node.props.children).includes(language === "ar" ? "EN" : "العربية"));
+      assert.ok(toggle);
+      toggle.props.onClick();
+      assert.deepEqual(h.navigations, [alternate + search + hash]);
+      assert.deepEqual(h.requests, [], "switching locale does not submit another scan");
+    }
+  }
+});
 
 test("sign-in draft restoration respects newer input, explicit identity resume and newer stored drafts", async () => {
   const key = "recomvia-pending-input";
