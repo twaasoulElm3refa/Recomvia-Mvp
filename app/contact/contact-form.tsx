@@ -47,6 +47,9 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     // render cascade, and cancel if the page is unmounted immediately.
     const timer = window.setTimeout(() => {
       const query = new URLSearchParams(window.location.search);
+      // Never silently choose the first of conflicting enquiry selectors.
+      // Leave the ordinary contact form available without attaching an ambiguous report.
+      if (["plan", "product", "scan"].some((key) => query.getAll(key).length > 1)) return;
       const plan = planById(query.get("plan"));
       const scan = query.get("scan");
       if ((plan && plan.billing !== "free") || query.get("product") === "fix-credits") {
