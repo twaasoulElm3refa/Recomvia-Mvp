@@ -319,6 +319,43 @@ test("private report and print selectors are bounded before database lookups", a
   report.scan.id = "scan-1";
   await ReportPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
   await PrintReportPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+
+  // The entire print view, including navigation and print controls, must
+  // announce the selected language rather than inherit the root's English.
+  for (const [stored, requested, expected] of [
+    ["en", "ar", "ar"], ["ar-SA", "en", "en"],
+    ["ar-SA", undefined, "ar"], ["en", undefined, "en"],
+    ["ar-SA", "unsupported", "ar"],
+  ]) {
+    report.scan.language = stored;
+    calls.length = 0;
+    const page = await PrintReportPage({ searchParams: Promise.resolve({ scan: "scan-1", lang: requested }) });
+    assert.equal(page.type, "main");
+    assert.equal(page.props.lang, expected);
+    assert.equal(page.props.dir, expected === "ar" ? "rtl" : "ltr");
+    const [controls, printable] = page.props.children;
+    assert.equal(controls.props.ar, expected === "ar");
+    assert.equal(printable.props.ar, expected === "ar");
+    assert.equal(controls.props.scanId, "scan-1");
+    assert.deepEqual(calls, [["scan", "account-1", "scan-1"]]);
+  }
+});
+
+test("print controls retain their report link and can wrap on narrow screens", () => {
+  const { PrintControls } = load("app/report/print/print-controls.tsx");
+  for (const ar of [true, false]) {
+    const tree = PrintControls({ scanId: "scan-1", ar });
+    assert.equal(tree.props.dir, ar ? "rtl" : "ltr");
+    const [back, print] = tree.props.children;
+    assert.equal(back.props.href, "/report?scan=scan-1");
+    assert.equal(print.props.type, "button");
+    assert.equal(print.props.children, ar ? "طباعة / حفظ PDF" : "Print / save PDF");
+    assert.equal(typeof print.props.onClick, "function");
+  }
+  const css = source("app/report/print/print.css");
+  const rule = css.match(/\.print-controls\s*\{([^}]+)\}/);
+  assert.ok(rule);
+  assert.match(rule[1], /flex-wrap:\s*wrap\s*;/);
 });
 
 test("report tab state is scoped to the selected report and available insights", async () => {
