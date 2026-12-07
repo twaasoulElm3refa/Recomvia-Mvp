@@ -5223,3 +5223,31 @@ test("mobile navigation close control is localized and positioned at the logical
   assert.equal(findAssistantElement(defaultClose, (node) => node.type === "span").props.children, "Close");
   assert.equal(findAssistantElement(sheet.SheetContent({ showCloseButton: false }), (node) => node.type === Close), undefined);
 });
+
+
+test("contact topic selector exposes a bilingual name and direction without changing submitted categories", async () => {
+  for (const [language, direction, label] of [["ar", "rtl", "الموضوع"], ["en", "ltr", "Topic"]]) {
+    const h = contactHarness({ locale: language });
+    const selector = () => findAssistantElement(h.render(), (node) =>
+      typeof node.props.onValueChange === "function" && typeof node.props.value === "string");
+    assert.equal(selector().props.dir, direction);
+    assert.equal(selector().props.value, "Product & sales");
+    assert.ok(findAssistantElement(h.render(), (node) => node.props["aria-label"] === label));
+    selector().props.onValueChange("Technical support");
+    assert.equal(selector().props.value, "Technical support");
+    const form = findAssistantElement(h.render(), (node) => node.type === "form");
+    const submit = form.props.onSubmit({ preventDefault() {} });
+    assert.equal(h.pending.length, 1);
+    assert.equal(h.pending[0].body.question, "[Technical support] A valid support message");
+    assert.equal(selector().props.disabled, true);
+    h.pending[0].finish({ error: "Rejected" }, 400);
+    await submit;
+    assert.equal(selector().props.disabled, false);
+  }
+});
+
+test("select item reserves logical end space for its indicator", () => {
+  const select = source("components/ui/select.tsx");
+  assert.match(select, /py-1\.5 pe-8 ps-2 text-sm/);
+  assert.match(select, /data-slot="select-item-indicator"\s+className="absolute end-2 /);
+});
