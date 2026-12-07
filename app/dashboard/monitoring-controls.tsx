@@ -86,7 +86,8 @@ export function MonitoringControls({
       setError(timedOut
         ? (ar ? "انتهت مهلة التأكيد. ربما تغيرت حالة المتابعة بالفعل؛ حدّث الصفحة للتحقق قبل إعادة المحاولة."
           : "Confirmation timed out. Monitoring may already have changed; refresh to verify before retrying.")
-        : (ar ? "تعذر تحديث حالة المتابعة. حاول مرة أخرى." : "Could not update monitoring. Please try again."));
+        : (ar ? "تعذّر تأكيد تحديث حالة المتابعة. ربما تغيرت الحالة بالفعل؛ حدّث الصفحة للتحقق قبل إعادة المحاولة."
+          : "Could not confirm the monitoring update. Its state may already have changed; refresh to verify before retrying."));
     } finally {
       clearTimeout(timer);
       inFlight.current = false;
