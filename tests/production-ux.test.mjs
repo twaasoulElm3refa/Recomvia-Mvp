@@ -4466,7 +4466,7 @@ test("dashboard history separates same-named target kinds and recovers when the 
     ...mocks,
     react: { ...React, useState: () => [selection, (value) => { selection = value; }] },
     "@/hooks/use-site-locale": { useSiteLocale: () => locale },
-    "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
+    "@/app/components/app-shell": { AppShell: ({ action, children }) => React.createElement(React.Fragment, null, action, children), StatusPill: wrap },
     "./monitoring-controls": { MonitoringControls: () => null },
     "./project-slot-controls": { ProjectSlotControls: () => null },
   });
@@ -4480,8 +4480,8 @@ test("dashboard history separates same-named target kinds and recovers when the 
   const legacy = { ...row("legacy-1", "website", "Example"), target: null };
   const sameBrand = row("brand-2", "brand", "Example");
   const rows = [person, brand, topic, legacy, sameBrand];
-  const render = (scans) => renderToStaticMarkup(React.createElement(DashboardContent, {
-    displayName: "Tester", latest: null, scans, entitlement: { planId: "free" },
+  const render = (scans, canUseFixCredits = false) => renderToStaticMarkup(React.createElement(DashboardContent, {
+    displayName: "Tester", latest: null, scans, entitlement: { planId: "free", canUseFixCredits },
     monitoringSchedules: [], projectSlots: [],
   }));
   for (const lang of ["en", "ar"]) {
@@ -4514,6 +4514,21 @@ test("dashboard history separates same-named target kinds and recovers when the 
     assert.ok(empty.includes(lang === "en" ? "No recent analyses to display." : "لا توجد تحليلات حديثة لعرضها."));
     assert.doesNotMatch(empty, /href="\/report\?scan=/);
     assert.doesNotMatch(empty, /<select/);
+    const home = lang === "ar" ? "/ar" : "/";
+    const pricing = lang === "ar" ? "/ar/pricing" : "/pricing";
+    assert.ok(empty.includes(`href="${home}"`));
+    assert.ok(empty.includes(`href="${pricing}"`));
+    assert.ok(!empty.includes(`href="${lang === "ar" ? "/" : "/ar"}"`));
+    assert.ok(!empty.includes(`href="${lang === "ar" ? "/pricing" : "/ar/pricing"}"`));
+    const pending = { ...person, id: "saved_scan-1", status: "awaiting_identity" };
+    selection = "";
+    const pendingHtml = render([pending, brand]);
+    assert.ok(pendingHtml.includes(`href="${home}?resume=saved_scan-1"`));
+    assert.ok(!pendingHtml.includes(`href="${lang === "ar" ? "/" : "/ar"}?resume=saved_scan-1"`));
+    assert.match(pendingHtml, /href="\/report\?scan=brand-1"/);
+    const paid = render([pending], true);
+    assert.ok(paid.includes('href="/fix-center"'));
+    assert.ok(!paid.includes(`href="${pricing}"`));
   }
 });
 
