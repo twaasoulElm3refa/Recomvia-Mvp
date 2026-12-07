@@ -92,6 +92,39 @@ test("workspace navigation and public report labels are accurate", () => {
   }
 });
 
+test("workspace navigation preserves canonical public locale and private active routes", () => {
+  let language = "en";
+  let pathname = "/dashboard";
+  const { AppShell } = load("app/components/app-shell.tsx", {
+    ...mocks,
+    "next/navigation": { usePathname: () => pathname },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
+    "@/app/components/navigation-link": { NavigationLink: (props) => React.createElement("a", props) },
+    "@/app/scan-experience": { BrandMark: () => null },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
+    "@/components/ui/dropdown-menu": Object.fromEntries(["DropdownMenu", "DropdownMenuContent", "DropdownMenuItem", "DropdownMenuTrigger"].map((key) => [key, wrap])),
+    "@/components/ui/sheet": Object.fromEntries(["Sheet", "SheetContent", "SheetHeader", "SheetTitle", "SheetTrigger"].map((key) => [key, wrap])),
+  });
+  for (language of ["ar", "en"]) {
+    for (pathname of ["/dashboard", "/report", "/fix-center", "/subscriptions"]) {
+      const html = renderToStaticMarkup(React.createElement(AppShell, { title: "Workspace", description: "Test" }));
+      const prefix = language === "ar" ? "/ar" : "";
+      for (const route of ["/blog", "/faq", "/methodology", "/contact"]) {
+        assert.ok(html.includes(`href="${prefix}${route}"`));
+        assert.ok(!html.includes(`href="${language === "ar" ? "" : "/ar"}${route}"`));
+      }
+      assert.ok(html.includes(`href="${prefix || "/"}"`));
+      assert.ok(!html.includes(`href="${prefix ? "/" : "/ar"}"`));
+      for (const route of ["/dashboard", "/report", "/fix-center", "/subscriptions"]) {
+        assert.ok(html.includes(`href="${route}"`));
+        assert.ok(!html.includes(`href="/ar${route}"`));
+        assert.equal(html.includes(`href="${route}" aria-current="page"`), route === pathname);
+      }
+      assert.ok(html.includes(`aria-label="${language === "ar" ? "مساحة العمل" : "Workspace"}"`));
+    }
+  }
+});
+
 test("Fix Center shows report-owned evidence, not fabricated brands or credit prices", () => {
   const page = source("app/fix-center/page.tsx");
   const ui = source("app/fix-center/fix-center-experience.tsx");

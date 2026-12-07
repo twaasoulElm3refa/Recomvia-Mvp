@@ -1,7 +1,7 @@
 "use client";
 
 import { useSiteLocale } from "@/hooks/use-site-locale";
-import { storeSiteLocale } from "@/lib/site-locale";
+import { publicHrefForLocale, storeSiteLocale } from "@/lib/site-locale";
 import type { ReactNode } from "react";
 import { NavigationLink as Link } from "@/app/components/navigation-link";
 import { usePathname } from "next/navigation";
@@ -82,14 +82,15 @@ function Navigation() {
   const path = usePathname();
   const ar = useSiteLocale() === "ar";
   return (
-    <nav className="space-y-1">
+    <nav className="space-y-1" aria-label={ar ? "مساحة العمل" : "Workspace"}>
       {nav.map(({ href, label, labelAr, icon: Icon }) => (
         <Link
           key={href}
-          href={href}
+          href={publicHrefForLocale(href, ar ? "ar" : "en")}
+          aria-current={path === href ? "page" : undefined}
           className={`flex items-center gap-3 rounded-xl px-3.5 py-3 text-sm font-semibold transition ${path === href ? "bg-blue-600 text-white shadow-[0_10px_28px_rgba(37,99,235,.28)]" : "text-slate-400 hover:bg-white/[.06] hover:text-white"}`}
         >
-          <Icon className="size-[18px]" />
+          <Icon className="size-[18px]" aria-hidden="true" />
           {ar ? labelAr : label}
         </Link>
       ))}
@@ -101,7 +102,7 @@ function Sidebar() {
   const ar = useSiteLocale() === "ar";
   return (
     <div className="flex h-full flex-col bg-[#07111f] p-4 text-white">
-      <Link href="/" className="mb-8 block rounded-xl bg-white px-3 py-2.5">
+      <Link href={publicHrefForLocale("/", ar ? "ar" : "en")} className="mb-8 block rounded-xl bg-white px-3 py-2.5">
         <BrandMark />
       </Link>
       <p className="mb-3 px-3 text-[10px] font-bold uppercase tracking-[.18em] text-slate-500">
