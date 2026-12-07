@@ -41,19 +41,43 @@ for (const lang of ["en", "ar"]) {
         const html = renderToStaticMarkup(React.createElement(component, { paymentsEnabled: enabled, locale: lang }));
         if (!enabled) {
           assert.equal((html.match(/<button disabled=""/g) || []).length, 4);
-          assert.ok(html.includes(`href="${component === PricingContent && lang === "ar" ? "/ar" : "/"}"`));
+          assert.ok(html.includes(`href="${lang === "ar" ? "/ar" : "/"}"`));
           assert.doesNotMatch(html, /href="\/subscriptions\?/);
           assert.ok(html.includes(lang === "ar" ? "الدفع الإلكتروني غير متاح مؤقتًا." : "Online payments are temporarily unavailable."));
         } else {
           assert.doesNotMatch(html, /<button disabled=""/);
           for (const plan of ["essential", "growth", "pro"]) assert.ok(html.includes(`/subscriptions?plan=${plan}`));
-          assert.ok(html.includes(`href="${component === PricingContent && lang === "ar" ? "/ar" : "/"}"`));
+          assert.ok(html.includes(`href="${lang === "ar" ? "/ar" : "/"}"`));
           assert.doesNotMatch(html, /Online payments are temporarily unavailable\.|الدفع الإلكتروني غير متاح مؤقتًا\./);
         }
       }
     });
   }
 }
+test("plan preview preserves canonical locale and keyboard direction without changing checkout gates", () => {
+  const Tabs = mocks["@/components/ui/tabs"].Tabs;
+  for (const [language, direction, home] of [["ar", "rtl", "/ar"], ["en", "ltr", "/"]]) {
+    for (const enabled of [false, true]) {
+      const tree = PlansPreviewDialog({ locale: language, paymentsEnabled: enabled, scanId: "scan-123" });
+      // The wrapper forwards dir to the underlying Radix Tabs Root, which
+      // uses it for arrow-key navigation independently of inherited CSS.
+      const tabs = findAssistantElement(tree, (node) => node.type === Tabs && node.props.defaultValue === "free");
+      assert.ok(tabs);
+      assert.equal(tabs.props.dir, direction);
+      const html = renderToStaticMarkup(tree);
+      assert.ok(html.includes(`href="${home}"`));
+      assert.ok(!html.includes(`href="${home === "/" ? "/ar" : "/"}"`));
+      if (enabled) {
+        assert.ok(html.includes("/subscriptions?flow=starter&amp;scan=scan-123#starter"));
+        for (const plan of ["essential", "growth", "pro"]) assert.ok(html.includes(`/subscriptions?plan=${plan}`));
+      } else {
+        assert.doesNotMatch(html, /href="\/subscriptions/);
+        assert.equal((html.match(/<button disabled=""/g) || []).length, 4);
+      }
+    }
+  }
+});
+
 test("workspace navigation and public report labels are accurate", () => {
   const shell = source("app/components/app-shell.tsx");
   assert.doesNotMatch(shell, /Private beta|engine activation|نسخة تجريبية خاصة/);

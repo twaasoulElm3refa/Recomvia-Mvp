@@ -96,7 +96,7 @@ export function PlansPreviewDialog({
           </DialogDescription>
         </DialogHeader>
         {!paymentsEnabled && <p role="status" className="rounded-xl border border-slate-200 bg-slate-50 p-4 text-sm font-medium text-slate-700">{locale === "ar" ? "الدفع الإلكتروني غير متاح مؤقتًا." : "Online payments are temporarily unavailable."}</p>}
-        <Tabs defaultValue="free" className="mt-2 gap-5">
+        <Tabs defaultValue="free" dir={locale === "ar" ? "rtl" : "ltr"} className="mt-2 gap-5">
           <TabsList className="h-auto w-full justify-start gap-1 overflow-x-auto rounded-xl bg-slate-100 p-1">
             {PLAN_CATALOG.map((plan) => (
               <TabsTrigger
@@ -128,7 +128,7 @@ export function PlansPreviewDialog({
               targetHref = "/subscriptions?plan=pro";
             } else if (plan.id === "free") {
               buttonLabel = t.free;
-              targetHref = "/";
+              targetHref = locale === "ar" ? "/ar" : "/";
             }
 
             return (
