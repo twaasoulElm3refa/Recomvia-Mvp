@@ -84,7 +84,7 @@ test("Fix Center shows report-owned evidence, not fabricated brands or credit pr
 
 
 test("report offers Fix Center only for completed eligible saved website audits", () => {
-  const { ReportContent } = load("app/report/report-content.tsx", {
+  const reportMocks = {
     ...mocks,
     "./analysis-insights-view": { AnalysisInsightsView: () => null },
     "@/app/components/app-shell": { AppShell: wrap, StatusPill: wrap },
@@ -94,7 +94,8 @@ test("report offers Fix Center only for completed eligible saved website audits"
     "@/lib/answer-text": { normalizeDisplayText: (value) => value },
     "@/lib/report-copy": { REPORT_PAYWALL_COPY: {} },
     "@/lib/report-print": { printReportHref: () => "/report/print" },
-  });
+  };
+  const { ReportContent } = load("app/report/report-content.tsx", reportMocks);
   const scan = {
     id: "scan-1", displayName: "Example", status: "completed", siteId: "site-1",
     readinessScore: 0, issueCount: 2, criticalCount: 1, engineRunCount: 0,
@@ -118,6 +119,49 @@ test("report offers Fix Center only for completed eligible saved website audits"
       assert.doesNotMatch(render({}, changes), /href="\/fix-center\?/);
     }
     assert.match(render(), /href="\/fix-center\?scan=scan-1"/, "zero readiness is still a valid audit score");
+    let active = "summary";
+    const interactive = load("app/report/report-content.tsx", {
+      ...reportMocks, react: { ...React, useState: () => [active, (value) => { active = value; }] },
+    }).ReportContent;
+    for (const kind of ["website", "topic"]) {
+      active = "summary";
+      const renderTabs = () => {
+        const tree = interactive({ displayName: "Tester", report: { scan: { ...scan, target: { kind } }, entitlement } });
+        const list = findAssistantElement(tree, (node) => node.props.role === "tablist");
+        assert.equal(list.props.dir, language === "ar" ? "rtl" : "ltr");
+        return React.Children.toArray(list.props.children);
+      };
+      const ids = kind === "topic" ? ["summary", "answers", "technical"] : ["summary", "identity", "answers", "technical"];
+      const check = () => {
+        const tabs = renderTabs();
+        assert.deepEqual(tabs.map((tab) => tab.props.id), ids.map((id) => "tab-" + id));
+        assert.deepEqual(tabs.filter((tab) => tab.props.tabIndex === 0).map((tab) => tab.props.id), ["tab-" + active]);
+        assert.deepEqual(tabs.filter((tab) => tab.props["aria-selected"]).map((tab) => tab.props.id), ["tab-" + active]);
+        return tabs;
+      };
+      const press = (key, expected, modifiers = {}, handled = true) => {
+        const tabs = check();
+        const current = tabs.find((tab) => tab.props.id === "tab-" + active);
+        let prevented = false, focused = null;
+        const buttons = ids.map((id) => ({ focus: () => { focused = id; } }));
+        current.props.onKeyDown({ key, ...modifiers, preventDefault: () => { prevented = true; },
+          currentTarget: { parentElement: { querySelectorAll: () => buttons } } });
+        assert.equal(prevented, handled);
+        assert.equal(focused, handled ? expected : null);
+        assert.equal(active, expected);
+        check();
+      };
+      const forward = language === "ar" ? "ArrowLeft" : "ArrowRight";
+      const back = language === "ar" ? "ArrowRight" : "ArrowLeft";
+      press(forward, ids[1]);
+      press(back, "summary");
+      press(back, "technical");
+      press(forward, "summary");
+      press("End", "technical");
+      press("Home", "summary");
+      press(forward, "summary", { ctrlKey: true }, false);
+      press("Tab", "summary", {}, false);
+    }
   }
 });
 
