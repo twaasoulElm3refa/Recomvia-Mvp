@@ -236,6 +236,7 @@ export function ReportContent({
           )}
           <div
             role="tablist"
+            dir={ar ? "rtl" : "ltr"}
             aria-label={t("Report sections", "أقسام التقرير")}
             className="flex flex-wrap gap-2"
           >
@@ -248,15 +249,29 @@ export function ReportContent({
             ]
               .filter(([id]) => !topic || id !== "identity")
               .filter(([id]) => id !== "insights" || (!isStarter && fullScan?.insights))
-              .map(([id, label]) => (
+              .map(([id, label], index, visibleTabs) => (
                 <button
                   type="button"
                   role="tab"
                   id={`tab-${id}`}
                   aria-controls={`panel-${id}`}
                   aria-selected={tab === id}
+                  tabIndex={tab === id ? 0 : -1}
                   key={id}
                   onClick={() => setTab(id)}
+                  onKeyDown={(event) => {
+                    if (event.altKey || event.ctrlKey || event.metaKey || event.shiftKey) return;
+                    const count = visibleTabs.length;
+                    let next = index;
+                    if (event.key === "Home") next = 0;
+                    else if (event.key === "End") next = count - 1;
+                    else if (event.key === "ArrowRight") next = (index + (ar ? -1 : 1) + count) % count;
+                    else if (event.key === "ArrowLeft") next = (index + (ar ? 1 : -1) + count) % count;
+                    else return;
+                    event.preventDefault();
+                    setTab(visibleTabs[next][0]);
+                    event.currentTarget.parentElement?.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+                  }}
                   className={`rounded-xl px-4 py-3 text-sm font-bold ${tab === id ? "bg-blue-600 text-white" : "border border-slate-200 bg-white text-slate-600"}`}
                 >
                   <span className="inline-flex items-center gap-2">
