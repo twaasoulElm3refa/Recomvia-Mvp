@@ -67,8 +67,11 @@ function validateReply(reply: string): string | null {
   return null;
 }
 
+const uncertainReplyMessage = "Reply could not be confirmed. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying.";
+
 // Use only controlled messages: a proxy or transport error may contain private diagnostics.
 function replyFailureMessage(status: number): string {
+  if (status >= 500) return uncertainReplyMessage;
   switch (status) {
     case 400: return "Check the reply and try again. Your draft has been retained.";
     case 403:
@@ -153,7 +156,7 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
       // A generic 2xx response is not evidence that the reply was persisted.
       if (response.status !== 200 || confirmation?.ok !== true || confirmation.status !== "answered" ||
           confirmation.ticketId !== selected.id) {
-        setError("Reply could not be confirmed. Your draft has been retained.");
+        setError(uncertainReplyMessage);
         return;
       }
       const updated: SupportTicket = { ...selected, humanReply: reply.trim(), status: "answered", answeredAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
@@ -165,8 +168,8 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
       setReply("");
     } catch {
       setError(timedOut
-        ? "Reply confirmation timed out. Your draft has been retained. It may already have been saved; verify the ticket before retrying."
-        : replyFailureMessage(0));
+        ? "Reply confirmation timed out. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying."
+        : uncertainReplyMessage);
     } finally {
       clearTimeout(timer);
       replyInFlight.current = false;
