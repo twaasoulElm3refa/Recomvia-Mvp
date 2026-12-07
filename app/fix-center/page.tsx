@@ -72,6 +72,7 @@ export default async function FixCenterPage({
       scanId={scan?.id ?? null}
       targetName={scan?.target?.name || scan?.displayName || null}
       hasWebsiteAudit={Boolean(scan)}
+      selectedAuditUnavailable={requested !== undefined && !scan}
       findings={scan?.findings.filter((finding) => finding.status !== "pass") ?? []}
     />
   );

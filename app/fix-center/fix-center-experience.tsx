@@ -26,6 +26,7 @@ type Props = {
   scanId: string | null;
   targetName: string | null;
   hasWebsiteAudit: boolean;
+  selectedAuditUnavailable: boolean;
   findings: Finding[];
   requestedFindingIds: string[];
   proposalHistory: FixProposalHistoryEntry[];
@@ -51,6 +52,7 @@ const copy = {
     title: "Fix Center", description: "Review actual findings from your saved website audit before proposing any change.",
     locked: "Execution locked", beta: "Evidence review only", notice: "No website is modified, no credit balance is charged, and no change is automatically approved.",
     scope: "Saved website analysis", missing: "No completed website audit yet", missingText: "Analyze a website to see real technical and content findings. A person or topic analysis does not create a website audit.",
+    unavailable: "Selected website audit is unavailable", unavailableText: "This audit cannot be opened in Fix Center. Return to your dashboard to choose an eligible completed website audit.", dashboard: "Return to dashboard",
     clear: "No unresolved findings in this audit", clearText: "This does not guarantee visibility or recommend any website change.",
     start: "Analyze a website", report: "Open original report", exportEvidence: "Download review evidence (JSON)", exportNotice: "Private evidence only, not a website backup. The file may omit saved history at read limits. Store it securely.", issues: "Findings for review",
     all: "All", critical: "Critical", high: "High", other: "Other",
@@ -77,6 +79,7 @@ const copy = {
     title: "مركز الإصلاح", description: "راجع الملاحظات الحقيقية من فحص موقعك المحفوظ قبل اقتراح أي تغيير.",
     locked: "التنفيذ مغلق", beta: "مراجعة الأدلة فقط", notice: "لن يُعدَّل أي موقع، ولن تُخصم نقاط، ولن تتم الموافقة تلقائيًا على أي تغيير.",
     scope: "فحص موقع محفوظ", missing: "لا يوجد فحص موقع مكتمل بعد", missingText: "ابدأ فحص موقع لعرض ملاحظاته التقنية والتحريرية الفعلية. تحليل الأشخاص والموضوعات لا ينشئ فحصًا تقنيًا للموقع.",
+    unavailable: "فحص الموقع المحدد غير متاح", unavailableText: "لا يمكن فتح هذا الفحص في مركز الإصلاح. عد إلى لوحة التحكم لاختيار فحص موقع مكتمل ومؤهل.", dashboard: "العودة إلى لوحة التحكم",
     clear: "لا توجد ملاحظات معلقة في هذا الفحص", clearText: "هذه النتيجة ليست ضمانًا للظهور ولا تفويضًا بإجراء تغييرات على الموقع.",
     start: "ابدأ فحص موقع", report: "افتح التقرير الأصلي", exportEvidence: "تنزيل سجل المراجعة والأدلة (JSON)", exportNotice: "أدلة خاصة وليست نسخة احتياطية للموقع. قد لا يشمل الملف كامل السجل المحفوظ عند بلوغ حدود القراءة. احفظه في مكان آمن.", issues: "الملاحظات التي تحتاج مراجعة",
     all: "الكل", critical: "حرجة", high: "مرتفعة", other: "أخرى",
@@ -101,7 +104,7 @@ const copy = {
   },
 } as const;
 
-export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findings, requestedFindingIds, reviewProposals, proposalHistory }: Props) {
+export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, selectedAuditUnavailable, findings, requestedFindingIds, reviewProposals, proposalHistory }: Props) {
   const ar = useSiteLocale() === "ar";
   const t = copy[ar ? "ar" : "en"];
   const [filter, setFilter] = useState<Filter>("all");
@@ -286,9 +289,9 @@ export function FixCenterExperience({ scanId, targetName, hasWebsiteAudit, findi
         <Card className="rounded-3xl border-slate-200 bg-white">
           <CardContent className="p-8 text-center">
             <FileSearch className="mx-auto size-10 text-blue-600" />
-            <h2 className="mt-5 text-xl font-extrabold">{t.missing}</h2>
-            <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-slate-600">{t.missingText}</p>
-            <Button asChild className="mt-6 rounded-xl bg-blue-600"><Link href="/">{t.start}<ArrowRight className="size-4" /></Link></Button>
+            <h2 className="mt-5 text-xl font-extrabold">{selectedAuditUnavailable ? t.unavailable : t.missing}</h2>
+            <p className="mx-auto mt-3 max-w-xl text-sm leading-7 text-slate-600">{selectedAuditUnavailable ? t.unavailableText : t.missingText}</p>
+            <Button asChild className="mt-6 rounded-xl bg-blue-600"><Link href={selectedAuditUnavailable ? "/dashboard" : ar ? "/ar" : "/"}>{selectedAuditUnavailable ? t.dashboard : t.start}<ArrowRight className="size-4" /></Link></Button>
           </CardContent>
         </Card>
       ) : (

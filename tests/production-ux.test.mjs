@@ -423,15 +423,19 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
 
   for (const scan of ["", "../another-account", "bad?query", "a".repeat(101),
     ["scan-1", "scan-2"], ["scan-1"], 123, null]) {
-    await FixCenterPage({ searchParams: Promise.resolve({ scan }) });
+    const invalid = await FixCenterPage({ searchParams: Promise.resolve({ scan }) });
+    assert.equal(invalid.props.selectedAuditUnavailable, true);
+    assert.equal(invalid.props.scanId, null);
     assert.deepEqual(calls, [], "invalid report IDs must never reach the private report query");
   }
 
-  await FixCenterPage({ searchParams: Promise.resolve({}) });
+  const emptyAccount = await FixCenterPage({ searchParams: Promise.resolve({}) });
+  assert.equal(emptyAccount.props.selectedAuditUnavailable, false);
   assert.deepEqual(calls, [["latest", "account-1"]],
     "only an absent selector can request the latest website report");
   calls.length = 0;
-  await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+  const missing = await FixCenterPage({ searchParams: Promise.resolve({ scan: "scan-1" }) });
+  assert.equal(missing.props.selectedAuditUnavailable, true);
   assert.deepEqual(calls, [["scan", "account-1", "scan-1"]],
     "a valid selector must remain scoped to the authenticated account");
 
@@ -445,6 +449,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   assert.equal(rejected.key, "no-scan");
   assert.equal(rejected.props.targetName, null);
   assert.equal(rejected.props.hasWebsiteAudit, false);
+  assert.equal(rejected.props.selectedAuditUnavailable, true);
   assert.deepEqual(rejected.props.findings, []);
   assert.deepEqual(reviewCalls, [], "mismatched report must not trigger review history reads");
 
@@ -460,6 +465,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
       assert.equal(unavailable.key, rejected.key);
       assert.equal(unavailable.props.targetName, null);
       assert.equal(unavailable.props.hasWebsiteAudit, false);
+      assert.equal(unavailable.props.selectedAuditUnavailable, "scan" in params);
       assert.deepEqual(unavailable.props.findings, []);
       assert.deepEqual(unavailable.props.proposalHistory, []);
       assert.deepEqual(reviewCalls, [], "ineligible reports must not load private review history");
@@ -472,6 +478,7 @@ test("Fix Center rejects malformed and repeated report IDs without private repor
   assert.equal(accepted.key, "scan:scan-1");
   assert.notEqual(accepted.key, rejected.key);
   assert.equal(accepted.props.hasWebsiteAudit, true);
+  assert.equal(accepted.props.selectedAuditUnavailable, false);
   assert.deepEqual(accepted.props.findings, report.scan.findings);
   assert.deepEqual(reviewCalls, [["requests", "account-1", "scan-1"], ["history", "account-1", "scan-1"]]);
   reviewCalls.length = 0;
@@ -2486,7 +2493,7 @@ test("monitoring confirmation deadline releases controls without retry or stale 
   }
 });
 
-function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext, language = "ar") {
+function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelContext, language = "ar", auditState = {}) {
   const effects = [];
   const state = [];
   const refs = [];
@@ -2543,7 +2550,7 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     refIndex = 0;
     return loadedModule.exports.FixCenterExperience({
       scanId: "scan-1", targetName: "Example", hasWebsiteAudit: true, findings,
-      requestedFindingIds, reviewProposals, proposalHistory: [],
+      requestedFindingIds, reviewProposals, proposalHistory: [], selectedAuditUnavailable: false, ...auditState,
     });
   };
   const props = (predicate) => {
@@ -2573,6 +2580,26 @@ function proposalDecisionHarness(requestedFindingIds = ["one", "two"], modelCont
     alert: () => findAssistantElement(render(), (node) => node.props.role === "alert")?.props.children,
   };
 }
+
+test("Fix Center distinguishes an unavailable explicit audit from an empty account in both languages", () => {
+  for (const language of ["ar", "en"]) {
+    for (const selectedAuditUnavailable of [false, true]) {
+      const h = proposalDecisionHarness([], undefined, language, {
+        scanId: null, targetName: null, hasWebsiteAudit: false,
+        findings: [], reviewProposals: [], selectedAuditUnavailable,
+      });
+      const tree = h.render();
+      const heading = language === "ar"
+        ? selectedAuditUnavailable ? "فحص الموقع المحدد غير متاح" : "لا يوجد فحص موقع مكتمل بعد"
+        : selectedAuditUnavailable ? "Selected website audit is unavailable" : "No completed website audit yet";
+      assert.ok(findAssistantElement(tree, (node) => node.type === "h2" && node.props.children === heading));
+      const href = selectedAuditUnavailable ? "/dashboard" : language === "ar" ? "/ar" : "/";
+      assert.ok(findAssistantElement(tree, (node) => node.type === Link && node.props.href === href));
+      assert.equal(findAssistantElement(tree, (node) => node.props.download === true), undefined);
+      assert.equal(h.pending.length, 0);
+    }
+  }
+});
 
 test("private Fix Center evidence download discloses read limits and backup boundaries before download", () => {
   for (const language of ["ar", "en"]) {
