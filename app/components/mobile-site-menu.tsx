@@ -27,7 +27,7 @@ export function MobileSiteMenu({
           <Menu className="size-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent side={direction === "rtl" ? "right" : "left"} className="w-[310px] gap-0 border-slate-200 bg-white p-0" dir={direction}>
+      <SheetContent side={direction === "rtl" ? "right" : "left"} className="w-[310px] gap-0 border-slate-200 bg-white p-0" dir={direction} closeLabel={direction === "rtl" ? "إغلاق القائمة" : "Close menu"}>
         <SheetHeader className="border-b border-slate-200 px-6 py-6 text-start">
           <SheetTitle className="text-xl font-extrabold tracking-[-.04em]">recomvia</SheetTitle>
           <SheetDescription>{direction === "rtl" ? "القائمة الرئيسية" : "Main navigation"}</SheetDescription>
