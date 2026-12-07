@@ -74,13 +74,13 @@ export function DashboardContent({
       }
       action={
         <Button asChild className="rounded-xl bg-blue-600">
-          <Link href="/">{t("New analysis", "تحليل جديد")}</Link>
+          <Link href={ar ? "/ar" : "/"}>{t("New analysis", "تحليل جديد")}</Link>
         </Button>
       }
     >
       <section className="mb-6 flex flex-wrap items-center justify-between gap-4 rounded-2xl border border-blue-200 bg-blue-50 p-5">
         <div><p className="font-extrabold">{t("Monthly access", "الوصول الشهري")}: {plan.name[ar ? "ar" : "en"]}</p><p className="mt-2 text-sm leading-7 text-slate-600">{entitlement.canMonitor ? t(`${entitlement.projectLimit} active project${entitlement.projectLimit > 1 ? "s" : ""}. Fix Credits are purchased separately.`, `${entitlement.projectLimit} من المشروعات النشطة. تُشترى نقاط الإصلاح منفصلة.`) : t("One free analysis. Starter unlocks one initial report; monthly plans add deeper analysis and monitoring.", "تحليل مجاني واحد. تفتح Starter تقريرًا أوليًا واحدًا، وتضيف الباقات الشهرية التحليل الأعمق والمتابعة.")}</p></div>
-        <Button asChild variant="outline" className="rounded-xl bg-white"><Link href={entitlement.canUseFixCredits ? "/fix-center" : "/pricing"}>{entitlement.canUseFixCredits ? t("Fix Center & credits", "مركز الإصلاح والنقاط") : t("Compare plans", "مقارنة الباقات")}</Link></Button>
+        <Button asChild variant="outline" className="rounded-xl bg-white"><Link href={entitlement.canUseFixCredits ? "/fix-center" : ar ? "/ar/pricing" : "/pricing"}>{entitlement.canUseFixCredits ? t("Fix Center & credits", "مركز الإصلاح والنقاط") : t("Compare plans", "مقارنة الباقات")}</Link></Button>
       </section>
       {latest ? (
         <div className="grid gap-5 md:grid-cols-3">
@@ -182,7 +182,7 @@ export function DashboardContent({
               key={scan.id}
               href={
                 scan.status === "awaiting_identity"
-                  ? `/?resume=${encodeURIComponent(scan.id)}`
+                  ? `${ar ? "/ar" : "/"}?resume=${encodeURIComponent(scan.id)}`
                   : `/report?scan=${encodeURIComponent(scan.id)}`
               }
               className="flex flex-wrap items-center justify-between gap-3 rounded-xl border border-slate-200 p-4 hover:border-blue-300"
