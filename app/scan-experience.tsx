@@ -374,6 +374,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   const scanInFlight = useRef(false);
   const t = text[locale];
   const rtl = locale === "ar";
+  const homeHref = rtl ? "/ar" : "/";
   const blogRoot = rtl ? "/ar/blog" : "/blog";
   const localizedPages = new Set(["/pricing", "/contact", "/faq", "/methodology", "/privacy", "/terms", "/billing-policy"]);
   const publicHref = (href: string) => rtl && localizedPages.has(href) ? `/ar${href}` : href;
@@ -737,7 +738,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
   }, [setPending]);
 
   const navigation: SiteNavItem[] = [
-    { href: "/#product", label: t.product },
+    { href: `${rtl ? "/ar" : "/"}#product`, label: t.product },
     { href: publicHref("/pricing"), label: t.subscriptions },
     { href: blogRoot, label: t.blog },
     { href: publicHref("/methodology"), label: t.methodology },
@@ -801,7 +802,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     >
       <header className="sticky top-0 z-50 border-b border-slate-200/80 bg-[#f8fafc]/90 backdrop-blur-xl">
         <div className="mx-auto flex h-[72px] max-w-[1240px] items-center justify-between gap-4 px-5 sm:px-8">
-          <Link href="/" className="shrink-0 rounded-xl">
+          <Link href={homeHref} className="shrink-0 rounded-xl">
             <BrandMark />
           </Link>
           <nav
@@ -826,7 +827,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               onClick={() => {
                 const nextLocale = rtl ? "en" : "ar";
                 storeSiteLocale(nextLocale);
-                window.location.assign(nextLocale === "ar" ? "/ar" : "/");
+                // Preserve a saved identity-resume selector and in-page anchor on the same origin.
+                const nextPath = nextLocale === "ar" ? "/ar" : "/";
+                window.location.assign(`${nextPath}${window.location.search}${window.location.hash}`);
               }}
             >
               <Globe2 className="size-4" />
