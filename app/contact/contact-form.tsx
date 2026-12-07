@@ -107,7 +107,8 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
             signal: controller.signal,
           });
           controller.signal.throwIfAborted();
-          if (response.status >= 400 && response.status < 500) failureMessage = t.failed;
+          // A gateway HTTP timeout can follow a committed POST, just like a lost response.
+          if (response.status >= 400 && response.status < 500 && response.status !== 408) failureMessage = t.failed;
           // An upstream rate limit may not have a JSON body.
           const data = response.status === 429 ? null : (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
           return { response, data };

@@ -1203,6 +1203,8 @@ test("contact errors localize known validation and never expose upstream or tran
       [(r) => r.finish({ error: "Please enter a valid email address." }, 400), locale === "ar" ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
       [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), locale === "ar" ? "يرجى التحقق من طول الرسالة والأحرف المستخدمة." : "Please check your message length and characters."],
       [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
+      [(r) => r.finish({ error: "private upstream timeout" }, 408), uncertain],
+      [(r) => r.finishRaw("<html>private upstream timeout</html>", 408), uncertain],
       [(r) => r.finish({ error: "Please enter a valid name." }, 503), uncertain],
       [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 502), uncertain],
       [(r) => r.finishRaw("<html>private upstream diagnostic</html>", 201), uncertain],
