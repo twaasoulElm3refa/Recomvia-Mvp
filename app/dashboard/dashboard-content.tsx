@@ -165,6 +165,17 @@ export function DashboardContent({
           {t("Recent analyses", "التحليلات الأخيرة")}
         </h2>
         {(projectNames.size > 1 || selectedProject) && <label className="mt-4 block text-sm font-semibold">{t("Filter by project", "تصفية حسب المشروع")}<select className="mt-2 block w-full rounded-xl border border-slate-200 bg-white p-3 sm:max-w-sm" value={selectedProject} onChange={(event) => setProject(event.target.value)}><option value="">{t("All projects", "جميع المشروعات")}</option>{[...projectNames].map(([key, { name, kind }]) => <option key={key} value={key}>{name} · {kinds[kind]}</option>)}</select></label>}
+        <p role="status" className="mt-3 text-xs leading-6 text-slate-600">
+          {t(`Showing ${visibleScans.length} of ${scans.length} loaded recent analyses`, `عرض ${visibleScans.length} من ${scans.length} تحليلًا حديثًا محمّلًا`)}
+        </p>
+        <p className="text-xs leading-6 text-slate-500">
+          {t("The project filter applies only to the recent analyses shown here, not the entire history.", "تطبق تصفية المشروعات على التحليلات الأخيرة المعروضة هنا فقط، وليس على السجل الكامل.")}
+        </p>
+        {scans.length === 0 && (
+          <p className="mt-5 rounded-xl border border-dashed border-slate-200 p-4 text-sm text-slate-600">
+            {t("No recent analyses to display.", "لا توجد تحليلات حديثة لعرضها.")}
+          </p>
+        )}
         <div className="mt-5 space-y-3">
           {visibleScans.map((scan) => (
             <Link
