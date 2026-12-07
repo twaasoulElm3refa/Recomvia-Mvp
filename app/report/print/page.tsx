@@ -18,5 +18,5 @@ export default async function PrintReportPage({ searchParams }: { searchParams: 
   const report = await getReportForUser(user.userId, scanId);
   if (!report || report.scan.id !== scanId || !report.entitlement.canViewStarterReport || !("engineRuns" in report.scan)) notFound();
   const ar = lang === "ar" || (lang !== "en" && report.scan.language.toLowerCase().startsWith("ar"));
-  return <main className="print-page"><PrintControls scanId={scanId} ar={ar} /><PrintableReport scan={report.scan} starter={report.entitlement.reportLevel === "starter"} ar={ar} plan={report.entitlement.planId || "Free"} /></main>;
+  return <main className="print-page" lang={ar ? "ar" : "en"} dir={ar ? "rtl" : "ltr"}><PrintControls scanId={scanId} ar={ar} /><PrintableReport scan={report.scan} starter={report.entitlement.reportLevel === "starter"} ar={ar} plan={report.entitlement.planId || "Free"} /></main>;
 }
