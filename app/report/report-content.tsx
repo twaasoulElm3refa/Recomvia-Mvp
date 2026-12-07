@@ -287,12 +287,17 @@ export function ReportContent({
             role="tabpanel"
             id={`panel-${tab}`}
             aria-labelledby={`tab-${tab}`}
+            tabIndex={0}
             className="space-y-5"
           >
             {tab === "insights" && !isStarter && fullScan?.insights && <Panel><AnalysisInsightsView data={fullScan.insights} ar={ar} /></Panel>}
             {tab === "summary" && (
               <>
-                {!isStarter && fullScan?.insights && <Button variant="outline" onClick={() => setTab("insights")}>{t("View the evidence-based action plan and comparisons", "عرض خطة التحسين والمقارنات المستندة إلى الأدلة")}</Button>}
+                {!isStarter && fullScan?.insights && <Button variant="outline" onClick={(event) => {
+                  // The summary button unmounts on activation; keep focus in the tab widget.
+                  setTab("insights");
+                  event.currentTarget.ownerDocument.getElementById("tab-insights")?.focus();
+                }}>{t("View the evidence-based action plan and comparisons", "عرض خطة التحسين والمقارنات المستندة إلى الأدلة")}</Button>}
                 <div className="grid gap-5 md:grid-cols-2">
                   <Panel dark>
                     <p className="text-sm text-cyan-200">
