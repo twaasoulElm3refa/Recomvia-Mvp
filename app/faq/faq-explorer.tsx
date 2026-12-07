@@ -30,6 +30,7 @@ export function FaqExplorer({ entries, initialLocale = "en" }: { entries: Public
   const [language, setLanguage] = useState<SiteLocale>(initialLocale);
   const [category, setCategory] = useState("All");
   const [query, setQuery] = useState("");
+  const [openIds, setOpenIds] = useState<string[]>([]);
   const categories = ["All", ...Array.from(new Set(entries.map((entry) => entry.category)))];
 
   useEffect(() => {
@@ -46,6 +47,24 @@ export function FaqExplorer({ entries, initialLocale = "en" }: { entries: Public
       window.removeEventListener("storage", syncLocale);
     };
   }, [initialLocale]);
+
+  // Source citations point to a particular FAQ entry, not just the page.
+  // Only known entry IDs may change the filters or open an answer.
+  useEffect(() => {
+    const revealCitation = () => {
+      const id = window.location.hash.slice(1);
+      if (!entries.some((entry) => entry.id === id)) return;
+      setCategory("All");
+      setQuery("");
+      setOpenIds((previous) => previous.includes(id) ? previous : [...previous, id]);
+    };
+    const timer = window.setTimeout(revealCitation, 0);
+    window.addEventListener("hashchange", revealCitation);
+    return () => {
+      window.clearTimeout(timer);
+      window.removeEventListener("hashchange", revealCitation);
+    };
+  }, [entries]);
 
   function chooseLanguage(locale: SiteLocale) {
     if (locale === language) return;
@@ -88,7 +107,7 @@ export function FaqExplorer({ entries, initialLocale = "en" }: { entries: Public
 
       <div className="mt-6 overflow-hidden rounded-[24px] border border-slate-200 bg-white px-5 shadow-sm sm:px-7" dir={language === "ar" ? "rtl" : "ltr"}>
         {filtered.length ? (
-          <Accordion type="multiple">
+          <Accordion type="multiple" value={openIds} onValueChange={setOpenIds}>
             {filtered.map((entry) => (
               <AccordionItem key={entry.id} value={entry.id} id={entry.id} className="scroll-mt-28 border-slate-200">
                 <AccordionTrigger className={`py-6 text-base font-extrabold text-slate-900 hover:no-underline ${language === "ar" ? "text-right" : "text-left"}`}>

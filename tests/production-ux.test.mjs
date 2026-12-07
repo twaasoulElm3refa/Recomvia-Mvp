@@ -5065,3 +5065,78 @@ test("editing scan inputs never presents a previous report as the new target", a
     }
   }
 });
+
+test("FAQ citation anchors reveal only known answers and preserve ordinary filtering in both languages", () => {
+  const entries = [
+    { id: "what-is-recomvia", category: "Platform", question: "What is Recomvia?", answer: "Visibility reports", questionAr: "ما هي المنصة؟", answerAr: "تقارير الظهور" },
+    { id: "report-access", category: "Reports", question: "Report access", answer: "Private reports", questionAr: "إتاحة التقرير", answerAr: "تقارير خاصة" },
+  ];
+  const originalWindow = globalThis.window;
+  try {
+    for (const language of ["en", "ar"]) {
+      const state = [], effects = [], listeners = new Map(), timers = new Map();
+      let cursor = 0, timerId = 0;
+      globalThis.window = {
+        location: { pathname: language === "ar" ? "/ar/faq" : "/faq", hash: "#what-is-recomvia" },
+        setTimeout: (callback) => { timers.set(++timerId, callback); return timerId; },
+        clearTimeout: (id) => timers.delete(id),
+        addEventListener: (name, callback) => listeners.set(name, callback),
+        removeEventListener: (name, callback) => {
+          assert.equal(listeners.get(name), callback);
+          listeners.delete(name);
+        },
+      };
+      const Accordion = () => null;
+      const Input = () => null;
+      const { FaqExplorer } = load("app/faq/faq-explorer.tsx", {
+        react: {
+          useState: (initial) => {
+            const index = cursor++;
+            if (!(index in state)) state[index] = initial;
+            return [state[index], (next) => { state[index] = typeof next === "function" ? next(state[index]) : next; }];
+          },
+          useEffect: (callback) => effects.push(callback),
+          useMemo: (callback) => callback(),
+        },
+        "lucide-react": icons,
+        "@/components/ui/accordion": { Accordion, AccordionContent: wrap, AccordionItem: wrap, AccordionTrigger: wrap },
+        "@/components/ui/button": { Button },
+        "@/components/ui/input": { Input },
+        "@/lib/site-locale": { pageDisplayLocale: () => language, readStoredSiteLocale: () => language, SITE_LOCALE_EVENT: "recomvia:locale-change" },
+      });
+      const render = () => { cursor = 0; return FaqExplorer({ entries, initialLocale: language }); };
+      const accordion = () => findAssistantElement(render(), (node) => node.type === Accordion);
+      render();
+      const cleanups = effects.slice().map((effect) => effect());
+      for (const callback of [...timers.values()]) callback();
+      assert.deepEqual(accordion().props.value, ["what-is-recomvia"]);
+      accordion().props.onValueChange([]);
+      assert.deepEqual(accordion().props.value, [], "manual closing remains available");
+      const filter = findAssistantElement(render(), (node) => node.type === "button" && node.props.children === (language === "ar" ? "المنصة" : "Platform"));
+      filter.props.onClick();
+      const input = findAssistantElement(render(), (node) => node.type === Input);
+      input.props.onChange({ target: { value: language === "ar" ? "المنصة" : "Recomvia" } });
+      const changeHash = (hash) => { window.location.hash = hash; listeners.get("hashchange")(); };
+      for (const unknown of ["#missing", "#%ZZ", "", "#__proto__"]) {
+        changeHash(unknown);
+        assert.equal(state[1], "Platform");
+        assert.equal(state[2], language === "ar" ? "المنصة" : "Recomvia");
+        assert.deepEqual(accordion().props.value, []);
+      }
+      changeHash("#report-access");
+      assert.equal(state[1], "All");
+      assert.equal(state[2], "");
+      assert.deepEqual(accordion().props.value, ["report-access"]);
+      changeHash("#report-access");
+      assert.deepEqual(accordion().props.value, ["report-access"]);
+      changeHash("#what-is-recomvia");
+      assert.deepEqual(accordion().props.value, ["report-access", "what-is-recomvia"]);
+      for (const cleanup of cleanups) cleanup();
+      assert.equal(listeners.size, 0);
+      assert.equal(timers.size, 0);
+    }
+  } finally {
+    if (originalWindow === undefined) delete globalThis.window;
+    else globalThis.window = originalWindow;
+  }
+});
