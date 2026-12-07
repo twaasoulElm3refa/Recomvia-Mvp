@@ -2335,10 +2335,11 @@ function monitoringControlHarness(canMonitor = true, language = "ar") {
   const fakeFetch = (url, options) => {
     assert.equal(url, "/api/monitoring/control");
     assert.equal(options.method, "POST");
-    return new Promise((resolve) => pending.push({
+    return new Promise((resolve, reject) => pending.push({
       body: JSON.parse(options.body),
       signal: options.signal,
       finishResponse: resolve,
+      reject,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
   };
@@ -2440,6 +2441,27 @@ test("monitoring controls reject inconsistent success payloads and allow deliber
   assert.equal(h.refreshes(), 1);
   assert.equal(h.button(0).children, "استئناف المتابعة");
   assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+});
+
+test("monitoring controls describe lost or invalid confirmations as uncertain in both languages", async () => {
+  for (const language of ["ar", "en"]) {
+    for (const failure of ["network", "body", "server", "mismatched"]) {
+      const h = monitoringControlHarness(true, language);
+      h.button(0).onClick();
+      const request = h.pending[0];
+      if (failure === "network") request.reject(new Error("Connection lost"));
+      else if (failure === "body") request.finishResponse({ ok: true, json: async () => { throw new Error("Invalid JSON"); } });
+      else if (failure === "server") request.finish({ code: "temporarily_unavailable" }, 503);
+      else request.finish({ scheduleId: "two", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+      await settleAssistantFetch();
+      const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+      assert.match(alert.props.children, language === "ar" ? /ربما تغيرت الحالة بالفعل؛ حدّث الصفحة للتحقق/ : /may already have changed; refresh to verify/);
+      assert.equal(h.button(0).children, language === "ar" ? "إيقاف المتابعة" : "Pause monitoring");
+      assert.equal(h.button(0).disabled, false);
+      assert.equal(h.pending.length, 1, "uncertain confirmation must not retry automatically");
+      assert.equal(h.refreshes(), 0, "do not treat an unverified change as confirmed");
+    }
+  }
 });
 
 test("monitoring controls accept a valid leap-day UTC confirmation", async () => {
