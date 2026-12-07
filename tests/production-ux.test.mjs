@@ -2204,30 +2204,55 @@ test("project summary refresh keeps the draft but respects revoked rename permis
   assert.equal(h.rename().disabled, false);
 });
 
-test("project rename rejects stale submit callbacks after server permission or name changes", async () => {
+test("project rename preserves the original baseline across refreshed names and requires explicit reopening", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = projectRenameHarness(language);
+    const event = { preventDefault() {} };
+    const save = () => findAssistantElement(h.render(), (item) =>
+      item.type === Button && item.props.type === "submit").props;
+    h.rename().onClick();
+    h.editor().onChange({ target: { value: "My retained draft" } });
+    const staleSubmit = h.form().onSubmit;
+    h.refreshProjects((project) => project.id === "one"
+      ? { ...project, canRename: false, displayName: "Server label" } : project);
+    h.render();
+    await staleSubmit(event);
+    assert.equal(h.pending.length, 0);
+    assert.equal(h.editor().value, "My retained draft");
+    h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: true } : project);
+    assert.equal(save().disabled, true);
+    await staleSubmit(event);
+    await h.form().onSubmit(event);
+    assert.equal(h.pending.length, 0, "a fresh callback cannot silently rebase the draft");
+    assert.equal(h.editor().value, "My retained draft");
+    const warning = findAssistantElement(h.render(), (node) => node.props.role === "status");
+    assert.match(warning.props.children, language === "ar" ? /تغيّر اسم المشروع/ : /name changed since you started/);
+    h.cancel().onClick();
+    h.rename().onClick();
+    assert.equal(h.editor().value, "Server label");
+    h.editor().onChange({ target: { value: "My retained draft" } });
+    assert.equal(save().disabled, false);
+    const retry = h.form().onSubmit(event);
+    assert.deepEqual(h.pending.at(-1).body, {
+      projectId: "one", expectedName: "Server label", displayName: "My retained draft",
+    });
+    h.pending.at(-1).finish({
+      projectId: "one", displayName: "My retained draft", projectKeyUnchanged: true, quotasReset: false,
+    });
+    await retry;
+    assert.equal(h.refreshes(), 1);
+  }
+});
+
+test("project rename allows an unrelated refresh without changing the draft baseline", async () => {
   const h = projectRenameHarness();
-  const event = { preventDefault() {} };
   h.rename().onClick();
-  h.editor().onChange({ target: { value: "My retained draft" } });
-  const staleSubmit = h.form().onSubmit;
-  h.refreshProjects((project) => project.id === "one"
-    ? { ...project, canRename: false, displayName: "Server label" } : project);
-  h.render();
-  await staleSubmit(event);
-  assert.equal(h.pending.length, 0);
-  assert.equal(h.editor().value, "My retained draft");
-  h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: true } : project);
-  h.render();
-  await staleSubmit(event);
-  assert.equal(h.pending.length, 0);
-  const retry = h.form().onSubmit(event);
-  assert.deepEqual(h.pending.at(-1).body, {
-    projectId: "one", expectedName: "Server label", displayName: "My retained draft",
-  });
-  h.pending.at(-1).finish({
-    projectId: "one", displayName: "My retained draft", projectKeyUnchanged: true, quotasReset: false,
-  });
-  await retry;
+  h.editor().onChange({ target: { value: "New name" } });
+  h.refreshProjects((project) => ({ ...project, completedScans: 2 }));
+  const submit = h.form().onSubmit({ preventDefault() {} });
+  assert.deepEqual(h.pending[0].body, { projectId: "one", expectedName: "one", displayName: "New name" });
+  h.pending[0].finish({ projectId: "one", displayName: "New name", projectKeyUnchanged: true, quotasReset: false });
+  await submit;
   assert.equal(h.refreshes(), 1);
 });
 

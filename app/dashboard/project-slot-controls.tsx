@@ -36,8 +36,8 @@ export function ProjectSlotControls({
   useLayoutEffect(() => {
     current.current = { source: initialProjects, projects };
   }, [initialProjects, projects]);
-  const [editing, setEditing] = useState<{ id: string } | null>(null);
-  const currentEdit = useRef<{ id: string } | null>(null);
+  const [editing, setEditing] = useState<{ id: string; expectedName: string } | null>(null);
+  const currentEdit = useRef<typeof editing>(null);
   const inFlight = useRef(false);
   const [value, setValue] = useState("");
   const currentValue = useRef("");
@@ -49,7 +49,7 @@ export function ProjectSlotControls({
   function begin(project: ProjectSlotSummary) {
     if (inFlight.current || current.current.source !== initialProjects ||
         !current.current.projects.includes(project) || !project.canRename) return;
-    const edit = { id: project.id };
+    const edit = { id: project.id, expectedName: project.displayName };
     currentEdit.current = edit;
     setEditing(edit);
     currentValue.current = project.displayName;
@@ -70,7 +70,8 @@ export function ProjectSlotControls({
     if (currentValue.current !== value) return;
     const project = projects.find((item) => item.id === editing.id);
     const requestedName = value.trim();
-    if (!project || !project.canRename || !isValidProjectLabel(value)) return;
+    // Do not silently rebase a draft onto a label changed by another session.
+    if (!project || !project.canRename || project.displayName !== editing.expectedName || !isValidProjectLabel(value)) return;
     // The server normalizes accepted display names to NFC before saving.
     const expectedDisplayName = requestedName.normalize("NFC");
     inFlight.current = true;
@@ -85,7 +86,7 @@ export function ProjectSlotControls({
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({
-            projectId: project.id, expectedName: project.displayName, displayName: requestedName,
+            projectId: project.id, expectedName: editing.expectedName, displayName: requestedName,
           }),
         });
         if (controller.signal.aborted) throw new Error("rename_timeout");
@@ -197,7 +198,7 @@ export function ProjectSlotControls({
                       }} className="mt-1" />
                   </label>
                   <div className="flex items-end gap-2">
-                    <Button type="submit" disabled={saving || !project.canRename || !validLabel} size="sm">
+                    <Button type="submit" disabled={saving || !project.canRename || project.displayName !== editing.expectedName || !validLabel} size="sm">
                       {saving ? (ar ? "جارٍ الحفظ" : "Saving") : (ar ? "حفظ" : "Save")}
                     </Button>
                     <Button type="button" variant="outline" disabled={saving} size="sm"
@@ -205,6 +206,12 @@ export function ProjectSlotControls({
                       {ar ? "إلغاء" : "Cancel"}
                     </Button>
                   </div>
+                  {project.displayName !== editing.expectedName && (
+                    <p className="w-full text-xs text-amber-800" role="status">
+                      {ar ? "تغيّر اسم المشروع منذ بدء التعديل. احتفظ بمسودتك إن لزم، ثم ألغِ التعديل وافتحه مجددًا لمراجعة الاسم الحالي."
+                        : "The project name changed since you started editing. Copy your draft if needed, then cancel and reopen to review the current name."}
+                    </p>
+                  )}
                   {!validLabel && value.length > 0 && (
                     <p className="w-full text-xs text-slate-600" role="status">
                       {ar ? "أدخل اسمًا من حرفين إلى 80 حرفًا دون محارف تحكم مخفية."
