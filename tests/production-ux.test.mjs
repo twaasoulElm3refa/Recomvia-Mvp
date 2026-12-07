@@ -3674,12 +3674,20 @@ test("staff source links strip legacy private URL parameters and reject normaliz
     ["/blog?from=faq", "/blog"],
     ["/ar/faq#section", "/ar/faq"],
     ["/old/../ar/faq", "/ar/faq"],
+    ["/", "/"],
+    ["/ar/", "/ar/"],
+    ["/ar/blog/ai-visibility", "/ar/blog/ai-visibility"],
+    ["/blog/ai-visibility", "/blog/ai-visibility"],
+    ["/dashboard", "/dashboard"],
+    ["/report?scan=private-example", "/report"],
+    ["/fix-center", "/fix-center"],
   ]) {
     const markup = render(source);
     assert.ok(markup.includes('href="' + expected + '"'), source);
     assert.doesNotMatch(markup, /private-example|user%40example\.org|from=faq|#secret|#section/);
   }
-  for (const source of ["//example.invalid", "/old/..//example.invalid", "/old/%2e%2e//example.invalid",
+  for (const source of ["/api/support/tickets", "/auth/start", "/signin-with-chatgpt", "/signout-with-chatgpt", "/old/../signout-with-chatgpt", "/%61uth/start", "/ar/api/anything", "/support/inbox", "/unknown-route", "/blog/%2fsecret", "/dashboard/unknown",
+    "//example.invalid", "/old/..//example.invalid", "/old/%2e%2e//example.invalid",
     "/\\example.invalid", "/\n/example.invalid", "https://example.invalid"]) {
     assert.doesNotMatch(render(source), /Source page/, source);
   }
