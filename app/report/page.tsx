@@ -28,5 +28,12 @@ export default async function ReportPage({
   // An explicit unavailable or mismatched report is not the empty-account view.
   // Missing and unauthorized selectors receive the same not-found response.
   if (scanId !== undefined && (!report || report.scan.id !== scanId)) notFound();
-  return <ReportContent report={report} displayName={user.displayName} />;
+  // Reset local tab state when navigating to a different report or when
+  // access to its conditional insights tab changes after a server refresh.
+  const reportKey = report ? JSON.stringify([
+    report.scan.id,
+    report.entitlement.reportLevel,
+    report.entitlement.canViewStarterReport && "engineRuns" in report.scan && Boolean(report.scan.insights),
+  ]) : "no-report";
+  return <ReportContent key={reportKey} report={report} displayName={user.displayName} />;
 }
