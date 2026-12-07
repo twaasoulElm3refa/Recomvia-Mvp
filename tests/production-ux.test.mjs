@@ -5238,7 +5238,7 @@ test("contact topic selector exposes a bilingual name and direction without chan
     const form = findAssistantElement(h.render(), (node) => node.type === "form");
     const submit = form.props.onSubmit({ preventDefault() {} });
     assert.equal(h.pending.length, 1);
-    assert.match(h.pending[0].body.question, /^\\[Technical support\\] /);
+    assert.equal(h.pending[0].body.question, "[Technical support] A valid support message");
     assert.equal(selector().props.disabled, true);
     h.pending[0].finish({ error: "Rejected" }, 400);
     await submit;
@@ -5248,6 +5248,6 @@ test("contact topic selector exposes a bilingual name and direction without chan
 
 test("select item reserves logical end space for its indicator", () => {
   const select = source("components/ui/select.tsx");
-  assert.match(select, /py-1\\.5 pe-8 ps-2 text-sm/);
-  assert.match(select, /data-slot="select-item-indicator"\\s+className="absolute end-2 /);
+  assert.match(select, /py-1\.5 pe-8 ps-2 text-sm/);
+  assert.match(select, /data-slot="select-item-indicator"\s+className="absolute end-2 /);
 });
