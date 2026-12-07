@@ -39,6 +39,10 @@ function SourcePageLink({ pageUrl }: { pageUrl: string }) {
     const url = new URL(pageUrl, origin);
     if (url.origin !== origin || url.pathname.startsWith("//")) return null;
     pathname = url.pathname;
+    // Same-origin is not enough: a submitted URL must not send staff to auth,
+    // API, sign-out or other action routes. Link only known display pages.
+    const displayPath = pathname.replace(/\/$/, "") || "/";
+    if (!/^(?:\/|\/ar|(?:\/ar)?\/(?:blog(?:\/[a-z0-9-]+)?|contact|faq|methodology|pricing|privacy|terms|billing-policy)|\/(?:dashboard|report|fix-center|subscriptions))$/.test(displayPath)) return null;
   } catch {
     return null;
   }
