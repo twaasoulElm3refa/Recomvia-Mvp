@@ -1943,6 +1943,23 @@ function projectRenameHarness(language = "ar") {
   };
 }
 
+test("project slot usage describes occupied rather than available slots in both languages", () => {
+  for (const language of ["ar", "en"]) {
+    const h = projectRenameHarness(language);
+    const expected = (used) => language === "ar"
+      ? `الخانات المستخدمة في الباقة: ${used} من 3`
+      : `${used} of 3 plan slots used`;
+    const usage = () => findAssistantElement(h.render(), (node) =>
+      node.type === "span" && node.props.className?.includes("bg-blue-50"))?.props.children;
+    assert.equal(usage(), expected(2));
+    h.refreshProjects((project) => ({ ...project, withinPlanLimit: project.id === "one" }));
+    assert.equal(usage(), expected(1));
+    h.refreshProjects((project) => ({ ...project, withinPlanLimit: false }));
+    assert.equal(usage(), expected(0));
+    assert.equal(h.pending.length, 0, "rendering usage must not send requests");
+  }
+});
+
 test("project rename deadline preserves the draft and ignores late confirmations", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
