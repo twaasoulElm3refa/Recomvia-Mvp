@@ -5421,11 +5421,26 @@ test("mobile navigation close control is localized and positioned at the logical
     ["ltr", "left", "Close menu"],
     ["rtl", "right", "إغلاق القائمة"],
   ]) {
-    const tree = MobileSiteMenu({ items: [{ href: "/", label: "Home" }], direction });
+    const items = Array.from({ length: 8 }, (_, index) => ({ href: `/page-${index}`, label: `Page ${index}` }));
+    const tree = MobileSiteMenu({ items, direction, ctaLabel: "Start", ctaHref: "/dashboard" });
     const content = findAssistantElement(tree, (node) => node.type === sheet.SheetContent);
     assert.equal(content.props.dir, direction);
     assert.equal(content.props.side, side);
     assert.equal(content.props.closeLabel, closeLabel);
+    // A short landscape viewport must be able to scroll the entire menu,
+    // including the final link and CTA, without shrinking or clipping them.
+    assert.match(content.props.className, /\bmax-w-full\b/);
+    assert.match(content.props.className, /\boverflow-y-auto\b/);
+    assert.match(content.props.className, /\boverscroll-contain\b/);
+    const nav = findAssistantElement(content, (node) => node.type === "nav");
+    assert.match(nav.props.className, /\bshrink-0\b/);
+    assert.equal(nav.props.children.length, items.length);
+    assert.ok(findAssistantElement(nav, (node) => node.props.href === items.at(-1).href));
+    const footer = findAssistantElement(content, (node) => node.type === "div" && node.props.className?.includes("border-t"));
+    assert.match(footer.props.className, /\bshrink-0\b/);
+    assert.ok(findAssistantElement(footer, (node) => node.props.href === "/dashboard"));
+    const header = findAssistantElement(content, (node) => node.type === sheet.SheetHeader);
+    assert.match(header.props.className, /\bshrink-0\b/);
     const rendered = sheet.SheetContent(content.props);
     const close = findAssistantElement(rendered, (node) => node.type === Close);
     assert.ok(close);

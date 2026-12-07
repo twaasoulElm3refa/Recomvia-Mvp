@@ -27,12 +27,12 @@ export function MobileSiteMenu({
           <Menu className="size-5" />
         </Button>
       </SheetTrigger>
-      <SheetContent side={direction === "rtl" ? "right" : "left"} className="w-[310px] gap-0 border-slate-200 bg-white p-0" dir={direction} closeLabel={direction === "rtl" ? "إغلاق القائمة" : "Close menu"}>
-        <SheetHeader className="border-b border-slate-200 px-6 py-6 text-start">
+      <SheetContent side={direction === "rtl" ? "right" : "left"} className="w-[310px] max-w-full gap-0 overflow-y-auto overscroll-contain border-slate-200 bg-white p-0" dir={direction} closeLabel={direction === "rtl" ? "إغلاق القائمة" : "Close menu"}>
+        <SheetHeader className="shrink-0 border-b border-slate-200 px-6 py-6 text-start">
           <SheetTitle className="text-xl font-extrabold tracking-[-.04em]">recomvia</SheetTitle>
           <SheetDescription>{direction === "rtl" ? "القائمة الرئيسية" : "Main navigation"}</SheetDescription>
         </SheetHeader>
-        <nav className="flex flex-1 flex-col gap-1 p-4" aria-label={menuLabel}>
+        <nav className="flex grow shrink-0 flex-col gap-1 p-4" aria-label={menuLabel}>
           {items.map((item) => (
             <SheetClose key={`${item.href}-${item.label}`} asChild>
               <Link href={item.href} className="flex min-h-12 items-center justify-between rounded-xl px-4 text-base font-bold text-slate-700 transition hover:bg-blue-50 hover:text-blue-700">
@@ -42,7 +42,7 @@ export function MobileSiteMenu({
           ))}
         </nav>
         {ctaLabel && (
-          <div className="border-t border-slate-200 p-4">
+          <div className="shrink-0 border-t border-slate-200 p-4">
             <SheetClose asChild><Button asChild className="h-12 w-full rounded-xl bg-blue-600 font-bold"><Link href={ctaHref}>{ctaLabel}<ArrowRight className={`size-4 ${direction === "rtl" ? "rotate-180" : ""}`} /></Link></Button></SheetClose>
           </div>
         )}
