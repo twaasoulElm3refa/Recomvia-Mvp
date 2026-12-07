@@ -1,5 +1,5 @@
 .print-page { min-height: 100vh; background: #e9eef5; padding: 24px; color: var(--foreground); font-family: var(--font-sans); }
-.print-controls { max-width: 210mm; margin: 0 auto 16px; display: flex; justify-content: space-between; align-items: center; gap: 16px; font-size: 14px; font-weight: 700; }
+.print-controls { max-width: 210mm; margin: 0 auto 16px; display: flex; flex-wrap: wrap; justify-content: space-between; align-items: center; gap: 16px; font-size: 14px; font-weight: 700; }
 .print-controls a { color: #2563eb; text-decoration: underline; }
 .print-controls button { border: 0; border-radius: var(--radius); padding: 10px 16px; background: #2563eb; color: #fff; cursor: pointer; font: inherit; }
 .print-report { max-width: 210mm; margin: auto; padding: 18mm 16mm; background: #fff; box-shadow: 0 14px 45px #07111f20; font-size: 11pt; line-height: 1.55; }
