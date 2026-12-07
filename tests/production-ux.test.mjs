@@ -4489,11 +4489,15 @@ test("dashboard history separates same-named target kinds and recovers when the 
     selection = "";
     const all = render(rows);
     assert.equal((all.match(/<option/g) || []).length, 5, "one option for each kind plus all");
+    assert.ok(all.includes(lang === "en" ? "Showing 5 of 5 loaded recent analyses" : "عرض 5 من 5 تحليلًا حديثًا محمّلًا"));
+    assert.ok(all.includes(lang === "en" ? "not the entire history" : "وليس على السجل الكامل"));
     for (const text of lang === "en" ? ["Personal brand", "Brand", "Topic", "Website"] : ["علامة شخصية", "علامة", "موضوع", "موقع"]) {
       assert.ok(all.includes("Example · " + text));
     }
     selection = JSON.stringify(["brand", "Example"]);
     const filtered = render(rows);
+    assert.ok(filtered.includes(lang === "en" ? "Showing 2 of 5 loaded recent analyses" : "عرض 2 من 5 تحليلًا حديثًا محمّلًا"));
+    assert.match(filtered, /role="status"/);
     assert.match(filtered, /href="\/report\?scan=brand-1"/);
     assert.match(filtered, /href="\/report\?scan=brand-2"/);
     assert.doesNotMatch(filtered, /href="\/report\?scan=(person-1|topic-1|legacy-1)"/);
@@ -4505,6 +4509,11 @@ test("dashboard history separates same-named target kinds and recovers when the 
     const legacyOnly = render(rows);
     assert.match(legacyOnly, /href="\/report\?scan=legacy-1"/);
     assert.doesNotMatch(legacyOnly, /href="\/report\?scan=(person-1|topic-1|brand-1|brand-2)"/);
+    const empty = render([]);
+    assert.ok(empty.includes(lang === "en" ? "Showing 0 of 0 loaded recent analyses" : "عرض 0 من 0 تحليلًا حديثًا محمّلًا"));
+    assert.ok(empty.includes(lang === "en" ? "No recent analyses to display." : "لا توجد تحليلات حديثة لعرضها."));
+    assert.doesNotMatch(empty, /href="\/report\?scan=/);
+    assert.doesNotMatch(empty, /<select/);
   }
 });
 
