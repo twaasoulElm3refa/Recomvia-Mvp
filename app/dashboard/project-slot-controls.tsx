@@ -142,7 +142,7 @@ export function ProjectSlotControls({
         </div>
         <span className="rounded-xl bg-blue-50 px-3 py-2 text-sm font-bold text-blue-800">
           {canMonitor
-            ? (ar ? `${count} من ${projectLimit} خانات متاحة للباقة` : `${count} of ${projectLimit} plan slots used`)
+            ? (ar ? `الخانات المستخدمة في الباقة: ${count} من ${projectLimit}` : `${count} of ${projectLimit} plan slots used`)
             : (ar ? "لا يوجد اشتراك شهري نشط" : "No active monthly subscription")}
         </span>
       </div>
