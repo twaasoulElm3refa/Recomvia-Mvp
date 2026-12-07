@@ -902,7 +902,7 @@ test("assistant deadline includes the response body without overwriting a newer 
 });
 
 
-function contactHarness({ locale = "ar", storageFails = () => false, dispatchFails = false } = {}) {
+function contactHarness({ locale = "ar", storageFails = () => false, dispatchFails = false, search } = {}) {
   const events = [];
   const writes = [];
   const pending = [];
@@ -911,6 +911,7 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
   const refs = [];
   let stateIndex = 0;
   let refIndex = 0;
+  let effectRan = false;
   const fakeReact = {
     ...React,
     useState: (initial) => {
@@ -922,7 +923,12 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
       const index = refIndex++;
       return refs[index] ??= { current: initial };
     },
-    useEffect: () => {},
+    useEffect: (effect) => {
+      if (search !== undefined && !effectRan) {
+        effectRan = true;
+        effect();
+      }
+    },
   };
   const js = ts.transpileModule(source("app/contact/contact-form.tsx"), {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
@@ -948,6 +954,9 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     );
     return mocks[id] ?? require(id);
   }, loadedModule, loadedModule.exports, fakeFetch, {
+    location: { search },
+    setTimeout: (callback) => { callback(); return 1; },
+    clearTimeout: () => {},
     localStorage: { setItem: (key, value) => {
       if (storageFails()) throw new Error("Storage blocked");
       stored.push([key, JSON.parse(value)]);
@@ -972,6 +981,39 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
   writes.length = 0;
   return { render, pending, stored, writes, events, editMessage };
 }
+
+
+test("contact enquiries never attach an ambiguous plan, product or report selector", async () => {
+  for (const locale of ["ar", "en"]) {
+    for (const search of [
+      "?plan=starter&scan=report-one&scan=report-two",
+      "?plan=starter&plan=growth&scan=report-one",
+      "?product=fix-credits&product=other",
+      "?plan=starter&scan=report-one&scan=report-one",
+    ]) {
+      const h = contactHarness({ locale, search });
+      const draft = "A valid support message";
+      const sent = h.render().props.onSubmit({ preventDefault() {} });
+      assert.equal(h.pending.length, 1);
+      assert.equal(h.pending[0].body.question, "[Product & sales] " + draft);
+      h.pending[0].finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+      await sent;
+      assert.equal(h.stored.length, 1);
+    }
+    for (const [search, expected] of [
+      ["?plan=starter&scan=report-one", /report-one/],
+      ["?product=fix-credits", locale === "ar" ? /نقاط الإصلاح/ : /Fix Credits/],
+    ]) {
+      const h = contactHarness({ locale, search });
+      const sent = h.render().props.onSubmit({ preventDefault() {} });
+      assert.equal(h.pending.length, 1);
+      assert.match(h.pending[0].body.question, /\[Plan enquiry:/);
+      assert.match(h.pending[0].body.question, expected);
+      h.pending[0].finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+      await sent;
+    }
+  }
+});
 
 
 test("contact submission deadline covers headers and body without retrying or accepting late credentials", async (t) => {
