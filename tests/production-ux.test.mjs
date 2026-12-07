@@ -2379,6 +2379,35 @@ function monitoringControlHarness(canMonitor = true, language = "ar") {
   };
 }
 
+test("monitoring action accessible names identify the selected project and current action in both languages", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = monitoringControlHarness(true, language);
+    const pause = language === "ar" ? "إيقاف المتابعة" : "Pause monitoring";
+    const resume = language === "ar" ? "استئناف المتابعة" : "Resume monitoring";
+    const saving = language === "ar" ? "جارٍ الحفظ…" : "Saving…";
+    h.update((rows) => rows.map((row, index) => ({
+      ...row, state: "active", targetName: index === 0 ? "مشروع Alpha" : "Project Beta",
+    })));
+    assert.equal(h.button(0)["aria-label"], pause + ": مشروع Alpha");
+    assert.equal(h.button(1)["aria-label"], pause + ": Project Beta");
+    assert.equal(h.button(0).children, pause);
+    assert.equal(h.pending.length, 0);
+    h.button(0).onClick();
+    assert.equal(h.button(0)["aria-label"], saving + ": مشروع Alpha");
+    assert.equal(h.button(1)["aria-label"], pause + ": Project Beta");
+    assert.equal(h.button(1).disabled, true);
+    assert.deepEqual(h.pending[0].body, { scheduleId: "one", action: "pause" });
+    h.pending[0].finish({ scheduleId: "one", state: "paused", nextRunAt: "2026-11-27 00:00:00", scanStarted: false });
+    await settleAssistantFetch();
+    assert.equal(h.button(0)["aria-label"], resume + ": مشروع Alpha");
+    assert.equal(h.button(0).children, resume);
+    h.update((rows) => rows.map((row) => row.id === "one" ? { ...row, state: "paused", targetName: "Renamed" } : row), false);
+    assert.equal(h.button(0)["aria-label"], resume + ": Renamed");
+    assert.equal(h.button(0).disabled, true);
+    assert.equal(h.pending.length, 1, "accessible names must not create requests");
+  }
+});
+
 test("monitoring controls serialize actions and discard callbacks for a changed schedule", async () => {
   const h = monitoringControlHarness();
   const pause = h.button(0).onClick;
