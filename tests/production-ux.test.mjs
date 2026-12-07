@@ -162,6 +162,35 @@ test("report offers Fix Center only for completed eligible saved website audits"
       press(forward, "summary", { ctrlKey: true }, false);
       press("Tab", "summary", {}, false);
     }
+    active = "summary";
+    const reportWithInsights = { scan: { ...scan, insights: {} }, entitlement };
+    const renderPlan = (report = reportWithInsights) => interactive({ displayName: "Tester", report });
+    const label = language === "ar" ? "عرض خطة التحسين والمقارنات المستندة إلى الأدلة" : "View the evidence-based action plan and comparisons";
+    const findPlan = (tree) => findAssistantElement(tree, (node) => node.props.children === label && typeof node.props.onClick === "function");
+    let tree = renderPlan();
+    const panel = findAssistantElement(tree, (node) => node.props.role === "tabpanel");
+    assert.equal(panel.props.tabIndex, 0, "keyboard users can reach static panel content");
+    assert.equal(panel.props.id, "panel-summary");
+    let focused = null;
+    const action = findPlan(tree);
+    assert.ok(action);
+    action.props.onClick({ currentTarget: { ownerDocument: { getElementById: (id) => ({ focus: () => { focused = id; } }) } } });
+    assert.equal(active, "insights");
+    assert.equal(focused, "tab-insights", "focus survives removal of the summary action");
+    tree = renderPlan();
+    const selected = findAssistantElement(tree, (node) => node.props.id === "tab-insights");
+    assert.equal(selected.props["aria-selected"], true);
+    assert.equal(selected.props.tabIndex, 0);
+    const insightsPanel = findAssistantElement(tree, (node) => node.props.role === "tabpanel");
+    assert.equal(insightsPanel.props.id, "panel-insights");
+    assert.equal(insightsPanel.props["aria-labelledby"], "tab-insights");
+    assert.equal(insightsPanel.props.tabIndex, 0);
+    assert.equal(findPlan(tree), undefined);
+    active = "summary";
+    for (const unavailable of [
+      { scan, entitlement },
+      { scan: reportWithInsights.scan, entitlement: { ...entitlement, reportLevel: "starter" } },
+    ]) assert.equal(findPlan(renderPlan(unavailable)), undefined);
   }
 });
 
