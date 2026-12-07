@@ -5165,3 +5165,37 @@ test("FAQ citation anchors reveal only known answers and preserve ordinary filte
     else globalThis.window = originalWindow;
   }
 });
+
+test("mobile navigation close control is localized and positioned at the logical end", () => {
+  const Close = () => null;
+  const Dialog = { Root: wrap, Trigger: wrap, Close, Portal: wrap, Overlay: wrap, Content: wrap, Title: wrap, Description: wrap };
+  const sheet = load("components/ui/sheet.tsx", {
+    "radix-ui": { Dialog },
+    "lucide-react": icons,
+    "@/lib/utils": { cn: (...classes) => classes.filter(Boolean).join(" ") },
+  });
+  const { MobileSiteMenu } = load("app/components/mobile-site-menu.tsx", {
+    ...mocks,
+    "@/components/ui/sheet": sheet,
+  });
+  for (const [direction, side, closeLabel] of [
+    ["ltr", "left", "Close menu"],
+    ["rtl", "right", "إغلاق القائمة"],
+  ]) {
+    const tree = MobileSiteMenu({ items: [{ href: "/", label: "Home" }], direction });
+    const content = findAssistantElement(tree, (node) => node.type === sheet.SheetContent);
+    assert.equal(content.props.dir, direction);
+    assert.equal(content.props.side, side);
+    assert.equal(content.props.closeLabel, closeLabel);
+    const rendered = sheet.SheetContent(content.props);
+    const close = findAssistantElement(rendered, (node) => node.type === Close);
+    assert.ok(close);
+    assert.match(close.props.className, /\bend-4\b/);
+    assert.doesNotMatch(close.props.className, /\bright-4\b/);
+    assert.equal(findAssistantElement(close, (node) => node.type === "span").props.children, closeLabel);
+    assert.ok(findAssistantElement(close, (node) => node.props["aria-hidden"] === "true"));
+  }
+  const defaultClose = findAssistantElement(sheet.SheetContent({ children: null }), (node) => node.type === Close);
+  assert.equal(findAssistantElement(defaultClose, (node) => node.type === "span").props.children, "Close");
+  assert.equal(findAssistantElement(sheet.SheetContent({ showCloseButton: false }), (node) => node.type === Close), undefined);
+});
