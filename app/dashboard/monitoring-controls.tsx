@@ -110,28 +110,32 @@ export function MonitoringControls({
         </p>
       ) : (
         <div className="mt-5 space-y-3">
-          {schedules.map((schedule) => (
-            <div key={schedule.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
-              <div className="min-w-0 flex-1">
-                <h3 className="font-bold" dir="auto">{schedule.targetName}</h3>
-                <p className="mt-1 text-xs text-slate-600">
-                  {schedule.state === "paused" ? ar ? "متوقفة مؤقتًا" : "Paused" : ar ? "الجدولة مفعلة" : "Scheduled"}
-                  {schedule.leaseUntil && <> · {ar ? "قد يكون هناك تشغيل جارٍ" : "A run may be in progress"}</>}
-                </p>
-                <p className="mt-1 text-xs text-slate-500">
-                  {ar ? "الموعد المحفوظ" : "Saved next run"}: {schedule.nextRunAt} UTC
-                  {schedule.lastStatus && <> · {ar ? "آخر حالة" : "Last status"}: {schedule.lastStatus}</>}
-                </p>
+          {schedules.map((schedule) => {
+            const actionLabel = busyId === schedule.id ? ar ? "جارٍ الحفظ…" : "Saving…" : schedule.state === "paused"
+              ? ar ? "استئناف المتابعة" : "Resume monitoring"
+              : ar ? "إيقاف المتابعة" : "Pause monitoring";
+            return (
+              <div key={schedule.id} className="flex flex-col gap-3 rounded-xl border border-slate-200 p-4 sm:flex-row sm:items-center sm:justify-between">
+                <div className="min-w-0 flex-1">
+                  <h3 className="font-bold" dir="auto">{schedule.targetName}</h3>
+                  <p className="mt-1 text-xs text-slate-600">
+                    {schedule.state === "paused" ? ar ? "متوقفة مؤقتًا" : "Paused" : ar ? "الجدولة مفعلة" : "Scheduled"}
+                    {schedule.leaseUntil && <> · {ar ? "قد يكون هناك تشغيل جارٍ" : "A run may be in progress"}</>}
+                  </p>
+                  <p className="mt-1 text-xs text-slate-500">
+                    {ar ? "الموعد المحفوظ" : "Saved next run"}: {schedule.nextRunAt} UTC
+                    {schedule.lastStatus && <> · {ar ? "آخر حالة" : "Last status"}: {schedule.lastStatus}</>}
+                  </p>
+                </div>
+                <Button type="button" variant="outline" className="shrink-0 rounded-xl"
+                  disabled={Boolean(busyId) || (schedule.state === "paused" && !canMonitor)}
+                  aria-label={`${actionLabel}: ${schedule.targetName}`}
+                  onClick={() => void changeState(schedule)}>
+                  {actionLabel}
+                </Button>
               </div>
-              <Button type="button" variant="outline" className="shrink-0 rounded-xl"
-                disabled={Boolean(busyId) || (schedule.state === "paused" && !canMonitor)}
-                onClick={() => void changeState(schedule)}>
-                {busyId === schedule.id ? ar ? "جارٍ الحفظ…" : "Saving…" : schedule.state === "paused"
-                  ? ar ? "استئناف المتابعة" : "Resume monitoring"
-                  : ar ? "إيقاف المتابعة" : "Pause monitoring"}
-              </Button>
-            </div>
-          ))}
+            );
+          })}
         </div>
       )}
       {error && <p role="alert" className="mt-3 text-sm font-semibold text-red-700">{error}</p>}
