@@ -336,7 +336,9 @@ export function generateTargetPrompts(target: AnalysisTarget, limit = 3): Intent
     s
       .normalize("NFKC")
       .toLocaleLowerCase()
-      .replace(/[\p{P}\p{Z}\p{M}]/gu, "");
+      // Ignore invisible format characters only for comparison, not display.
+      // Joiners can be valid in multilingual names but must not hide a leak.
+      .replace(/[\p{P}\p{Z}\p{M}\p{Cf}]/gu, "");
   const names = [
     target.name,
     target.input,
