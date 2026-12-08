@@ -650,11 +650,14 @@ export function discoverWebsiteContext(
     ...cardOfferings,
   ]);
   const offerings = unique([...visibleOfferings, ...schemaOfferings]);
+  const visibleDescription = visibleCandidates[0]?.value;
   const description =
     input.description ||
-    visibleCandidates[0]?.value ||
+    visibleDescription ||
     schemaDescription ||
     clip(input.visibleText, 260);
+  const descriptionFromSchema =
+    !input.description && !visibleDescription && Boolean(schemaDescription);
   const alternateLanguages = [
     ...input.html.matchAll(/hreflang\s*=\s*["']([^"']+)["']/gi),
   ].map((match) => match[1].split("-")[0]);
@@ -741,11 +744,11 @@ export function discoverWebsiteContext(
     },
     description: {
       value: description,
-      confidence: input.description ? 86 : schemaDescription ? 82 : 45,
+      confidence: input.description ? 86 : descriptionFromSchema ? 82 : 45,
       evidence: [
         input.description
           ? "Meta description"
-          : schemaDescription
+          : descriptionFromSchema
             ? "Structured data description"
             : "Visible page text",
       ],

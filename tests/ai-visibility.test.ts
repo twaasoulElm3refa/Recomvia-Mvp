@@ -1865,3 +1865,30 @@ test("structured business evidence requires complete visible phrases in English 
       assert.equal(result.category.evidence[0], "Visible Organization description corroborated by structured data", visibleText);
   }
 });
+
+test("description confidence and evidence follow the selected source, not unused schema", () => {
+  const schemaDescription = "Inventory forecasting";
+  const schema = '<script type="application/ld+json">' + JSON.stringify({
+    "@type": "Organization",
+    name: "Northstar",
+    description: schemaDescription,
+  }) + "</script>";
+  for (const [description, html, visibleText, expected, confidence, evidence] of [
+    ["Retail intelligence", schema + "<h1>Demand forecasting</h1>", "Demand forecasting. Inventory forecasting", "Retail intelligence", 86, "Meta description"],
+    ["", schema + "<h1>Demand forecasting</h1>", "Demand forecasting. Inventory forecasting", "Demand forecasting", 45, "Visible page text"],
+    ["", schema + "<h1>تصميم داخلي</h1>", "تصميم داخلي. Inventory forecasting", "تصميم داخلي", 45, "Visible page text"],
+    ["", schema, schemaDescription, schemaDescription, 82, "Structured data description"],
+    ["", schema, "Unrelated visible copy", "Unrelated visible copy", 45, "Visible page text"],
+  ] as const) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://northstar.example/",
+      finalUrl: "https://northstar.example/",
+      title: "Northstar",
+      description,
+      htmlLang: "en",
+      html,
+      visibleText,
+    });
+    assert.deepEqual(result.description, { value: expected, confidence, evidence: [evidence] }, html);
+  }
+});
