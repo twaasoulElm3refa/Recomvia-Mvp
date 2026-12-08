@@ -8,12 +8,23 @@ export function useAccountEntry() {
     const controller = new AbortController();
     // The public navigation must not keep a stalled session request alive.
     const timer = setTimeout(() => controller.abort(), 5_000);
-    fetch("/api/session", { cache: "no-store", signal: controller.signal })
-      .then((response): Promise<{ signedIn?: boolean } | null> =>
-        !controller.signal.aborted && response.ok ? response.json() as Promise<{ signedIn?: boolean }> : Promise.resolve(null))
+    fetch("/api/session", {
+      cache: "no-store",
+      signal: controller.signal,
+      // This GET requires neither page identifiers nor a redirected destination.
+      referrerPolicy: "no-referrer",
+      redirect: "error",
+    })
+      .then((response): Promise<unknown> =>
+        !controller.signal.aborted && response.status === 200 ? response.json() : Promise.resolve(null))
       .then((data) => {
-        // A timed-out or superseded effect must never update the navigation.
-        if (!controller.signal.aborted) setSignedIn(data?.signedIn === true);
+        // Only the complete, expected session response can change navigation.
+        // A timed-out or superseded effect must never update it.
+        if (controller.signal.aborted || !data || typeof data !== "object" || Array.isArray(data)) return;
+        const session = data as Record<string, unknown>;
+        if (Object.keys(session).length === 1 && typeof session.signedIn === "boolean") {
+          setSignedIn(session.signedIn);
+        }
       })
       .catch(() => {})
       .finally(() => clearTimeout(timer));
