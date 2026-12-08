@@ -86,7 +86,7 @@ test("public session lookup has one deadline covering headers and body, with no 
   const body = new Promise((resolve) => { finishBody = resolve; });
   t.mock.method(globalThis, "fetch", async (url, options) => {
     calls.push([url, options]);
-    return { ok: true, json: () => body };
+    return { status: 200, json: () => body };
   });
   const cleanup = h.mount();
   try {
@@ -95,6 +95,8 @@ test("public session lookup has one deadline covering headers and body, with no 
     const [url, options] = calls[0];
     assert.equal(url, "/api/session");
     assert.equal(options.cache, "no-store");
+    assert.equal(options.referrerPolicy, "no-referrer");
+    assert.equal(options.redirect, "error");
     t.mock.timers.tick(4_999);
     assert.equal(options.signal.aborted, false);
     t.mock.timers.tick(1);
@@ -123,11 +125,11 @@ test("public session cleanup ignores a late response and successful remount clea
   try {
     assert.equal(calls.length, 2);
     assert.equal(calls[0].signal.aborted, true);
-    calls[1].resolve({ ok: true, json: async () => ({ signedIn: true }) });
+    calls[1].resolve({ status: 200, json: async () => ({ signedIn: true }) });
     await flushSession();
     assert.deepEqual(h.updates, [true]);
     let staleBodyReads = 0;
-    calls[0].resolve({ ok: true, json: async () => {
+    calls[0].resolve({ status: 200, json: async () => {
       staleBodyReads++;
       return { signedIn: false };
     } });
@@ -139,5 +141,39 @@ test("public session cleanup ignores a late response and successful remount clea
   } finally {
     secondCleanup();
     t.mock.timers.reset();
+  }
+});
+
+test("public session navigation accepts only the exact session contract", async (t) => {
+  const cases = [
+    [200, { signedIn: true }, [true]],
+    [200, { signedIn: false }, [false]],
+    [201, { signedIn: true }, []],
+    [206, { signedIn: true }, []],
+    [503, { signedIn: true }, []],
+    [200, { signedIn: "true" }, []],
+    [200, { signedIn: true, unexpected: "diagnostic" }, []],
+    [200, {}, []],
+    [200, null, []],
+    [200, [], []],
+  ];
+  let response;
+  let reads = 0;
+  t.mock.method(globalThis, "fetch", async () => ({
+    status: response[0],
+    json: async () => { reads++; return response[1]; },
+  }));
+  for (const entry of cases) {
+    response = entry;
+    const h = accountEntryHarness();
+    const previousReads = reads;
+    const cleanup = h.mount();
+    try {
+      await flushSession();
+      assert.deepEqual(h.updates, entry[2], JSON.stringify(entry));
+      assert.equal(reads - previousReads, entry[0] === 200 ? 1 : 0);
+    } finally {
+      cleanup();
+    }
   }
 });
