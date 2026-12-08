@@ -457,9 +457,8 @@ export function discoverWebsiteIdentityCandidates(
     });
   });
 
-  const siteName =
-    metaContent(input.html, "og:site_name") ||
-    metaContent(input.html, "application-name");
+  const ogSiteName = metaContent(input.html, "og:site_name");
+  const siteName = ogSiteName || metaContent(input.html, "application-name");
   const titleName = decodeHtmlEntities(input.title)
     .split(/\s+[|\u2013\u2014-]\s+/)[0]
     ?.trim();
@@ -475,7 +474,9 @@ export function discoverWebsiteIdentityCandidates(
   const directSignals: WebsiteIdentityCandidate[] = [
     ...anchoredOrganizations,
     ...corroboratedOrganizations,
-    ...(siteName ? [{ name: siteName, evidence: ["og:site_name"] }] : []),
+    ...(siteName
+      ? [{ name: siteName, evidence: [ogSiteName ? "og:site_name" : "application-name"] }]
+      : []),
     ...(!siteName && titleName
       ? [{ name: titleName, evidence: ["Page title on submitted domain"] }]
       : []),
@@ -580,12 +581,8 @@ export function discoverWebsiteContext(
 ): DiscoveredSiteContext {
   const structured = jsonLdObjects(input.html);
   const identities = discoverWebsiteIdentityCandidates(input);
-  const organizationIdentity = identities.find((candidate) =>
-    candidate.evidence.some((evidence) =>
-      evidence.startsWith("Organization structured data"),
-    ),
-  );
-  const organizationName = organizationIdentity?.name || "";
+  const selectedIdentity = identities[0];
+  const identityEvidence = selectedIdentity?.evidence[0];
   let schemaDescription = "";
   const schemaCategories: string[] = [];
   const schemaOfferings: string[] = [];
@@ -637,8 +634,7 @@ export function discoverWebsiteContext(
     decodeHtmlEntities(input.title).split(/\s+[|\u2013\u2014-]\s+/)[0]?.trim() ||
     "";
   const brand =
-    identities[0]?.name ||
-    organizationName ||
+    selectedIdentity?.name ||
     siteName ||
     titleCandidate ||
     hostnameBrand(input.finalUrl);
@@ -725,22 +721,16 @@ export function discoverWebsiteContext(
   return {
     brand: {
       value: brand,
-      confidence: organizationIdentity
+      confidence: identityEvidence?.startsWith("Organization structured data")
         ? 94
-        : siteName
-          ? 88
-          : titleCandidate
-            ? 72
-            : 55,
-      evidence: [
-        organizationIdentity
-          ? organizationIdentity.evidence[0]
-          : siteName
-            ? "og:site_name"
-            : titleCandidate
-              ? "Page title"
-              : "Hostname",
-      ],
+        : identityEvidence === "Unanchored Organization structured data"
+          ? 55
+          : identityEvidence === "og:site_name" || identityEvidence === "application-name"
+            ? 88
+            : identityEvidence === "Page title on submitted domain"
+              ? 72
+              : 55,
+      evidence: [identityEvidence || "No reliable website identity evidence"],
     },
     description: {
       value: description,
