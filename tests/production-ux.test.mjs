@@ -584,7 +584,7 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
     assert.ok(["/api/assistant", "/api/support/tickets", "/api/support/tickets/status"].includes(url));
     const body = JSON.parse(options.body);
     return new Promise((resolve, reject) => pending.push({
-      url, body, question: body.question, referrerPolicy: options.referrerPolicy, signal: options.signal,
+      url, body, question: body.question, referrerPolicy: options.referrerPolicy, redirect: options.redirect, signal: options.signal,
       finishResponse: resolve,
       fail: reject,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
@@ -744,6 +744,7 @@ test("assistant question failures use controlled bilingual messages and permit m
     const cases = [
       (request) => request.finish({ error: "Internal upstream diagnostic" }, 503),
       (request) => request.finish({ error: "Unexpected validation diagnostic" }, 400),
+      (request) => request.fail(new TypeError("Redirect blocked: private destination")),
       (request) => request.finishResponse({ ok: false, json: async () => { throw new Error("Private parser diagnostic"); } }),
       (request) => request.finish({ answered: true, confidence: 90, language }),
     ];
@@ -1394,10 +1395,10 @@ test("assistant sends only the source path and origin-only referrers for private
   assert.doesNotMatch(JSON.stringify(h.pending[1].body), /private-report|private-token/);
   startAssistantTicketCheck(h, reference).finish({ publicId: reference, status: "open", humanReply: null, updatedAt: "2026-12-02 10:00:00" });
   await settleAssistantFetch();
-  assert.deepEqual(h.pending.map(({ url, referrerPolicy }) => [url, referrerPolicy]), [
-    ["/api/assistant", "origin"],
-    ["/api/support/tickets", "origin"],
-    ["/api/support/tickets/status", "origin"],
+  assert.deepEqual(h.pending.map(({ url, referrerPolicy, redirect }) => [url, referrerPolicy, redirect]), [
+    ["/api/assistant", "origin", "error"],
+    ["/api/support/tickets", "origin", "error"],
+    ["/api/support/tickets/status", "origin", "error"],
   ]);
 });
 
