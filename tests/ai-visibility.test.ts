@@ -116,6 +116,36 @@ test("website identity retains legitimate relative and same-host web references"
   }
 });
 
+test("website identity merges invisible-format variants without rewriting display names", () => {
+  for (const format of ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "&#8203;"]) {
+    const name = "North" + format + "star";
+    const candidates = discoverWebsiteIdentityCandidates({
+      html: '<script type="application/ld+json">' + JSON.stringify({
+        "@type": "Organization",
+        name,
+        url: "/about",
+      }) + "</script>",
+      title: "Northstar",
+      finalUrl: "https://northstar.example/",
+    });
+    assert.equal(candidates.length, 1, JSON.stringify(format));
+    assert.equal(candidates[0].name, decodeHtmlEntities(name));
+    assert.ok(candidates[0].evidence.some((value) => value.includes("anchored to")));
+    assert.ok(candidates[0].evidence.includes("Page title on submitted domain"));
+  }
+  const name = "توسعه نرم\u200cافزار";
+  const candidates = discoverWebsiteIdentityCandidates({
+    html: '<script type="application/ld+json">' + JSON.stringify({
+      "@type": "Organization",
+      name,
+      url: "/about",
+    }) + "</script>",
+    title: "توسعه نرم‌افزار",
+    finalUrl: "https://same.example/",
+  });
+  assert.deepEqual(candidates.map((candidate) => candidate.name), [name]);
+});
+
 test("conflicting identities anchored on the submitted website remain ambiguous", () => {
   const html = `<html><head><meta property="og:site_name" content="Second Identity"></head><body>
     <script type="application/ld+json">{"@type":"Organization","name":"First Identity","url":"https://same.example/about"}</script>
