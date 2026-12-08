@@ -84,6 +84,10 @@ export async function POST(request: Request) {
   if (!payload || typeof payload !== "object" || Array.isArray(payload)) {
     return json({ error: "Invalid request body." }, 400);
   }
+  // This public endpoint accepts only a question, not private metadata or model overrides.
+  if (Object.keys(payload).some(key => key !== "question")) {
+    return json({ error: "Invalid request body." }, 400);
+  }
   const question = typeof (payload as { question?: unknown }).question === "string"
     ? (payload as { question: string }).question.trim() : "";
   if (question.length < 2 || question.length > 600) {
