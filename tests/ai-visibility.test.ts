@@ -66,6 +66,56 @@ test("URL identity stays anchored to the submitted domain and similar external n
   assert.equal(discovered.category.value, "Artificial intelligence news");
 });
 
+test("website identity rejects empty, non-web and credential-bearing references", () => {
+  for (const url of [
+    "",
+    "  ",
+    "ftp://same.example/about",
+    "https://user@same.example/about",
+    "https://user:pass@same.example/about",
+  ]) {
+    const organization = {
+      "@type": "Organization",
+      name: "Unrelated Brand",
+      url,
+      sameAs: ["https://external.example/about"],
+    };
+    assert.deepEqual(
+      discoverWebsiteIdentityCandidates({
+        html: `<script type="application/ld+json">${JSON.stringify(organization)}</script>`,
+        title: "Actual Brand",
+        finalUrl: "https://same.example/",
+      }).map((candidate) => candidate.name),
+      ["Actual Brand"],
+      JSON.stringify(url),
+    );
+  }
+});
+
+test("website identity retains legitimate relative and same-host web references", () => {
+  for (const url of [
+    "/about",
+    "#organization",
+    "https://same.example/about",
+    "http://www.same.example/about",
+  ]) {
+    const organization = {
+      "@type": "Organization",
+      name: "Actual Brand",
+      url,
+      sameAs: ["https://external.example/about"],
+    };
+    const candidates = discoverWebsiteIdentityCandidates({
+      html: `<script type="application/ld+json">${JSON.stringify(organization)}</script>`,
+      title: "Actual Brand",
+      finalUrl: "https://same.example/",
+    });
+    assert.equal(candidates.length, 1, url);
+    assert.equal(candidates[0].name, "Actual Brand", url);
+    assert.ok(candidates[0].evidence.some((value) => value.includes("anchored to")), url);
+  }
+});
+
 test("conflicting identities anchored on the submitted website remain ambiguous", () => {
   const html = `<html><head><meta property="og:site_name" content="Second Identity"></head><body>
     <script type="application/ld+json">{"@type":"Organization","name":"First Identity","url":"https://same.example/about"}</script>

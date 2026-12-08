@@ -393,9 +393,18 @@ function identityKey(value: string) {
 }
 
 function sameWebsite(value: unknown, finalUrl: string) {
-  if (typeof value !== "string") return false;
+  if (typeof value !== "string" || !value.trim()) return false;
   try {
-    const candidate = new URL(value, finalUrl).hostname
+    const reference = new URL(value, finalUrl);
+    // Empty references resolve to the page itself; non-web schemes and
+    // credential-bearing URLs are not trustworthy website identity evidence.
+    if (
+      !["http:", "https:"].includes(reference.protocol) ||
+      reference.username ||
+      reference.password
+    )
+      return false;
+    const candidate = reference.hostname
       .toLowerCase()
       .replace(/^www\./, "");
     const submitted = new URL(finalUrl).hostname
