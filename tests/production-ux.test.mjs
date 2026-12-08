@@ -3395,6 +3395,37 @@ test("assistant rejects invalid knowledge responses and ungrounded links before 
 });
 
 
+test("assistant accepts only HTTP 200 for complete knowledge answers and escalation", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = assistantHarness();
+    const question = language === "ar" ? "ما الفرق بين الباقات؟" : "What do the plans include?";
+    const valid = {
+      answered: true, confidence: 90, language,
+      answer: language === "ar" ? "إجابة موثقة" : "Approved answer",
+      sourceUrl: language === "ar" ? "/ar/faq#what-is-recomvia" : "/faq#what-is-recomvia",
+    };
+    const unsupported = { answered: false, confidence: 0, language };
+    for (const status of [201, 202, 206]) {
+      for (const reply of [valid, unsupported]) {
+        const ask = h.ask(question);
+        h.pending.at(-1).finish(reply, status);
+        assert.equal(await ask, null, "unexpected success status cannot supply a knowledge result");
+        const tree = h.render();
+        assert.ok(findAssistantElement(tree, (node) => node.props.role === "alert"));
+        assert.equal(findAssistantElement(tree, (node) => node.props.href === valid.sourceUrl), undefined);
+      }
+    }
+    const ask = h.ask(question);
+    h.pending.at(-1).finish(valid, 200);
+    assert.deepEqual(await ask, valid);
+    assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+    const unanswered = h.ask(question);
+    h.pending.at(-1).finish(unsupported, 200);
+    assert.deepEqual(await unanswered, unsupported);
+  }
+});
+
+
 test("assistant validates created ticket credentials before replacing a private ticket", async () => {
   const previous = { reference: "RCV-ABC-123ABC", accessKey: "a".repeat(36), question: "Previous question", status: "answered", humanReply: "Previous private reply" };
   const h = assistantHarness(JSON.stringify(previous));

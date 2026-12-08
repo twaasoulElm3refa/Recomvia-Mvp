@@ -265,7 +265,8 @@ export function KnowledgeAssistant() {
         })(),
         deadline,
       ]);
-      if (!response.ok || !isKnowledgeResult(data)) throw new Error("Invalid assistant response");
+      // The knowledge endpoint returns a complete answer only with HTTP 200.
+      if (response.status !== 200 || !isKnowledgeResult(data)) throw new Error("Invalid assistant response");
       if (requestId === latestQuestionRequest.current) {
         setResult(data);
         if (!data.answered) {
