@@ -2467,6 +2467,8 @@ function monitoringControlHarness(canMonitor = true, language = "ar") {
     return new Promise((resolve, reject) => pending.push({
       body: JSON.parse(options.body),
       signal: options.signal,
+      redirect: options.redirect,
+      referrerPolicy: options.referrerPolicy,
       finishResponse: resolve,
       reject,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
@@ -2507,6 +2509,36 @@ function monitoringControlHarness(canMonitor = true, language = "ar") {
     },
   };
 }
+
+test("monitoring requests reject redirects and preserve saved state on transport failure", async () => {
+  for (const language of ["ar", "en"]) {
+    for (const [index, action, expectedState] of [[0, "pause", "paused"], [1, "resume", "active"]]) {
+      const h = monitoringControlHarness(true, language);
+      const initialLabel = h.button(index).children;
+      h.button(index).onClick();
+      const request = h.pending[0];
+      assert.equal(request.redirect, "error");
+      assert.equal(request.referrerPolicy, "origin");
+      assert.equal(request.body.action, action);
+      request.reject(new TypeError("Unexpected redirect to private.example"));
+      await settleAssistantFetch();
+      assert.equal(h.pending.length, 1);
+      assert.equal(h.refreshes(), 0);
+      assert.equal(h.button(index).disabled, false);
+      assert.equal(h.button(index).children, initialLabel);
+      const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+      assert.match(alert.props.children, language === "ar" ? /تعذّر تأكيد/ : /Could not confirm/);
+      assert.doesNotMatch(alert.props.children, /private\.example/);
+      h.button(index).onClick();
+      assert.equal(h.pending.length, 2);
+      assert.deepEqual(h.pending[1].body, request.body);
+      h.pending[1].finish({ scheduleId: request.body.scheduleId, state: expectedState, nextRunAt: "2026-11-28 00:00:00", scanStarted: false });
+      await settleAssistantFetch();
+      assert.equal(h.refreshes(), 1);
+      assert.notEqual(h.button(index).children, initialLabel);
+    }
+  }
+});
 
 test("monitoring action accessible names identify the selected project and current action in both languages", async () => {
   for (const language of ["ar", "en"]) {
