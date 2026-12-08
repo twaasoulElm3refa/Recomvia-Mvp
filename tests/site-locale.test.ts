@@ -40,6 +40,9 @@ test("public navigation keeps Arabic readers on canonical Arabic routes without 
   for (const [href, arabic] of [
     ["/", "/ar"],
     ["/#product", "/ar#product"],
+    ["/?source=blog", "/ar?source=blog"],
+    ["/?target=%D8%B9%D9%85%D8%B1&source=faq#product", "/ar?target=%D8%B9%D9%85%D8%B1&source=faq#product"],
+    ["/?next=%2Fdashboard%3Ftab%3Dreports", "/ar?next=%2Fdashboard%3Ftab%3Dreports"],
     ["/pricing", "/ar/pricing"],
     ["/blog/ai-visibility-guide", "/ar/blog/ai-visibility-guide"],
     ["/faq?source=blog#guarantee", "/ar/faq?source=blog#guarantee"],
@@ -49,7 +52,8 @@ test("public navigation keeps Arabic readers on canonical Arabic routes without 
   }
   for (const href of [
     "/dashboard", "/auth/start", "/report", "/fix-center", "/subscriptions",
-    "/ar", "/ar/blog", "/ar#product", "/pricing-preview",
+    "/ar", "/ar/blog", "/ar#product", "/ar?source=blog#product", "/pricing-preview",
+    "/dashboard?source=blog", "/auth/start?next=%2Fdashboard",
     "//untrusted.example/path", "https://untrusted.example/path",
   ]) {
     assert.equal(publicHrefForLocale(href, "ar"), href, href);

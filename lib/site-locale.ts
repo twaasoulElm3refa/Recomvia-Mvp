@@ -35,7 +35,8 @@ export function publicHrefForLocale(href: string, locale: SiteLocale): string {
   if (locale !== "ar" || !href.startsWith("/") || href.startsWith("//") ||
       href === "/ar" || href.startsWith("/ar/") || href.startsWith("/ar#")) return href;
   if (href === "/") return "/ar";
-  if (href.startsWith("/#")) return `/ar${href.slice(1)}`;
+  // Query-only homepage links must keep the Arabic canonical route as well.
+  if (href.startsWith("/#") || href.startsWith("/?")) return `/ar${href.slice(1)}`;
   const root = href.split(/[/?#]/)[1];
   return publicPageRoots.has(root) ? `/ar${href}` : href;
 }
