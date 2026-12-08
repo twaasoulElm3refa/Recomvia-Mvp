@@ -260,6 +260,8 @@ export function KnowledgeAssistant() {
             headers: { "Content-Type": "application/json" },
             // Keep URL parameters out of the Referer without suppressing the POST Origin.
             referrerPolicy: "origin",
+            // Do not forward private POST bodies to a redirected destination.
+            redirect: "error",
             body: JSON.stringify({ question: cleanQuestion }),
             signal: controller.signal,
           });
@@ -395,6 +397,8 @@ export function KnowledgeAssistant() {
             headers: { "Content-Type": "application/json" },
             // Keep URL parameters out of the Referer without suppressing the POST Origin.
             referrerPolicy: "origin",
+            // Do not forward private POST bodies to a redirected destination.
+            redirect: "error",
             body: JSON.stringify({
               name,
               email,
@@ -512,6 +516,8 @@ export function KnowledgeAssistant() {
             headers: { "Content-Type": "application/json" },
             // Keep URL parameters out of the Referer without suppressing the POST Origin.
             referrerPolicy: "origin",
+            // Do not forward private POST bodies to a redirected destination.
+            redirect: "error",
             body: JSON.stringify({ reference: currentTicket.reference, accessKey: currentTicket.accessKey }),
             signal: controller.signal,
           });
