@@ -1591,6 +1591,8 @@ test("assistant escalation localizes safe failures without leaking diagnostics o
       [(r) => r.finish({ error: "Please enter a valid email address." }, 400), arabic ? "يرجى إدخال بريد إلكتروني صالح." : "Please enter a valid email address."],
       [(r) => r.finish({ error: "Question must be between 10 and 2,000 characters." }, 400), arabic ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters."],
       [(r) => r.finish({ error: "private upstream diagnostic" }, 400), fallback],
+      [(r) => r.finish({ error: "Please enter a valid name." }, 408), uncertain],
+      [(r) => r.finishResponse(new Response("private proxy timeout", { status: 408 })), uncertain],
       [(r) => r.finish({ error: "Please enter a valid name." }, 503), uncertain],
       [(r) => r.finishResponse(new Response("private proxy diagnostic", { status: 502 })), uncertain],
       [(r) => r.finishResponse(new Response("private malformed body", { status: 201 })), uncertain],
