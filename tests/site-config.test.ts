@@ -24,3 +24,28 @@ test("canonical origin uses the first valid configured value in priority order",
   assert.equal(normalizedOrigin("http://localhost:3000/path", secondary), "http://localhost:3000");
   assert.equal(normalizedOrigin("bad", "ftp://example.com", undefined), normalizedOrigin(undefined));
 });
+
+test("malformed absolute URL syntax cannot override a valid canonical origin", () => {
+  const fallback = "https://correct.example";
+  for (const invalid of [
+    "https:wrong.example",
+    "https:/wrong.example",
+    "https:///wrong.example",
+    "https:////wrong.example",
+    "https:\\wrong.example",
+    "https://wrong.example\\path",
+    "https://wr\tong.example",
+    "https://wr\nong.example",
+    "https://wr\rong.example",
+  ]) {
+    assert.equal(normalizedOrigin(invalid, fallback), fallback, JSON.stringify(invalid));
+    assert.equal(normalizedOrigin(invalid), normalizedOrigin(undefined), JSON.stringify(invalid));
+  }
+});
+
+test("explicit absolute origins still accept ports, paths and development URLs", () => {
+  assert.equal(normalizedOrigin(" HTTPS://Example.COM:8443/path?x=1#section "), "https://example.com:8443");
+  assert.equal(normalizedOrigin("http://localhost:3000/path"), "http://localhost:3000");
+  assert.equal(normalizedOrigin("http://127.0.0.1:8787"), "http://127.0.0.1:8787");
+  assert.equal(normalizedOrigin("https://[2001:db8::1]:8443/path"), "https://[2001:db8::1]:8443");
+});
