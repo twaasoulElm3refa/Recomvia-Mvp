@@ -180,12 +180,12 @@ export function parseTargetDiscovery(
       raw.kind !== input.kind
     )
       continue;
-    // Provider-generated selectors also enter later measurement prompts. Check
-    // the original and decoded values before trimming or truncation can hide
-    // controls. Reject the candidate rather than silently dropping an alias
-    // that is needed to keep unbranded measurements neutral.
+    // Provider-generated identity text is shown during confirmation and used
+    // in later measurements. Check original and decoded values before trimming
+    // or truncation can hide controls. Reject a misleading candidate instead of
+    // silently changing its identity evidence or dropping a necessary alias.
     const identityFields: unknown[] = [
-      raw.name, raw.category, raw.country,
+      raw.name, raw.description, raw.category, raw.country,
       ...(Array.isArray(raw.aliases) ? raw.aliases : []),
     ];
     if (identityFields.some((value) =>

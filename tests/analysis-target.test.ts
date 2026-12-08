@@ -283,9 +283,25 @@ test("resolution requires citations returned by the API, not invented links in m
   );
 });
 
+test("identity descriptions are checked before truncation and preserve ordinary multilingual text", () => {
+  for (const description of ["A".repeat(451) + "\u202e", "A".repeat(451) + "&#8238;"]) {
+    const provider = response(JSON.stringify({ status: "resolved", candidates: [{ ...candidate(), description }] }));
+    const result = parseTargetDiscovery(provider, input);
+    assert.equal(result.status, "unresolved");
+    assert.deepEqual(result.candidates, []);
+    assert.equal(result.response, provider);
+  }
+  for (const description of ["باحث في الإعلام والاتصال", "Research &amp; development"]) {
+    const provider = response(JSON.stringify({ status: "resolved", candidates: [{ ...candidate(), description }] }));
+    const result = parseTargetDiscovery(provider, input);
+    assert.equal(result.status, "resolved");
+    assert.equal(result.candidates[0].description, description.replace("&amp;", "&"));
+  }
+});
+
 test("provider identity selectors reject raw and escaped controls before measurement", () => {
   for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;"]) {
-    for (const field of ["name", "category", "country", "aliases"]) {
+    for (const field of ["name", "description", "category", "country", "aliases"]) {
       const value = "Ada" + control + " Example";
       const malformed = { ...candidate(), [field]: field === "aliases" ? ["Valid alias", value] : value };
       const provider = response(JSON.stringify({ status: "resolved", candidates: [malformed] }));
