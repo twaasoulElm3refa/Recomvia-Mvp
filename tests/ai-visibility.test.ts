@@ -1892,3 +1892,30 @@ test("description confidence and evidence follow the selected source, not unused
     assert.deepEqual(result.description, { value: expected, confidence, evidence: [evidence] }, html);
   }
 });
+
+test("brand evidence identifies the actual metadata source and discounts unanchored schema", () => {
+  const organization = '<script type="application/ld+json">{"@type":"Organization","name":"Northstar"}</script>';
+  const anchored = '<script type="application/ld+json">{"@type":"Organization","name":"Northstar","url":"/about"}</script>';
+  const application = '<meta name="application-name" content="Northstar">';
+  const og = '<meta property="og:site_name" content="Northstar">';
+  for (const [html, title, value, confidence, evidence] of [
+    [organization, "", "Northstar", 55, "Unanchored Organization structured data"],
+    [anchored, "", "Northstar", 94, "Organization structured data anchored to northstar.example"],
+    [organization + application, "", "Northstar", 94, "Organization structured data corroborated by submitted page"],
+    [organization, "Actual Brand", "Actual Brand", 72, "Page title on submitted domain"],
+    [application, "", "Northstar", 88, "application-name"],
+    [application + og, "", "Northstar", 88, "og:site_name"],
+    ['<meta name="application-name" content="نور">', "", "نور", 88, "application-name"],
+  ] as const) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://northstar.example/",
+      finalUrl: "https://northstar.example/",
+      title,
+      description: "",
+      htmlLang: "en",
+      html,
+      visibleText: "",
+    });
+    assert.deepEqual(result.brand, { value, confidence, evidence: [evidence] }, html);
+  }
+});
