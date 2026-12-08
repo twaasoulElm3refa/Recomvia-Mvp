@@ -90,6 +90,9 @@ export function parseTargetInput(
     throw new Error("invalid_context");
   const context =
     typeof payload.context === "string" ? payload.context.trim() : "";
+  // An explicitly invalid locale must not silently start a measurement in English.
+  if (payload.language !== undefined && payload.language !== "ar" && payload.language !== "en")
+    throw new Error("invalid_language");
   // Recognize a URL only when the entire input resembles one. Names such as Dr. Ali remain names.
   const looksLikeUrl =
     /^[a-z][a-z\d+.-]*:\/\//i.test(rawInput) ||
