@@ -1834,3 +1834,34 @@ test("readiness head boundaries ignore quoted tokens and nested inert examples",
     globalThis.fetch = originalFetch;
   }
 });
+
+test("structured business evidence requires complete visible phrases in English and Arabic", () => {
+  for (const [phrase, visibleText, supported] of [
+    ["Retail analytics", "Preretail analytics", false],
+    ["Retail analytics", "Retail analyticsx", false],
+    ["تصميم داخلي", "وتصميم داخلي", false],
+    ["تصميم داخلي", "تصميم داخليات", false],
+    ["Retail analytics", "RETAIL-analytics", true],
+    ["Retail analytics", "Explore: retail analytics today.", true],
+    ["تصميم داخلي", "اكتشف: تصميم داخلي، الآن", true],
+    ["تصميم داخلي", "تصميم داخلي", true],
+  ] as const) {
+    const structured = [
+      { "@type": "Organization", name: "Northstar", description: phrase, category: phrase },
+      { "@type": "Service", name: phrase },
+    ];
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://northstar.example/",
+      finalUrl: "https://northstar.example/",
+      title: "Northstar",
+      description: "",
+      htmlLang: "en",
+      html: '<script type="application/ld+json">' + JSON.stringify(structured) + "</script>",
+      visibleText,
+    });
+    assert.equal(result.offerings.value.includes(phrase), supported, visibleText);
+    assert.equal(result.category.value, supported ? phrase : "", visibleText);
+    if (supported)
+      assert.equal(result.category.evidence[0], "Visible Organization description corroborated by structured data", visibleText);
+  }
+});

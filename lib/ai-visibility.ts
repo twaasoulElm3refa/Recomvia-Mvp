@@ -539,7 +539,8 @@ function visiblySupports(value: string, visibleText: string) {
       .trim();
   const candidate = normalize(value);
   const visible = normalize(visibleText);
-  return Boolean(candidate && visible.includes(candidate));
+  // Substrings inside longer words are not corroborating visible evidence.
+  return Boolean(candidate && ` ${visible} `.includes(` ${candidate} `));
 }
 
 function explicitCompetitors(text: string, brand: string) {
