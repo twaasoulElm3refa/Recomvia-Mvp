@@ -60,6 +60,9 @@ export function MonitoringControls({
       const response = await Promise.race([fetch("/api/monitoring/control", {
         method: "POST",
         headers: { "Content-Type": "application/json" },
+        // Keep private schedule identifiers on the intended endpoint.
+        redirect: "error",
+        referrerPolicy: "origin",
         body: JSON.stringify({ scheduleId: schedule.id, action }),
         signal: controller.signal,
       }), deadline]);
