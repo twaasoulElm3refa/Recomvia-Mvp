@@ -466,6 +466,26 @@ test("unbranded entity questions reject residual HTML-escaped aliases in the spe
   assert.ok(cleaned.slice(1).every((prompt) => !prompt.question.includes("Omar Example")));
 });
 
+test("invisible format characters cannot conceal a name in unbranded questions", () => {
+  for (const format of ["\u200b", "\u200c", "\u200d", "\u2060", "\ufeff", "&#8203;"]) {
+    const disguised = "Om" + format + "ar Example";
+    for (const limit of [3, 6, 12]) {
+      for (const patch of [
+        { category: "Content strategy " + disguised },
+        { country: disguised + " Region" },
+        { aliases: [disguised], category: "Content strategy Omar-Example" },
+      ]) {
+        const prompts = generateTargetPrompts({ ...target, ...patch }, limit);
+        assert.deepEqual(prompts.map((prompt) => prompt.intent), ["identity"], JSON.stringify(patch));
+      }
+    }
+  }
+  const category = "توسعه نرم\u200cافزار";
+  const prompts = generateTargetPrompts({ ...target, category }, 12);
+  assert.equal(prompts.length, 12);
+  assert.ok(prompts.slice(1).every((prompt) => prompt.question.includes(category)));
+});
+
 test("unbranded questions cannot leak target names through the inferred market", () => {
   for (const country of [
     target.name,
