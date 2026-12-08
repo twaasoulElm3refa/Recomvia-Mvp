@@ -389,7 +389,8 @@ function identityKey(value: string) {
   return decodeHtmlEntities(value)
     .normalize("NFKC")
     .toLocaleLowerCase()
-    .replace(/[\p{P}\p{Z}\p{M}]/gu, "");
+    // Ignore invisible formatting only when comparing identities, not in display names.
+    .replace(/[\p{P}\p{Z}\p{M}\p{Cf}]/gu, "");
 }
 
 function sameWebsite(value: unknown, finalUrl: string) {
