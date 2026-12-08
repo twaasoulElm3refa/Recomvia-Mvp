@@ -3426,6 +3426,39 @@ test("assistant accepts only HTTP 200 for complete knowledge answers and escalat
 });
 
 
+test("assistant rejects unexpected knowledge metadata before display or browser tool return", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = assistantHarness();
+    const question = language === "ar" ? "ما الفرق بين الباقات؟" : "What do the plans include?";
+    const supported = {
+      answered: true, confidence: 90, language,
+      answer: language === "ar" ? "إجابة موثقة" : "Approved answer",
+      sourceUrl: language === "ar" ? "/ar/faq#what-is-recomvia" : "/faq#what-is-recomvia",
+    };
+    const unsupported = { answered: false, confidence: 0, language };
+    for (const reply of [supported, unsupported]) {
+      for (const extra of [
+        { debug: { diagnostic: "private upstream metadata" } },
+        { accessKey: "a".repeat(36) },
+        JSON.parse('{"__proto__":{"unexpected":true}}'),
+      ]) {
+        const ask = h.ask(question);
+        h.pending.at(-1).finish({ ...reply, ...extra });
+        assert.equal(await ask, null, "unexpected fields must not reach the tool host");
+        const tree = h.render();
+        assert.ok(findAssistantElement(tree, (node) => node.props.role === "alert"));
+        assert.equal(findAssistantElement(tree, (node) => node.props.href === supported.sourceUrl), undefined);
+        assert.equal(findAssistantElement(tree, (node) => node.props["aria-label"] === (language === "ar" ? "سؤال الدعم" : "Support question")), undefined);
+      }
+      const ask = h.ask(question);
+      h.pending.at(-1).finish(reply);
+      assert.deepEqual(await ask, reply);
+      assert.equal(findAssistantElement(h.render(), (node) => node.props.role === "alert"), undefined);
+    }
+  }
+});
+
+
 test("assistant validates created ticket credentials before replacing a private ticket", async () => {
   const previous = { reference: "RCV-ABC-123ABC", accessKey: "a".repeat(36), question: "Previous question", status: "answered", humanReply: "Previous private reply" };
   const h = assistantHarness(JSON.stringify(previous));
