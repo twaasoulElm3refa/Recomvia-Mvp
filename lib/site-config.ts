@@ -5,8 +5,12 @@ const DEFAULT_SITE_URL = "https://recomvia-ai-visibility.omarghazi85.chatgpt.sit
 export function normalizedOrigin(...values: (string | undefined)[]) {
   for (const value of values) {
     if (!value) continue;
+    const candidate = value.trim();
+    // URL parsing repairs malformed schemes, slashes and embedded line breaks.
+    // Do not let a repaired typo override a valid lower-priority canonical host.
+    if (!/^https?:\/\/[^/?#\\\s]/i.test(candidate) || /[\\\t\r\n]/.test(value)) continue;
     try {
-      const url = new URL(value);
+      const url = new URL(candidate);
       const localHttp = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
       if ((url.protocol !== "https:" && !localHttp) || url.username || url.password) {
         continue;
