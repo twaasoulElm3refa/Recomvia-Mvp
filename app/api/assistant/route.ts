@@ -93,5 +93,11 @@ export async function POST(request: Request) {
   if (question.length < 2 || question.length > 600) {
     return json({ error: "Question must be between 2 and 600 characters." }, 400);
   }
-  return json(searchKnowledge(question));
+  try {
+    return json(searchKnowledge(question));
+  } catch {
+    // A failed local lookup is not an unanswered question or a successful result.
+    // Never send internal error details or cache the failure.
+    return json({ error: "Knowledge search is temporarily unavailable." }, 503);
+  }
 }
