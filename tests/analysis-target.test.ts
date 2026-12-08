@@ -124,6 +124,19 @@ test("target kind must be an actual allowed string, not a coercible JSON value",
   assert.equal(parseTargetInput({ input: "Valid example", kind: null }).kind, "auto");
 });
 
+test("new analysis accepts supported locales and defaults only when the locale is omitted", async () => {
+  const en = parseTargetInput({ input: "Example topic", kind: "topic", language: "en" });
+  const ar = parseTargetInput({ input: "Example topic", kind: "topic", language: "ar" });
+  assert.equal(en.language, "en");
+  assert.equal(ar.language, "ar");
+  assert.deepEqual(parseTargetInput({ input: "Example topic", kind: "topic" }), en);
+  assert.equal(parseTargetInput({ url: "example.com" }).language, "en");
+  assert.notEqual(await targetCacheKey(en, "model-a", true), await targetCacheKey(ar, "model-a", true));
+  for (const language of [null, "", "fr", "AR", "ar-SA", " en", ["ar"], { locale: "ar" }, true, 1]) {
+    assert.throws(() => parseTargetInput({ input: "Example topic", language }), /invalid_language/);
+  }
+});
+
 test("safe source URLs reject credentials and private hosts without rejecting fc-prefixed public names", () => {
   assert.equal(
     safeSourceUrl("https://fc-example.com"),
