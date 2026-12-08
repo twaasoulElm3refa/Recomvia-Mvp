@@ -347,7 +347,7 @@ function tagTexts(html: string, tagPattern: string) {
 function removeBrandPrefix(value: string, brand: string) {
   const escaped = brand.replace(/[.*+?^${}()|[\]\\]/g, "\\$&");
   return value
-    .replace(new RegExp(`^${escaped}\\s*(?:[-–—|:]\\s*)?`, "iu"), "")
+    .replace(new RegExp(`^${escaped}(?=$|\\s|[-–—|:])\\s*(?:[-–—|:]\\s*)?`, "iu"), "")
     .replace(
       /^(?:we (?:provide|offer|build|help|specialize in)|our (?:company|business) (?:provides|offers)|a |an |the |نقدم|نوفر|نساعد|شركة متخصصة في|منصة متخصصة في)\s+/iu,
       "",
