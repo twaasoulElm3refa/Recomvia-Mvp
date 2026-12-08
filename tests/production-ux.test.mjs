@@ -1998,9 +1998,12 @@ function projectRenameHarness(language = "ar") {
   const fakeFetch = (url, options) => {
     assert.equal(url, "/api/projects/rename");
     assert.equal(options.method, "POST");
-    return new Promise((resolve) => pending.push({
+    return new Promise((resolve, reject) => pending.push({
       body: JSON.parse(options.body),
       signal: options.signal,
+      redirect: options.redirect,
+      referrerPolicy: options.referrerPolicy,
+      fail: reject,
       finishResponse: resolve,
       finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     }));
@@ -2144,6 +2147,36 @@ test("project rename serializes requests and protects the active draft from swit
   assert.equal(h.editor().value, "مشروعي الجديد");
   await submit(event);
   assert.equal(h.pending.length, 1, "old edit callbacks cannot submit after reopening the same project");
+});
+
+test("private project rename rejects redirects, limits referrers and preserves the draft on transport failure", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = projectRenameHarness(language);
+    const draft = language === "ar" ? "مشروع خاص" : "Private project";
+    h.rename().onClick();
+    h.editor().onChange({ target: { value: draft } });
+    const event = { preventDefault() {} };
+    const first = h.form().onSubmit(event);
+    const request = h.pending[0];
+    assert.equal(request.redirect, "error");
+    assert.equal(request.referrerPolicy, "origin");
+    request.fail(new TypeError("Redirect blocked: private destination"));
+    await first;
+    assert.equal(h.pending.length, 1, "no automatic retry");
+    assert.equal(h.refreshes(), 0);
+    assert.equal(h.editor().disabled, false);
+    assert.equal(h.editor().value, draft);
+    const alert = findAssistantElement(h.render(), (node) => node.props.role === "alert");
+    assert.match(alert.props.children, language === "ar" ? /تعذّر حفظ الاسم/ : /Could not save the name/);
+    assert.doesNotMatch(alert.props.children, /private destination/);
+    const retry = h.form().onSubmit(event);
+    assert.equal(h.pending.length, 2);
+    assert.equal(h.pending[1].redirect, "error");
+    assert.equal(h.pending[1].referrerPolicy, "origin");
+    h.pending[1].finish({ projectId: "one", displayName: draft, projectKeyUnchanged: true, quotasReset: false });
+    await retry;
+    assert.equal(h.refreshes(), 1);
+  }
 });
 
 test("project rename preserves a failed draft and accepts an intentional retry", async () => {
