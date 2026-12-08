@@ -939,7 +939,7 @@ function contactHarness({ locale = "ar", storageFails = () => false, dispatchFai
     assert.equal(url, "/api/support/tickets");
     assert.equal(options.method, "POST");
     return new Promise((resolve, reject) => pending.push({
-      body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy, signal: options.signal,
+      body: JSON.parse(options.body), referrerPolicy: options.referrerPolicy, redirect: options.redirect, signal: options.signal,
       finishResponse: resolve,
       finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
       finishRaw: (body, status) => resolve(new Response(body, { status })),
@@ -1407,10 +1407,34 @@ test("contact submissions preserve their canonical language source with an origi
     const h = contactHarness({ locale });
     const submitted = h.render().props.onSubmit({ preventDefault() {} });
     assert.equal(h.pending[0].referrerPolicy, "origin");
+    assert.equal(h.pending[0].redirect, "error");
     assert.equal(h.pending[0].body.pageUrl, locale === "ar" ? "/ar/contact" : "/contact");
     assert.equal(h.pending[0].body.question, "[Product & sales] A valid support message");
     h.pending[0].finish({ reference: "RCV-PRIVATE-ABCDEF", accessKey: "a".repeat(36), status: "open" });
     await submitted;
+    assert.equal(h.stored.length, 1);
+  }
+});
+
+test("contact form rejects redirected private submissions without automatic retry", async () => {
+  for (const locale of ["ar", "en"]) {
+    const h = contactHarness({ locale });
+    const event = { preventDefault() {} };
+    const submitted = h.render().props.onSubmit(event);
+    assert.equal(h.pending[0].redirect, "error");
+    h.pending[0].fail(new TypeError("Unexpected redirect to private.example"));
+    await submitted;
+    assert.equal(h.pending.length, 1);
+    assert.equal(h.stored.length, 0);
+    assert.ok(h.writes.includes(locale === "ar"
+      ? "تعذر تأكيد وصول رسالتك، وقد تكون أُرسلت بالفعل. يرجى التحقق قبل إرسالها مرة أخرى."
+      : "We could not confirm whether your message was received. It may already have been sent. Check before sending it again."));
+    assert.doesNotMatch(JSON.stringify(h.writes), /private\.example/);
+    const retry = h.render().props.onSubmit(event);
+    assert.equal(h.pending.length, 2);
+    assert.deepEqual(h.pending[1].body, h.pending[0].body);
+    h.pending[1].finish({ reference: "RCV-RETRY-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+    await retry;
     assert.equal(h.stored.length, 1);
   }
 });
