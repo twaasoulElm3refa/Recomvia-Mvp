@@ -400,7 +400,8 @@ export function KnowledgeAssistant() {
             signal: controller.signal,
           });
           controller.signal.throwIfAborted();
-          if (response.status >= 400 && response.status < 500) failureMessage = rejectedMessage;
+          // A gateway 408 can follow a committed ticket; retain uncertain confirmation guidance.
+          if (response.status >= 400 && response.status < 500 && response.status !== 408) failureMessage = rejectedMessage;
           const data = response.status === 429 ? null :
             (await response.json()) as { reference?: unknown; accessKey?: unknown; status?: unknown; error?: unknown } | null;
           return { response, data };
