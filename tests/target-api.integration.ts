@@ -122,6 +122,28 @@ test("authenticated API: entity discovery, topic mode, isolation, confirmation, 
         db.close();
       }
     });
+    await t.test("invalid explicit scan languages cannot start measurements or consume quota", async () => {
+      const db = createFixture();
+      calls = 0;
+      try {
+        for (const language of [null, "", "fr", "AR", "ar-SA", " en", ["ar"], { locale: "ar" }, true, 1]) {
+          for (const input of ["Ada Example", "موضوع عربي"]) {
+            const res = await POST(request({ input, kind: "topic", language }));
+            assert.equal(res.status, 400, JSON.stringify(language));
+            assert.deepEqual(await res.json(), {
+              code: "invalid_input", error: "Enter a public URL, name, brand or topic.",
+            });
+            assert.equal(res.headers.get("Cache-Control"), "no-store");
+            assert.equal(res.headers.get("X-Content-Type-Options"), "nosniff");
+          }
+        }
+        assert.equal(calls, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM scans").get()?.n, 0);
+        assert.equal(db.prepare("SELECT COUNT(*) n FROM cost_ledger").get()?.n, 0);
+      } finally {
+        db.close();
+      }
+    });
     await t.test("invisible control characters in target or clarification cannot consume quota", async () => {
       const db = createFixture();
       calls = 0;
