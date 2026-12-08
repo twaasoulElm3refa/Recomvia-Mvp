@@ -106,6 +106,8 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
             headers: { "Content-Type": "application/json" },
             // Keep query parameters out of the Referer while retaining the POST Origin.
             referrerPolicy: "origin",
+            // Never forward personal contact details through an unexpected redirect.
+            redirect: "error",
             body: JSON.stringify({ name, email, question, pageUrl: locale === "ar" ? "/ar/contact" : "/contact", companyWebsite }),
             signal: controller.signal,
           });
