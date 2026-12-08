@@ -8,11 +8,13 @@ const compiled = ts.transpileModule(source, {
   compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022 },
 }).outputText;
 let searched = [];
+let lookupFailure = null;
 const loaded = { exports: {} };
 new Function("require", "module", "exports", compiled)((specifier) => {
   if (specifier === "@/lib/knowledge-base") return {
     searchKnowledge: (question) => {
       searched.push(question);
+      if (lookupFailure) throw lookupFailure;
       return { answered: true, answer: "Approved knowledge only", confidence: 100 };
     },
   };
@@ -323,4 +325,27 @@ test("assistant rejects unexpected request fields without forwarding private met
     assert.equal((await response.json()).answered, true);
   }
   assert.deepEqual(searched, ["What does Essential include?", "ما هي باقات Recomvia؟"]);
+});
+
+test("assistant returns a generic non-cacheable failure and recovers after a local lookup error", async () => {
+  searched = [];
+  for (const question of ["What does Essential include?", "ما هي باقات Recomvia؟"]) {
+    lookupFailure = new Error("private knowledge index diagnostics");
+    try {
+      const response = await POST(request(JSON.stringify({ question })));
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { error: "Knowledge search is temporarily unavailable." });
+    } finally {
+      lookupFailure = null;
+    }
+    const recovered = await POST(request(JSON.stringify({ question })));
+    assert.equal(recovered.status, 200);
+    assert.equal((await recovered.json()).answered, true);
+  }
+  assert.deepEqual(searched, [
+    "What does Essential include?", "What does Essential include?",
+    "ما هي باقات Recomvia؟", "ما هي باقات Recomvia؟",
+  ]);
 });
