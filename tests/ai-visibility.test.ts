@@ -160,6 +160,29 @@ test("conflicting identities anchored on the submitted website remain ambiguous"
   );
 });
 
+
+test("business phrases preserve words sharing a brand prefix and remove only standalone brand prefixes", () => {
+  for (const [brand, heading, expected] of [
+    ["AI", "Air conditioning maintenance", "Air conditioning maintenance"],
+    ["نور", "نورانية للتصميم الداخلي", "نورانية للتصميم الداخلي"],
+    ["Northstar", "Northstar: Retail analytics", "Retail analytics"],
+    ["Northstar", "Northstar Retail analytics", "Retail analytics"],
+    ["A+B", "A+B — Retail analytics", "Retail analytics"],
+  ]) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://example.com/",
+      finalUrl: "https://example.com/",
+      title: brand,
+      description: "",
+      htmlLang: "en",
+      html: `<h1>${heading}</h1>`,
+      visibleText: heading,
+    });
+    assert.equal(result.category.value, expected, heading);
+    assert.equal(result.category.evidence[0], "Homepage H1", heading);
+  }
+});
+
 test("visible business content outranks SearchAction and other structured-data vocabulary", () => {
   const html = `<html lang="en"><head>
     <title>Northstar | Retail analytics for modern stores</title>
