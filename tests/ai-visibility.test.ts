@@ -1919,3 +1919,47 @@ test("brand evidence identifies the actual metadata source and discounts unancho
     assert.deepEqual(result.brand, { value, confidence, evidence: [evidence] }, html);
   }
 });
+
+test("discovered website languages exclude fallback markers and normalize locale tags", () => {
+  const alternates = [
+    '<link rel="alternate" hreflang="x-default" href="/">',
+    '<link rel="alternate" hreflang="X-DEFAULT" href="/">',
+    '<link rel="alternate" hreflang="AR-sa" href="/ar">',
+    '<link rel="alternate" hreflang="ar-EG" href="/ar-eg">',
+    '<link rel="alternate" hreflang="EN-gb" href="/en">',
+    '<link rel="alternate" hreflang="zh-Hant-TW" href="/zh">',
+    '<link rel="alternate" hreflang="en_US" href="/invalid">',
+    '<link rel="alternate" hreflang="en--GB" href="/invalid">',
+    '<link rel="alternate" hreflang="und" href="/unknown">',
+  ].join("");
+  const result = discoverWebsiteContext({
+    sourceUrl: "https://northstar.example/",
+    finalUrl: "https://northstar.example/",
+    title: "Northstar",
+    description: "",
+    htmlLang: " AR-SA ",
+    html: alternates,
+    visibleText: "",
+  });
+  assert.deepEqual(result.languages.value, ["ar", "en", "zh"]);
+  assert.equal(result.languages.confidence, 92);
+});
+
+test("invalid or nonspecific declared languages use visible-script detection", () => {
+  for (const htmlLang of ["", "x-default", "und", "mul", "zxx", "en_US", "en--GB"]) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://northstar.example/",
+      finalUrl: "https://northstar.example/",
+      title: "نور",
+      description: "",
+      htmlLang,
+      html: '<link rel="alternate" hreflang="x-default" href="/">',
+      visibleText: "خدمات التحليل التجاري",
+    });
+    assert.deepEqual(result.languages, {
+      value: ["ar"],
+      confidence: 58,
+      evidence: ["Visible-script detection and hreflang"],
+    }, htmlLang);
+  }
+});

@@ -132,6 +132,15 @@ function unique(values: string[]) {
     });
 }
 
+// Extract a usable primary language, not an hreflang fallback or unknown marker.
+function primaryWebsiteLanguage(value: string): string {
+  const tag = value.trim().toLowerCase();
+  if (!/^(?:[a-z]{2,3}|[a-z]{5,8})(?:-[a-z0-9]{1,8})*$/.test(tag))
+    return "";
+  const primary = tag.split("-")[0];
+  return ["und", "mul", "zxx"].includes(primary) ? "" : primary;
+}
+
 function clip(value: string, length = 260) {
   return value.length > length ? `${value.slice(0, length - 1)}…` : value;
 }
@@ -656,16 +665,17 @@ export function discoverWebsiteContext(
     !input.description && !visibleDescription && Boolean(schemaDescription);
   const alternateLanguages = [
     ...input.html.matchAll(/hreflang\s*=\s*["']([^"']+)["']/gi),
-  ].map((match) => match[1].split("-")[0]);
+  ].map((match) => primaryWebsiteLanguage(match[1]));
+  const declaredLanguage = primaryWebsiteLanguage(input.htmlLang);
   const primaryLanguage =
-    input.htmlLang.split("-")[0] ||
+    declaredLanguage ||
     ((input.visibleText.match(/[\u0600-\u06ff]/g)?.length || 0) >
     input.visibleText.length * 0.12
       ? "ar"
       : "en");
   const languages = unique([
     primaryLanguage,
-    ...alternateLanguages.filter((value) => value !== "x-default"),
+    ...alternateLanguages.filter(Boolean),
   ]);
   const inferredCountry = countryFromUrl(input.finalUrl);
   const markets = unique([
@@ -765,9 +775,9 @@ export function discoverWebsiteContext(
     },
     languages: {
       value: languages,
-      confidence: input.htmlLang ? 92 : 58,
+      confidence: declaredLanguage ? 92 : 58,
       evidence: [
-        input.htmlLang
+        declaredLanguage
           ? "HTML lang and hreflang"
           : "Visible-script detection and hreflang",
       ],
