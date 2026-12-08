@@ -3,8 +3,12 @@ export type SiteLocale = "en" | "ar";
 export const SITE_LOCALE_STORAGE_KEY = "recomvia-site-locale";
 export const SITE_LOCALE_EVENT = "recomvia:locale-change";
 
+// Keep an explicit choice for this document if persistent storage rejects it.
+let unpersistedLocale: SiteLocale | undefined;
+
 export function readStoredSiteLocale(fallback: SiteLocale = "en"): SiteLocale {
   if (typeof window === "undefined") return fallback;
+  if (unpersistedLocale !== undefined) return unpersistedLocale;
   try {
     const value = window.localStorage.getItem(SITE_LOCALE_STORAGE_KEY);
     return value === "ar" || value === "en" ? value : fallback;
@@ -17,8 +21,10 @@ export function storeSiteLocale(locale: SiteLocale) {
   if (typeof window === "undefined") return;
   try {
     window.localStorage.setItem(SITE_LOCALE_STORAGE_KEY, locale);
+    unpersistedLocale = undefined;
   } catch {
-    // The interface still switches when storage is unavailable.
+    // Subscribers must see the new choice even if storage is blocked or stale.
+    unpersistedLocale = locale;
   }
   window.dispatchEvent(new CustomEvent<SiteLocale>(SITE_LOCALE_EVENT, { detail: locale }));
 }
