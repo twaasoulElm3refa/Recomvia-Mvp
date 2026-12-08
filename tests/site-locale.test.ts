@@ -81,3 +81,50 @@ test("public shell preserves canonical homepage language and switches by URL", (
     assert.equal(pageDisplayLocale(pathname, preference), expected, pathname);
   }
 });
+
+test("language choices remain observable when browser storage cannot be written", () => {
+  let stored = "en";
+  let blocked = true;
+  let readBlocked = false;
+  const observed: string[] = [];
+  Object.defineProperty(globalThis, "window", { configurable: true, value: {
+    localStorage: {
+      getItem: () => { if (readBlocked) throw new Error("Storage blocked"); return stored; },
+      setItem: (_key: string, value: string) => {
+        if (blocked) throw new Error("Storage blocked");
+        stored = value;
+      },
+    },
+    dispatchEvent: (event: Event) => {
+      assert.equal(event.type, SITE_LOCALE_EVENT);
+      observed.push(readStoredSiteLocale());
+      return true;
+    },
+  } });
+  try {
+    assert.equal(readStoredSiteLocale(), "en");
+    storeSiteLocale("ar");
+    assert.equal(stored, "en", "a stale persisted value must not undo the choice");
+    assert.equal(readStoredSiteLocale(), "ar");
+    readBlocked = true;
+    storeSiteLocale("en");
+    assert.equal(readStoredSiteLocale("ar"), "en");
+    storeSiteLocale("ar");
+    assert.equal(readStoredSiteLocale(), "ar");
+    assert.equal(pageDisplayLocale("/", readStoredSiteLocale()), "en");
+    assert.equal(pageDisplayLocale("/dashboard", readStoredSiteLocale()), "ar");
+    blocked = false;
+    readBlocked = false;
+    storeSiteLocale("ar");
+    assert.equal(stored, "ar");
+    stored = "en";
+    assert.equal(readStoredSiteLocale(), "en", "a successful write restores cross-tab storage reads");
+    assert.deepEqual(observed, ["ar", "en", "ar", "ar"]);
+  } finally {
+    blocked = false;
+    readBlocked = false;
+    storeSiteLocale("en");
+    Reflect.deleteProperty(globalThis, "window");
+  }
+  assert.equal(readStoredSiteLocale("ar"), "ar", "server rendering retains its own fallback");
+});
