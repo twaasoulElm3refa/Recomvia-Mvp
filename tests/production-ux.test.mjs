@@ -4620,7 +4620,7 @@ test("staff reply never displays untrusted HTTP or transport diagnostics and ret
     [400, "Check the reply and try again. Your draft has been retained."],
     [403, "The ticket or staff access could not be verified. Your draft has been retained."],
     [404, "The ticket or staff access could not be verified. Your draft has been retained."],
-    [408, "The request timed out. Your draft has been retained."],
+    [408, "Reply could not be confirmed. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying."],
     [413, "Reply is too large to send. Please shorten it."],
     [429, "Reply could not be saved. Your draft has been retained."],
     [500, "Reply could not be confirmed. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying."],
@@ -4643,6 +4643,7 @@ test("staff reply never displays untrusted HTTP or transport diagnostics and ret
   }
   const fallback = "Reply could not be confirmed. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying.";
   for (const fail of [
+    (request) => request.raw("<html>private proxy timeout</html>", 408),
     (request) => request.raw("<html>private proxy diagnostic</html>", 502),
     (request) => request.raw("private malformed JSON", 200),
     (request) => request.fail(new Error("private transport diagnostic")),
@@ -4656,7 +4657,7 @@ test("staff reply never displays untrusted HTTP or transport diagnostics and ret
   h.publish().onClick();
   h.pending.at(-1).finish({ ok: true, status: "answered", ticketId: 2 });
   await settleAssistantFetch();
-  verify(fallback, cases.length + 4);
+  verify(fallback, cases.length + 5);
   h.publish().onClick();
   assert.deepEqual(h.pending.at(-1).body, { reply: draft });
   h.pending.at(-1).finish({ ok: true, status: "answered", ticketId: 1 });

@@ -75,12 +75,12 @@ const uncertainReplyMessage = "Reply could not be confirmed. Your draft has been
 
 // Use only controlled messages: a proxy or transport error may contain private diagnostics.
 function replyFailureMessage(status: number): string {
-  if (status >= 500) return uncertainReplyMessage;
+  // A proxy timeout may arrive after the reply was saved, even with HTTP 408.
+  if (status === 408 || status >= 500) return uncertainReplyMessage;
   switch (status) {
     case 400: return "Check the reply and try again. Your draft has been retained.";
     case 403:
     case 404: return "The ticket or staff access could not be verified. Your draft has been retained.";
-    case 408: return "The request timed out. Your draft has been retained.";
     case 413: return "Reply is too large to send. Please shorten it.";
     default: return "Reply could not be saved. Your draft has been retained.";
   }
