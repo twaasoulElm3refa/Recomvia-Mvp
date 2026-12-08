@@ -42,6 +42,10 @@ type KnowledgeResult = {
 function isKnowledgeResult(value: unknown): value is KnowledgeResult {
   if (!value || typeof value !== "object" || Array.isArray(value)) return false;
   const data = value as Record<string, unknown>;
+  // The browser tool returns this object directly to its host. Reject extra
+  // fields rather than forwarding unexpected diagnostics or private metadata.
+  const allowedKeys = ["answered", "answer", "title", "sourceUrl", "sourceLabel", "confidence", "language", "suggestedQuestion"];
+  if (Object.keys(data).some(key => !allowedKeys.includes(key))) return false;
   if (typeof data.answered !== "boolean" ||
       (data.language !== "ar" && data.language !== "en") ||
       typeof data.confidence !== "number" || !Number.isFinite(data.confidence) ||
