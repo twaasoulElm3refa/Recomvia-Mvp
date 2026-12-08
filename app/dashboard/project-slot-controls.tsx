@@ -84,6 +84,9 @@ export function ProjectSlotControls({
         const response = await fetch("/api/projects/rename", {
           method: "POST",
           headers: { "Content-Type": "application/json" },
+          // Keep private project data on the intended endpoint and omit the page path from referrers.
+          redirect: "error",
+          referrerPolicy: "origin",
           signal: controller.signal,
           body: JSON.stringify({
             projectId: project.id, expectedName: editing.expectedName, displayName: requestedName,
