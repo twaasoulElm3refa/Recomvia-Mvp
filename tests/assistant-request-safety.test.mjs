@@ -297,3 +297,30 @@ test("assistant ignores failed header-rejection cleanup and accepts later valid 
   assert.equal((await POST(request(JSON.stringify({ question })))).status, 200);
   assert.deepEqual(searched, [question]);
 });
+
+test("assistant rejects unexpected request fields without forwarding private metadata", async () => {
+  searched = [];
+  for (const question of ["What does Essential include?", "ما هي باقات Recomvia؟"]) {
+    for (const extra of [
+      { accessKey: "private-test-key" },
+      { metadata: { email: "example@example.invalid" } },
+      { model: "unexpected-model" },
+      { plan: "Pro" },
+      JSON.parse('{"__proto__":{"question":"injected"}}'),
+      { constructor: "unexpected" },
+    ]) {
+      const response = await POST(request(JSON.stringify({ question, ...extra })));
+      assert.equal(response.status, 400);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { error: "Invalid request body." });
+      assert.deepEqual(searched, []);
+    }
+  }
+  for (const question of ["What does Essential include?", "ما هي باقات Recomvia؟"]) {
+    const response = await POST(request(JSON.stringify({ question })));
+    assert.equal(response.status, 200);
+    assert.equal((await response.json()).answered, true);
+  }
+  assert.deepEqual(searched, ["What does Essential include?", "ما هي باقات Recomvia؟"]);
+});
