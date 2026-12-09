@@ -3916,7 +3916,14 @@ test("staff inbox strips legacy URL secrets before serializing client props", as
     ["/\\example.invalid", ""],
     ["https://example.invalid/?token=private-token", ""],
   ];
-  const rows = inputs.map(([pageUrl], index) => ({ id: index + 1, pageUrl, question: "A valid question" }));
+  const rows = inputs.map(([pageUrl], index) => ({
+    id: index + 1, publicId: "RCV-TEST-" + index,
+    requesterName: "اسم العميل", requesterEmail: "customer@example.test",
+    question: "A valid question", pageUrl, status: "open", humanReply: null,
+    createdAt: "2026-12-01 10:00:00", updatedAt: "2026-12-01 10:00:00", answeredAt: null,
+    accessKeyHash: "secret-hash", authenticatedUserId: "internal-user",
+    answeredBy: "internal-staff", futureStorageField: { secret: "future-secret" },
+  }));
   const { default: InboxPage } = load("app/support/inbox/page.tsx", {
     "cloudflare:workers": { env: { RECOMVIA_ADMIN_USER_ID: "staff" } },
     "next/navigation": { notFound: () => { throw new Error("not_found"); } },
@@ -3930,7 +3937,13 @@ test("staff inbox strips legacy URL secrets before serializing client props", as
   const props = element.props.children.props.children[1].props.initialTickets;
   assert.deepEqual(props.map((row) => row.pageUrl), inputs.map(([, expected]) => expected));
   assert.doesNotMatch(JSON.stringify(props), /private-token|private-fragment|private-email|example\.invalid/);
-  assert.deepEqual(props.map((row) => row.question), rows.map((row) => row.question));
+  assert.deepEqual(props, rows.map((row, index) => ({
+    id: row.id, publicId: row.publicId, requesterName: row.requesterName,
+    requesterEmail: row.requesterEmail, question: row.question,
+    pageUrl: inputs[index][1], status: row.status, humanReply: row.humanReply,
+    createdAt: row.createdAt, updatedAt: row.updatedAt, answeredAt: row.answeredAt,
+  })));
+  assert.doesNotMatch(JSON.stringify(props), /secret-hash|internal-user|internal-staff|future-secret/);
   assert.deepEqual(rows.map((row) => row.pageUrl), inputs.map(([original]) => original));
 });
 
