@@ -586,3 +586,30 @@ test("duplicate and stale completions cannot reset a newer monitoring schedule",
     sqlite.close();
   }
 });
+
+test("late outcomes cannot overwrite the future slot chosen by customer resume", async () => {
+  for (const [status, pause] of [["monitor_failed", false], ["subscription_required", true], ["completed", false]] as const) {
+    const { sqlite } = await seed();
+    try {
+      const job = await claimMonitoringJob();
+      assert.ok(job);
+      assert.equal((await POST(request("pause"))).status, 200);
+      assert.equal((await POST(request("resume"))).status, 200);
+      const snapshot = () => ({ ...sqlite.prepare(
+        "SELECT state, next_run_at, last_status, lease_token, lease_until FROM monitoring_schedules WHERE id=?",
+      ).get(id) });
+      const before = snapshot();
+      assert.equal(before.state, "active");
+      assert.equal(before.lease_token, job.leaseToken);
+      assert.ok(Date.parse(String(before.next_run_at).replace(" ", "T") + "Z") > Date.now());
+      await releaseMonitoringJob(job, status, pause);
+      assert.deepEqual(snapshot(), { ...before, lease_token: null, lease_until: null }, status);
+      assert.equal(await claimMonitoringJob(), null);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM audit_logs").get()?.n, 2);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM scans").get()?.n, 0);
+      assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+    } finally {
+      sqlite.close();
+    }
+  }
+});
