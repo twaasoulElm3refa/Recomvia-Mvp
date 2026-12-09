@@ -21,6 +21,7 @@ let entitlementFailure = false;
 let reportReads = [];
 let offlineScan = false;
 let failureWriteError = null;
+let failureWriteChanged = true;
 const scanReservations = [];
 const failureWrites = [];
 let crawlCalls = 0;
@@ -51,9 +52,10 @@ new Function("require", "module", "exports", compiled)((specifier) => {
       scanReservations.push(input);
       return "test_scan";
     },
-    failScan: async (workspace, id, message) => {
-      failureWrites.push([workspace, id, message]);
+    failScan: async (workspace, id, message, expectedStatus) => {
+      failureWrites.push([workspace, id, message, expectedStatus]);
       if (failureWriteError) throw failureWriteError;
+      return failureWriteChanged;
     },
     getReportForUser: async (userId, scanId) => {
       reportReads.push([userId, scanId]);
@@ -571,10 +573,16 @@ test("scan failure status write outages return private 503 without retrying rese
       before.map((count) => count + 1));
     assert.deepEqual(failureWrites.at(-1), [
       { userId: "customer-1", organizationId: "org_customer-1" },
-      "test_scan", "Analysis did not complete. Please retry later.",
+      "test_scan", "Analysis did not complete. Please retry later.", "running",
     ]);
 
     failureWriteError = null;
+    failureWriteChanged = false;
+    await assertUnavailable(await POST(request()));
+    assert.deepEqual([scanReservations.length, failureWrites.length, crawlCalls],
+      before.map((count) => count + 2));
+
+    failureWriteChanged = true;
     const response = await POST(request());
     assert.equal(response.status, 422);
     assert.equal(response.headers.get("Cache-Control"), "no-store");
@@ -583,11 +591,12 @@ test("scan failure status write outages return private 503 without retrying rese
       code: "scan_failed", error: "Analysis could not be completed.", scanId: "test_scan",
     });
     assert.deepEqual([scanReservations.length, failureWrites.length, crawlCalls],
-      before.map((count) => count + 2));
+      before.map((count) => count + 3));
   } finally {
     workspaceFailure = true;
     offlineScan = false;
     failureWriteError = null;
+    failureWriteChanged = true;
   }
 });
 
