@@ -844,7 +844,7 @@ export async function storeDiscovery(
       : discovery.status === "unresolved"
         ? "needs_clarification"
         : "running";
-  await database().batch([
+  const [updated] = await database().batch([
     database()
       .prepare(
         `UPDATE scans SET discovery_json = ?, status = ? WHERE id = ? AND organization_id = ?`,
@@ -861,7 +861,8 @@ export async function storeDiscovery(
             .prepare(
               `INSERT INTO cost_ledger
       (id, organization_id, scan_id, category, provider, units, cost_micros, metadata_json)
-      VALUES (?, ?, ?, 'entity_discovery', ?, ?, ?, ?)`,
+      SELECT ?, ?, ?, 'entity_discovery', ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ?)`,
             )
             .bind(
               createId("cost"),
@@ -884,10 +885,13 @@ export async function storeDiscovery(
                 errorCode: run.error?.code ?? null,
                 latencyMs: run.durationMs,
               }),
+              scanId,
+              workspace.organizationId,
             ),
         ]
       : []),
   ]);
+  if (updated.meta.changes !== 1) throw new Error("scan_discovery_unavailable");
 }
 
 export async function claimIdentityChoice(
