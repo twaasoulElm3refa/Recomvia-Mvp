@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
+import { createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -642,6 +642,55 @@ test("scan reads never expose site or target metadata from another organization"
     assert.equal((await getScanForUser(userA.userId, "own-scan"))?.displayName, "Own site");
     assert.equal((await listDashboardScansForUser(userA.userId))[0]?.displayName, "Own site");
     assert.equal((await listDashboardScansForUser(userA.userId))[0]?.target, null);
+  } finally {
+    db.close();
+  }
+});
+
+test("scan reservation rejects missing and foreign sites before consuming slots or quota", async () => {
+  const db = createFixture(true);
+  try {
+    const input = {
+      workspace: { ...userA, organizationId: "org-target-test-a" },
+      sourceUrl: "https://own.example.test",
+      language: "en",
+      country: "Global",
+      cacheKey: "reservation-test",
+      methodologyVersion: "readiness-v0.1",
+      scanKind: "website",
+    };
+    for (const siteId of ["legacy-site", "missing-site"]) {
+      await assert.rejects(createRunningScan({ ...input, siteId }), /scan_site_unavailable/);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM subscription_projects WHERE organization_id=?").get(input.workspace.organizationId)?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scans WHERE organization_id=?").get(input.workspace.organizationId)?.n, 0);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM scans WHERE id='legacy-scan'").get()?.n, 1);
+
+    db.exec("INSERT INTO sites (id,organization_id,host,normalized_url,display_name) VALUES ('own-site','org-target-test-a','own.example.test','https://own.example.test','Own site')");
+    const id = await createRunningScan({ ...input, siteId: "own-site" });
+    assert.equal(db.prepare("SELECT site_id FROM scans WHERE id=?").get(id)?.site_id, "own-site");
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM subscription_projects WHERE organization_id=?").get(input.workspace.organizationId)?.n, 1);
+  } finally {
+    db.close();
+  }
+});
+
+test("scan reservation still permits an intentionally site-less analysis", async () => {
+  const db = createFixture();
+  try {
+    const id = await createRunningScan({
+      workspace: { ...userA, organizationId: "org-target-test-a" },
+      siteId: null,
+      sourceUrl: "Ada Example",
+      language: "en",
+      country: "Global",
+      cacheKey: "site-less-reservation-test",
+      methodologyVersion: "readiness-v0.1",
+      scanKind: "entity",
+    });
+    const row = db.prepare("SELECT site_id FROM scans WHERE id=?").get(id);
+    assert.ok(row);
+    assert.equal(row.site_id, null);
   } finally {
     db.close();
   }
