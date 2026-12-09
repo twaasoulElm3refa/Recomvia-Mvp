@@ -1208,16 +1208,19 @@ export async function failScan(
   workspace: Workspace,
   scanId: string,
   message: string,
+  expectedStatus: "running" | "awaiting_identity" | "needs_clarification" = "running",
 ) {
-  await database()
+  // A stale failure must not overwrite a paused scan or its original failure.
+  const result = await database()
     .prepare(
       `
     UPDATE scans SET status = 'failed', error_message = ?, completed_at = CURRENT_TIMESTAMP
-    WHERE id = ? AND organization_id = ? AND status <> 'completed'
+    WHERE id = ? AND organization_id = ? AND status = ?
   `,
     )
-    .bind(message.slice(0, 500), scanId, workspace.organizationId)
+    .bind(message.slice(0, 500), scanId, workspace.organizationId, expectedStatus)
     .run();
+  return result.meta.changes === 1;
 }
 
 export async function getScanForUser(userId: string, scanId: string) {
