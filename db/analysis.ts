@@ -59,14 +59,18 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
 
 export async function scheduleMonitoring(workspace: Workspace, scanId: string, input: TargetInput, target: AnalysisTarget, policy: AnalysisPolicy) {
   if (!policy.monitoringDays) return;
-  await db().prepare(`INSERT INTO monitoring_schedules
+  // Only a completed measurement for this workspace and project can schedule another one.
+  const projectKey = analysisProjectKey(input);
+  const result = await db().prepare(`INSERT INTO monitoring_schedules
     (id,organization_id,user_id,project_key,input_json,target_json,last_scan_id,next_run_at)
-    VALUES (?,?,?,?,?,?,?,datetime('now',?))
+    SELECT ?,?,?,?,?,?,?,datetime('now',?) FROM scans
+    WHERE id=? AND organization_id=? AND project_key=? AND status='completed'
     ON CONFLICT(organization_id,project_key) DO UPDATE SET input_json=excluded.input_json, target_json=excluded.target_json,
       last_scan_id=excluded.last_scan_id, next_run_at=excluded.next_run_at,
       state=CASE WHEN monitoring_schedules.state='paused' THEN 'paused' ELSE 'active' END,
       last_status='completed', updated_at=CURRENT_TIMESTAMP`)
-    .bind(createId("monitor"), workspace.organizationId, workspace.userId, analysisProjectKey(input), JSON.stringify(input), JSON.stringify(target), scanId, `+${policy.monitoringDays} days`).run();
+    .bind(createId("monitor"), workspace.organizationId, workspace.userId, projectKey, JSON.stringify(input), JSON.stringify(target), scanId, `+${policy.monitoringDays} days`, scanId, workspace.organizationId, projectKey).run();
+  if (result.meta.changes !== 1) throw new Error("monitoring_scan_unavailable");
 }
 export type MonitoringJob = { id: string; organizationId: string; userId: string; email: string; displayName: string; inputJson: string; targetJson: string; projectKey: string; lastScanId: string | null; leaseToken: string };
 // Match the workspace guard: a legacy owner membership is only valid if
