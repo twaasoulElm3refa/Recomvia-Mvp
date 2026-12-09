@@ -2,7 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { attachAnalysisTarget, completeScan, createRunningScan, failScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
-import { saveInsights } from "../db/analysis";
+import { saveInsights, scheduleMonitoring } from "../db/analysis";
+import { analysisPolicy } from "../lib/analysis-policy";
 import type { AnalysisInsights } from "../lib/analysis-insights";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -930,6 +931,50 @@ test("scan failure is conditional on ownership and the expected active state", a
       assert.equal(await failScan(workspace, scanId, "Repeated failure", expected), false);
       assert.deepEqual(snapshot(), after);
     }
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("monitoring schedules require an owned completed scan for the same project", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const input = { kind: "topic" as const, input: "Market research", context: "", language: "en" as const, websiteUrl: null };
+    const target: Parameters<typeof scheduleMonitoring>[3] = {
+      kind: "topic", input: input.input, name: input.input, websiteUrl: null,
+      aliases: [], category: input.input, language: "en", country: "Global", identityConfirmed: false,
+    };
+    const policy = analysisPolicy("essential");
+    const rows = () => db.prepare("SELECT * FROM monitoring_schedules ORDER BY id").all();
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: "", language: "en", country: "Global",
+      cacheKey: "monitoring-ownership-test", methodologyVersion: "readiness-v0.1",
+      scanKind: "entity_visibility", targetInput: input,
+    });
+    db.prepare("UPDATE scans SET project_key='topic:market research' WHERE id='legacy-scan'").run();
+    for (const id of ["legacy-scan", "missing-scan"]) {
+      await assert.rejects(scheduleMonitoring(workspace, id, input, target, policy), /monitoring_scan_unavailable/);
+      assert.deepEqual(rows(), []);
+    }
+    for (const status of ["running", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(status, scanId);
+      await assert.rejects(scheduleMonitoring(workspace, scanId, input, target, policy), /monitoring_scan_unavailable/);
+      assert.deepEqual(rows(), []);
+    }
+    db.prepare("UPDATE scans SET status='completed' WHERE id=?").run(scanId);
+    await scheduleMonitoring(workspace, scanId, input, target, policy);
+    assert.equal(rows().length, 1);
+    assert.equal(rows()[0].last_scan_id, scanId);
+    assert.equal(rows()[0].organization_id, workspace.organizationId);
+    db.prepare("UPDATE monitoring_schedules SET state='paused'").run();
+    const saved = rows();
+    await assert.rejects(scheduleMonitoring(workspace, "legacy-scan", input, target, policy), /monitoring_scan_unavailable/);
+    await assert.rejects(scheduleMonitoring(workspace, scanId, { ...input, input: "Other project" }, target, policy), /monitoring_scan_unavailable/);
+    assert.deepEqual(rows(), saved);
+    await scheduleMonitoring(workspace, scanId, input, target, policy);
+    assert.equal(rows()[0].state, "paused");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
