@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachAnalysisTarget, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
+import { attachAnalysisTarget, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -721,6 +721,47 @@ test("target attachment rejects foreign and missing scans without creating targe
     await attachAnalysisTarget(workspace, scanId, target, request, "topic:research");
     assert.deepEqual(db.prepare("SELECT target_id, target_input_json FROM scans WHERE id=?").get(scanId), first);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM analysis_targets WHERE organization_id=?").get(workspace.organizationId)?.n, 1);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("discovery storage cannot attribute foreign scan costs to another workspace", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const discovery: Parameters<typeof storeDiscovery>[2] = {
+      status: "unresolved", candidates: [],
+      response: {
+        provider: "Test", model: "mock", surfaceType: "api_with_search",
+        responseText: null, sources: [], citations: [],
+        usage: { inputTokens: 10, cachedInputTokens: 0, outputTokens: 5, totalTokens: 15 },
+        estimatedCostMicros: 42, durationMs: 1, retryCount: 0, providerRunId: "mock-run",
+        timestamp: "2026-01-01T00:00:00Z", error: null,
+      },
+    };
+    const before = db.prepare("SELECT status, discovery_json FROM scans WHERE id='legacy-scan'").get();
+    for (const scanId of ["legacy-scan", "missing-scan"]) {
+      for (const response of [discovery.response, null]) {
+        await assert.rejects(storeDiscovery(workspace, scanId, { ...discovery, response }), /scan_discovery_unavailable/);
+      }
+    }
+    assert.deepEqual(db.prepare("SELECT status, discovery_json FROM scans WHERE id='legacy-scan'").get(), before);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 1);
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: "Market research", language: "en", country: "Global",
+      cacheKey: "discovery-cost-test", methodologyVersion: "readiness-v0.1", scanKind: "entity",
+    });
+    await storeDiscovery(workspace, scanId, discovery);
+    const stored = db.prepare("SELECT status, discovery_json FROM scans WHERE id=?").get(scanId);
+    assert.equal(stored?.status, "needs_clarification");
+    assert.equal(stored?.discovery_json, JSON.stringify(discovery));
+    const cost = db.prepare("SELECT organization_id, scan_id, cost_micros, units FROM cost_ledger WHERE category='entity_discovery'").get();
+    assert.equal(cost?.organization_id, workspace.organizationId);
+    assert.equal(cost?.scan_id, scanId);
+    assert.equal(cost?.cost_micros, 42);
+    assert.equal(cost?.units, 15);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
