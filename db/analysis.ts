@@ -143,7 +143,8 @@ export async function releaseMonitoringJob(job: MonitoringJob, status: string, p
   // Release our lease without applying an obsolete outcome to a refreshed
   // measurement or a changed project/target, even if its last scan is unchanged.
   const snapshot = [job.lastScanId, job.projectKey, job.inputJson, job.targetJson];
-  const changed = "(last_scan_id, project_key, input_json, target_json) IS NOT (?, ?, ?, ?)";
+  // An expired lease may be cleared, but no longer authorizes a scheduling outcome.
+  const changed = "(lease_until IS NULL OR lease_until<=datetime('now') OR (last_scan_id, project_key, input_json, target_json) IS NOT (?, ?, ?, ?))";
   await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL,
     last_status=CASE WHEN ${changed} THEN last_status ELSE ? END,
     state=CASE WHEN ${changed} THEN state WHEN ?=1 THEN 'paused' ELSE state END,
