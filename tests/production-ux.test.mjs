@@ -4232,7 +4232,7 @@ test("both public scan entry routes protect private resume referrers and retain 
 
 test("identity resume lookup explicitly suppresses the source URL even during client navigation", () => {
   const client = source("app/scan-experience.tsx");
-  assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*referrerPolicy:\s*"origin",\s*signal:\s*controller\.signal\s*\}\)/);
+  assert.match(client, /fetch\(`\/api\/scans\?scan=\$\{encodeURIComponent\(scanId\)\}`,\s*\{\s*redirect:\s*"error",\s*referrerPolicy:\s*"origin",\s*signal:\s*controller\.signal\s*\}\)/);
 });
 
 
