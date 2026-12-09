@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachAnalysisTarget, completeScan, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
+import { attachAnalysisTarget, completeScan, createRunningScan, failScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { saveInsights } from "../db/analysis";
 import type { AnalysisInsights } from "../lib/analysis-insights";
@@ -888,6 +888,47 @@ test("insights upsert requires an owned running scan and preserves saved reports
       await assert.rejects(saveInsights(workspace, scanId, input, insights, null), /scan_insights_unavailable/);
       assert.deepEqual(rows(), saved);
       assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(scanId)?.status, status);
+    }
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("scan failure is conditional on ownership and the expected active state", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: "Market research", language: "en", country: "Global",
+      cacheKey: "failure-state-test", methodologyVersion: "readiness-v0.1", scanKind: "entity",
+    });
+    const snapshot = () => db.prepare("SELECT * FROM scans ORDER BY id").all();
+    db.prepare("UPDATE scans SET status='running' WHERE id='legacy-scan'").run();
+    const before = snapshot();
+    for (const id of ["legacy-scan", "missing-scan"]) {
+      assert.equal(await failScan(workspace, id, "Unexpected failure"), false);
+      assert.deepEqual(snapshot(), before);
+    }
+    for (const status of ["completed", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=?, error_message='Original', completed_at='2026-01-01 00:00:00' WHERE id=?").run(status, scanId);
+      const saved = snapshot();
+      assert.equal(await failScan(workspace, scanId, "Late failure"), false);
+      assert.deepEqual(snapshot(), saved);
+    }
+    for (const expected of ["running", "awaiting_identity", "needs_clarification"] as const) {
+      db.prepare("UPDATE scans SET status='completed' WHERE id=?").run(scanId);
+      const saved = snapshot();
+      assert.equal(await failScan(workspace, scanId, "Wrong state", expected), false);
+      assert.deepEqual(snapshot(), saved);
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(expected, scanId);
+      assert.equal(await failScan(workspace, scanId, "First failure", expected), true);
+      const failed = db.prepare("SELECT status, error_message FROM scans WHERE id=?").get(scanId);
+      assert.equal(failed?.status, "failed");
+      assert.equal(failed?.error_message, "First failure");
+      const after = snapshot();
+      assert.equal(await failScan(workspace, scanId, "Repeated failure", expected), false);
+      assert.deepEqual(snapshot(), after);
     }
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
