@@ -964,6 +964,32 @@ export async function completeScan(
     ),
   );
   const statements = [
+    // Validate the owned running scan before changing its status. A missing,
+    // foreign or non-running scan yields NULL for required brand_name, aborting
+    // the entire atomic batch before any findings, costs or audit writes.
+    db
+      .prepare(
+        `
+      INSERT INTO scan_contexts
+        (scan_id, brand_name, business_description, category, offerings_json, languages_json, markets_json, intents_json, competitors_json, confidence_json, evidence_json)
+      VALUES (?, (SELECT ? FROM scans WHERE id = ? AND organization_id = ? AND status = 'running'), ?, ?, ?, ?, ?, ?, ?, ?, ?)
+    `,
+      )
+      .bind(
+        scanId,
+        context.brand.value,
+        scanId,
+        workspace.organizationId,
+        context.description.value,
+        context.category.value,
+        JSON.stringify(context.offerings.value),
+        JSON.stringify(context.languages.value),
+        JSON.stringify(context.markets.value),
+        JSON.stringify(context.intents.value),
+        JSON.stringify(context.competitors.value),
+        confidenceJson,
+        evidenceJson,
+      ),
     db
       .prepare(
         `
@@ -971,7 +997,7 @@ export async function completeScan(
         actual_visibility_score = ?, actual_visibility_confidence = ?, engine_run_count = ?, context_confidence = ?, confidence = ?,
         issue_count = ?, critical_count = ?, final_url = ?, http_status = ?, bytes_fetched = ?, request_count = ?, language = ?, country = ?,
         completed_at = CURRENT_TIMESTAMP
-      WHERE id = ? AND organization_id = ?
+      WHERE id = ? AND organization_id = ? AND status = 'running'
     `,
       )
       .bind(
@@ -992,31 +1018,6 @@ export async function completeScan(
         context.markets.value[0] || "Unknown",
         scanId,
         workspace.organizationId,
-      ),
-    // A missing or foreign scan yields NULL for required brand_name, aborting
-    // the entire atomic batch before any dependent findings, costs or audit writes.
-    db
-      .prepare(
-        `
-      INSERT INTO scan_contexts
-        (scan_id, brand_name, business_description, category, offerings_json, languages_json, markets_json, intents_json, competitors_json, confidence_json, evidence_json)
-      VALUES (?, (SELECT ? FROM scans WHERE id = ? AND organization_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)
-    `,
-      )
-      .bind(
-        scanId,
-        context.brand.value,
-        scanId,
-        workspace.organizationId,
-        context.description.value,
-        context.category.value,
-        JSON.stringify(context.offerings.value),
-        JSON.stringify(context.languages.value),
-        JSON.stringify(context.markets.value),
-        JSON.stringify(context.intents.value),
-        JSON.stringify(context.competitors.value),
-        confidenceJson,
-        evidenceJson,
       ),
     db
       .prepare(
