@@ -844,17 +844,9 @@ export async function storeDiscovery(
       : discovery.status === "unresolved"
         ? "needs_clarification"
         : "running";
-  const [updated] = await database().batch([
-    database()
-      .prepare(
-        `UPDATE scans SET discovery_json = ?, status = ? WHERE id = ? AND organization_id = ?`,
-      )
-      .bind(
-        JSON.stringify(discovery),
-        status,
-        scanId,
-        workspace.organizationId,
-      ),
+  // Record costs while the owned scan is still running, before discovery can pause it.
+  // Both statements share the same guard within one atomic batch.
+  const results = await database().batch([
     ...(run
       ? [
           database()
@@ -862,7 +854,7 @@ export async function storeDiscovery(
               `INSERT INTO cost_ledger
       (id, organization_id, scan_id, category, provider, units, cost_micros, metadata_json)
       SELECT ?, ?, ?, 'entity_discovery', ?, ?, ?, ?
-      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ?)`,
+      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ? AND status = 'running')`,
             )
             .bind(
               createId("cost"),
@@ -890,8 +882,18 @@ export async function storeDiscovery(
             ),
         ]
       : []),
+    database()
+      .prepare(
+        `UPDATE scans SET discovery_json = ?, status = ? WHERE id = ? AND organization_id = ? AND status = 'running'`,
+      )
+      .bind(
+        JSON.stringify(discovery),
+        status,
+        scanId,
+        workspace.organizationId,
+      ),
   ]);
-  if (updated.meta.changes !== 1) throw new Error("scan_discovery_unavailable");
+  if (results[results.length - 1].meta.changes !== 1) throw new Error("scan_discovery_unavailable");
 }
 
 export async function claimIdentityChoice(
