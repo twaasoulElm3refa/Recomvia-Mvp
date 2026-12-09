@@ -991,17 +991,21 @@ export async function completeScan(
         scanId,
         workspace.organizationId,
       ),
+    // A missing or foreign scan yields NULL for required brand_name, aborting
+    // the entire atomic batch before any dependent findings, costs or audit writes.
     db
       .prepare(
         `
       INSERT INTO scan_contexts
         (scan_id, brand_name, business_description, category, offerings_json, languages_json, markets_json, intents_json, competitors_json, confidence_json, evidence_json)
-      VALUES (?, ?, ?, ?, ?, ?, ?, ?, ?, ?, ?)
+      VALUES (?, (SELECT ? FROM scans WHERE id = ? AND organization_id = ?), ?, ?, ?, ?, ?, ?, ?, ?, ?)
     `,
       )
       .bind(
         scanId,
         context.brand.value,
+        scanId,
+        workspace.organizationId,
         context.description.value,
         context.category.value,
         JSON.stringify(context.offerings.value),
@@ -1016,14 +1020,16 @@ export async function completeScan(
       .prepare(
         `
       UPDATE sites SET display_name = ?, default_language = ?, default_country = ?, updated_at = CURRENT_TIMESTAMP
-      WHERE id = (SELECT site_id FROM scans WHERE id = ?)
+      WHERE organization_id = ? AND id = (SELECT site_id FROM scans WHERE id = ? AND organization_id = ?)
     `,
       )
       .bind(
         context.brand.value,
         context.languages.value[0] || "Unknown",
         context.markets.value[0] || "Unknown",
+        workspace.organizationId,
         scanId,
+        workspace.organizationId,
       ),
     ...result.findings.map((finding) =>
       db
