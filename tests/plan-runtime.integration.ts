@@ -1175,3 +1175,24 @@ test("discovery cost guard reserves unknown or damaged cost evidence without red
     assert.equal(requests.length, originalCalls);
   });
 });
+
+test("late monitoring outcomes cannot overwrite an explicitly paused schedule", async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+    const schedule = () => ({ ...db.prepare("SELECT last_scan_id, last_status, state, next_run_at, lease_token, lease_until FROM monitoring_schedules").get()! });
+    for (const [status, pause] of [["monitor_failed", false], ["subscription_required", true], ["completed", false]] as const) {
+      db.exec("UPDATE monitoring_schedules SET state='active', next_run_at=datetime('now','-1 hour')");
+      const lease = await claimMonitoringJob();
+      assert.ok(lease);
+      // Interleave an explicit pause while the worker still holds its lease.
+      db.exec("UPDATE monitoring_schedules SET state='paused'");
+      const before = schedule();
+      assert.equal(before.lease_token, lease.leaseToken);
+      await releaseMonitoringJob(lease, status, pause);
+      assert.deepEqual(schedule(), { ...before, lease_token: null, lease_until: null }, status);
+      assert.equal(await claimMonitoringJob(), null);
+    }
+    assert.equal(count(db, "scans"), 1);
+    assert.equal(requests.length, 12);
+  });
+});
