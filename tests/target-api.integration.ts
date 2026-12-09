@@ -2,7 +2,7 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { attachAnalysisTarget, completeScan, createRunningScan, failScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
-import { saveInsights, scheduleMonitoring } from "../db/analysis";
+import { recordEngineCost, recordPageCrawl, saveInsights, scheduleMonitoring } from "../db/analysis";
 import { analysisPolicy } from "../lib/analysis-policy";
 import type { AnalysisInsights } from "../lib/analysis-insights";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
@@ -975,6 +975,55 @@ test("monitoring schedules require an owned completed scan for the same project"
     assert.deepEqual(rows(), saved);
     await scheduleMonitoring(workspace, scanId, input, target, policy);
     assert.equal(rows()[0].state, "paused");
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("analysis cost receipts cannot be attributed to foreign or missing scans", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const run: Parameters<typeof recordEngineCost>[2] = {
+      id: "cost-ownership-run", provider: "test", model: "test/model",
+      surfaceType: "api_with_search", promptId: "prompt", intent: "topic",
+      prompt: "Question", language: "en", country: "Global", responseText: "Answer",
+      sources: [], citations: [], analysis: {
+        brandDetected: "", brandVisible: false, mentionCount: 0,
+        recommendationStatus: "unavailable", recommendationPosition: null,
+        competitorsMentioned: [], evidence: [],
+      },
+      usage: { inputTokens: 10, cachedInputTokens: null, outputTokens: 5, totalTokens: 15 },
+      estimatedCostMicros: 42, durationMs: 1, error: null, retryCount: 0,
+      timestamp: "2026-01-01T00:00:00Z", providerRunId: null,
+    };
+    const usage = { requestCount: 2, bytesFetched: 100 };
+    const costs = () => db.prepare("SELECT * FROM cost_ledger ORDER BY id").all();
+    const before = costs();
+    for (const id of ["legacy-scan", "missing-scan"]) {
+      await recordPageCrawl(workspace, id, "https://example.test/", usage, false);
+      await recordEngineCost(workspace, id, run);
+      assert.deepEqual(costs(), before);
+    }
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: "", language: "en", country: "Global",
+      cacheKey: "cost-ownership", methodologyVersion: "readiness-v0.1", scanKind: "entity_visibility",
+    });
+    // Actual incurred charges must remain recordable after completion.
+    db.prepare("UPDATE scans SET status='completed' WHERE id=?").run(scanId);
+    await recordPageCrawl(workspace, scanId, "https://example.test/", usage, false);
+    await recordEngineCost(workspace, scanId, run);
+    await recordEngineCost(workspace, scanId, run);
+    const saved = db.prepare("SELECT organization_id,category,units,cost_micros FROM cost_ledger WHERE scan_id=? ORDER BY category").all(scanId);
+    assert.equal(saved.length, 2);
+    assert.equal(saved[0].organization_id, workspace.organizationId);
+    assert.equal(saved[0].category, "ai_engine");
+    assert.equal(saved[0].units, 15);
+    assert.equal(saved[0].cost_micros, 42);
+    assert.equal(saved[1].organization_id, workspace.organizationId);
+    assert.equal(saved[1].category, "crawl");
+    assert.equal(saved[1].units, 2);
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();

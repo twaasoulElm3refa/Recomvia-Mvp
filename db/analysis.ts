@@ -8,18 +8,21 @@ import type { Workspace } from "./product";
 import type { CrawlUsage } from "@/lib/live-readiness";
 const db = () => { if (!env.DB) throw new Error("Storage unavailable"); return env.DB; };
 
+// Attribute incurred usage only to an owned scan, even if it finishes before the receipt arrives.
 export async function recordPageCrawl(workspace: Workspace, scanId: string, url: string, usage: CrawlUsage, failed: boolean) {
   await db().prepare(`INSERT INTO cost_ledger (id,organization_id,scan_id,category,provider,units,cost_micros,metadata_json)
-    VALUES (?,?,?,'crawl','direct_fetch',?,0,?)`).bind(createId("crawl"), workspace.organizationId, scanId, usage.requestCount,
-      JSON.stringify({ url, ...usage, failed, costKnown: false, purpose: "additional_page_audit" })).run();
+    SELECT ?,organization_id,id,'crawl','direct_fetch',?,0,? FROM scans WHERE id=? AND organization_id=?`)
+    .bind(createId("crawl"), usage.requestCount,
+      JSON.stringify({ url, ...usage, failed, costKnown: false, purpose: "additional_page_audit" }), scanId, workspace.organizationId).run();
 }
 
 export async function recordEngineCost(workspace: Workspace, scanId: string, run: VisibilityEngineRun) {
   if (["budget_exhausted", "model_rate_limited", "model_unavailable"].includes(run.error?.code || "")) return;
   await db().prepare(`INSERT OR IGNORE INTO cost_ledger
     (id, organization_id, scan_id, category, provider, units, cost_micros, metadata_json)
-    VALUES (?, ?, ?, 'ai_engine', ?, ?, ?, ?)`).bind(`engine_${run.id}`, workspace.organizationId, scanId, run.provider, run.usage.totalTokens || 0, run.estimatedCostMicros ?? 0,
-      JSON.stringify({ engineRunId: run.id, model: run.model, providerRunId: run.providerRunId, costKnown: run.estimatedCostMicros !== null, promptTokens: run.usage.inputTokens, completionTokens: run.usage.outputTokens, reasoningTokens: run.usage.reasoningTokens ?? null, visibleOutputTokens: run.usage.visibleOutputTokens ?? null, finishReason: run.finishReason ?? null, retryCount: run.retryCount, errorCode: run.error?.code || null, latencyMs: run.durationMs })).run();
+    SELECT ?, organization_id, id, 'ai_engine', ?, ?, ?, ? FROM scans WHERE id=? AND organization_id=?`)
+    .bind(`engine_${run.id}`, run.provider, run.usage.totalTokens || 0, run.estimatedCostMicros ?? 0,
+      JSON.stringify({ engineRunId: run.id, model: run.model, providerRunId: run.providerRunId, costKnown: run.estimatedCostMicros !== null, promptTokens: run.usage.inputTokens, completionTokens: run.usage.outputTokens, reasoningTokens: run.usage.reasoningTokens ?? null, visibleOutputTokens: run.usage.visibleOutputTokens ?? null, finishReason: run.finishReason ?? null, retryCount: run.retryCount, errorCode: run.error?.code || null, latencyMs: run.durationMs }), scanId, workspace.organizationId).run();
 }
 export async function scanCostGuard(workspace: Workspace, scanId: string, reserve: number) {
   const result = await db().prepare("SELECT cost_micros AS cost, metadata_json AS metadata FROM cost_ledger WHERE scan_id=? AND organization_id=? AND category='entity_discovery'").bind(scanId, workspace.organizationId).all<{ cost: number; metadata: string }>();
