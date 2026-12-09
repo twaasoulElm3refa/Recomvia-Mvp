@@ -721,6 +721,15 @@ test("target attachment rejects foreign and missing scans without creating targe
     await attachAnalysisTarget(workspace, scanId, target, request, "topic:research");
     assert.deepEqual(db.prepare("SELECT target_id, target_input_json FROM scans WHERE id=?").get(scanId), first);
     assert.equal(db.prepare("SELECT COUNT(*) AS n FROM analysis_targets WHERE organization_id=?").get(workspace.organizationId)?.n, 1);
+    // A delayed or duplicate worker cannot mutate saved or paused analyses.
+    const other = { ...target, name: "Different target" };
+    for (const status of ["completed", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(status, scanId);
+      await assert.rejects(attachAnalysisTarget(workspace, scanId, other, request, "topic:different"), /scan_target_unavailable/);
+      assert.deepEqual(db.prepare("SELECT target_id, target_input_json FROM scans WHERE id=?").get(scanId), first);
+      assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(scanId)?.status, status);
+      assert.equal(db.prepare("SELECT COUNT(*) AS n FROM analysis_targets WHERE organization_id=?").get(workspace.organizationId)?.n, 1);
+    }
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();

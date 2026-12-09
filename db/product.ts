@@ -796,13 +796,13 @@ export async function attachAnalysisTarget(
 ) {
   const db = database();
   const id = createId("target");
-  // A missing or foreign scan must not create an orphan target in this workspace.
+  // Only a running, owned scan may attach a target; never alter historical reports.
   const [, updated] = await db.batch([
     db
       .prepare(
         `INSERT INTO analysis_targets (id, organization_id, target_key, kind, input, display_name, website_url)
       SELECT ?, ?, ?, ?, ?, ?, ?
-      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ?)
+      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ? AND status = 'running')
       ON CONFLICT(organization_id, target_key) DO NOTHING`,
       )
       .bind(
@@ -819,7 +819,7 @@ export async function attachAnalysisTarget(
     db
       .prepare(
         `UPDATE scans SET target_id = (SELECT id FROM analysis_targets WHERE organization_id = ? AND target_key = ?),
-      target_input_json = ? WHERE id = ? AND organization_id = ?`,
+      target_input_json = ? WHERE id = ? AND organization_id = ? AND status = 'running'`,
       )
       .bind(
         workspace.organizationId,
