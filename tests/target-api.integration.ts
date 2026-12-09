@@ -2,6 +2,8 @@ import assert from "node:assert/strict";
 import test from "node:test";
 import { attachAnalysisTarget, completeScan, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
+import { saveInsights } from "../db/analysis";
+import type { AnalysisInsights } from "../lib/analysis-insights";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
 type ApiBody = {
@@ -837,6 +839,46 @@ test("scan completion atomically rejects foreign and missing scans and scopes si
     await completeScan(workspace, corruptId, result, visibility, { hydrate: false });
     assert.deepEqual(db.prepare("SELECT * FROM sites WHERE id='legacy-site'").get(), legacySite);
     assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(corruptId)?.status, "completed");
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("insights upsert requires an owned running scan and preserves saved reports", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const input = { kind: "topic" as const, input: "Market research", context: "", language: "en" as const, websiteUrl: null };
+    const insights: AnalysisInsights = {
+      version: "evidence-insights-v1", level: "detailed", basisKey: "test-basis",
+      scope: { models: [], questions: 0, requestedPages: 0, auditedPages: 0, coverageComplete: false, missingCostRuns: 0, recordedProviderCostMicros: 0 },
+      byEngine: [], competitors: [], sources: [], pages: [], actionPlan: [], advanced: null, history: [], change: null,
+    };
+    const rows = () => db.prepare("SELECT * FROM scan_insights ORDER BY scan_id").all();
+    db.prepare("INSERT INTO scan_insights (scan_id,details_json) VALUES (?,?)").run("legacy-scan", '{"original":true}');
+    db.prepare("UPDATE scans SET status='running' WHERE id='legacy-scan'").run();
+    const before = rows();
+    for (const id of ["legacy-scan", "missing-scan"]) {
+      await assert.rejects(saveInsights(workspace, id, input, insights, null), /scan_insights_unavailable/);
+      assert.deepEqual(rows(), before);
+    }
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: input.input, language: "en", country: "Global",
+      cacheKey: "insights-ownership-test", methodologyVersion: "readiness-v0.1", scanKind: "entity",
+    });
+    await saveInsights(workspace, scanId, input, insights, null);
+    assert.equal(db.prepare("SELECT details_json FROM scan_insights WHERE scan_id=?").get(scanId)?.details_json, JSON.stringify(insights));
+    const updated = { ...insights, basisKey: "updated-basis" };
+    await saveInsights(workspace, scanId, input, updated, null);
+    assert.equal(db.prepare("SELECT details_json FROM scan_insights WHERE scan_id=?").get(scanId)?.details_json, JSON.stringify(updated));
+    const saved = rows();
+    for (const status of ["completed", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(status, scanId);
+      await assert.rejects(saveInsights(workspace, scanId, input, insights, null), /scan_insights_unavailable/);
+      assert.deepEqual(rows(), saved);
+      assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(scanId)?.status, status);
+    }
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
