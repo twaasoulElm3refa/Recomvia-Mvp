@@ -87,10 +87,16 @@ test("manual analysis refresh does not override a customer's paused schedule", a
     sqlite.prepare(`
       INSERT INTO scans
         (id,organization_id,site_id,requested_by_user_id,status,scan_kind,
-         methodology_version,language,country,source_url,cache_key)
+         methodology_version,language,country,source_url,cache_key,project_key)
       VALUES ('monitor-manual-scan',?,NULL,?,'completed','entity_visibility',
-              'entity-visibility-v1','en','Global','','monitor-cache')
-    `).run(workspace.organizationId, userA.userId);
+              'entity-visibility-v1','en','Global','','monitor-cache',?)
+    `).run(workspace.organizationId, userA.userId, analysisProjectKey(input));
+    const saved = sqlite.prepare("SELECT * FROM monitoring_schedules WHERE id = ?").get(id);
+    await assert.rejects(
+      scheduleMonitoring(workspace, "monitor-manual-scan", { ...input, input: "Different brand" }, target, analysisPolicy("essential")),
+      /monitoring_scan_unavailable/,
+    );
+    assert.deepEqual(sqlite.prepare("SELECT * FROM monitoring_schedules WHERE id = ?").get(id), saved);
     await scheduleMonitoring(workspace, "monitor-manual-scan", input, target, analysisPolicy("essential"));
     const row = sqlite.prepare("SELECT state, last_scan_id AS lastScanId FROM monitoring_schedules WHERE id = ?").get(id);
     assert.equal(row?.state, "paused");
