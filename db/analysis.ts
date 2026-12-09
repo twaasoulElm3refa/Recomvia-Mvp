@@ -26,7 +26,20 @@ export async function recordEngineCost(workspace: Workspace, scanId: string, run
 }
 export async function scanCostGuard(workspace: Workspace, scanId: string, reserve: number) {
   const result = await db().prepare("SELECT cost_micros AS cost, metadata_json AS metadata FROM cost_ledger WHERE scan_id=? AND organization_id=? AND category='entity_discovery'").bind(scanId, workspace.organizationId).all<{ cost: number; metadata: string }>();
-  return result.results.reduce((sum, row) => sum + (JSON.parse(row.metadata).costKnown === false ? reserve : row.cost), 0);
+  return result.results.reduce((sum, row) => {
+    // Only explicit, valid cost evidence may lower the unknown-call reserve.
+    // Legacy or damaged metadata must not abort a scan or understate incurred usage.
+    let known = false;
+    try {
+      const metadata = JSON.parse(row.metadata) as { costKnown?: unknown } | null;
+      known = metadata?.costKnown === true;
+    } catch {
+      // Treat malformed metadata as unknown.
+    }
+    const validCost = Number.isSafeInteger(row.cost) && row.cost >= 0;
+    const cost = validCost ? row.cost : 0;
+    return sum + (known && validCost ? cost : Math.max(reserve, cost));
+  }, 0);
 }
 export async function scanPolicyForOwner(workspace: Workspace, scanId: string) {
   return db().prepare("SELECT analysis_plan AS plan, analysis_policy_json AS policy FROM scans WHERE id=? AND organization_id=?").bind(scanId, workspace.organizationId).first<{ plan: string; policy: string }>();
