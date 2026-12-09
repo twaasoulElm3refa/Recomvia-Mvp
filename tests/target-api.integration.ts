@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import type { StoredScan } from "../db/product";
+import { getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -592,5 +592,57 @@ test("authenticated API: entity discovery, topic mode, isolation, confirmation, 
     );
   } finally {
     globalThis.fetch = originalFetch;
+  }
+});
+
+
+test("scan reads never expose site or target metadata from another organization", async () => {
+  const db = createFixture(true);
+  try {
+    db.exec(`
+      INSERT INTO sites (id,organization_id,host,normalized_url,display_name)
+        VALUES ('own-site','org-target-test-a','own.example.test','https://own.example.test','Own site');
+      INSERT INTO analysis_targets (id,organization_id,target_key,kind,input,display_name)
+        VALUES ('own-target','org-target-test-a','own-key','website','Own input','Own target'),
+               ('foreign-target','legacy-org','foreign-key','brand','Foreign input','Foreign private target');
+      INSERT INTO scans (id,organization_id,site_id,target_id,requested_by_user_id,methodology_version,language,country,source_url,cache_key,readiness_score,status)
+        VALUES ('own-scan','org-target-test-a','own-site','own-target','${userA.userId}','readiness-v0.1','en','Global','https://own.example.test','own-cache',80,'completed');
+    `);
+    const own = await getScanForUser(userA.userId, "own-scan");
+    assert.equal(own?.displayName, "Own target");
+    assert.equal(own?.host, "own.example.test");
+    assert.equal(own?.siteId, "own-site");
+    assert.equal((await getLatestScanSummaryForUser(userA.userId))?.target?.name, "Own target");
+    assert.equal((await listDashboardScansForUser(userA.userId))[0]?.displayName, "Own target");
+
+    // The individual foreign keys permit mismatched organization references.
+    // Simulate a corrupt historical row without changing any real database.
+    db.exec("UPDATE scans SET site_id='legacy-site', target_id='foreign-target' WHERE id='own-scan'");
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+    const full = await getScanForUser(userA.userId, "own-scan");
+    assert.ok(full);
+    assert.equal(full.siteId, null);
+    assert.equal(full.host, null);
+    assert.equal(full.displayName, "");
+    const summaries = [
+      await getLatestScanSummaryForUser(userA.userId),
+      (await listDashboardScansForUser(userA.userId))[0],
+      (await listScansForUser(userA.userId))[0],
+    ];
+    for (const summary of summaries) {
+      assert.ok(summary);
+      assert.equal(summary.id, "own-scan");
+      assert.equal(summary.displayName, "");
+      assert.equal(summary.target, null);
+    }
+    assert.equal(await getScanForUser(userA.userId, "legacy-scan"), null);
+
+    // A valid same-organization site remains visible when the target is invalid.
+    db.exec("UPDATE scans SET site_id='own-site' WHERE id='own-scan'");
+    assert.equal((await getScanForUser(userA.userId, "own-scan"))?.displayName, "Own site");
+    assert.equal((await listDashboardScansForUser(userA.userId))[0]?.displayName, "Own site");
+    assert.equal((await listDashboardScansForUser(userA.userId))[0]?.target, null);
+  } finally {
+    db.close();
   }
 });
