@@ -789,7 +789,7 @@ test("discovery storage cannot attribute foreign scan costs to another workspace
   }
 });
 
-test("scan completion atomically rejects foreign and missing scans and scopes site updates", async () => {
+test("scan completion atomically rejects foreign, missing and non-running scans and scopes site updates", async () => {
   const db = createFixture(true);
   try {
     const workspace = { ...userA, organizationId: "org-target-test-a" };
@@ -823,8 +823,18 @@ test("scan completion atomically rejects foreign and missing scans and scopes si
       workspace, siteId: "own-site", sourceUrl, language: "en", country: "Global",
       cacheKey: "completion-ownership-test", methodologyVersion: "readiness-v0.1", scanKind: "website",
     });
+    for (const status of ["completed", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(status, scanId);
+      const saved = snapshot();
+      await assert.rejects(completeScan(workspace, scanId, result, visibility, { hydrate: false }));
+      assert.deepEqual(snapshot(), saved);
+    }
+    db.prepare("UPDATE scans SET status='running' WHERE id=?").run(scanId);
     await completeScan(workspace, scanId, result, visibility, { hydrate: false });
     assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(scanId)?.status, "completed");
+    const completed = snapshot();
+    await assert.rejects(completeScan(workspace, scanId, result, visibility, { hydrate: false }));
+    assert.deepEqual(snapshot(), completed);
     assert.equal(db.prepare("SELECT display_name FROM sites WHERE id='own-site'").get()?.display_name, "Own brand");
     assert.equal(db.prepare("SELECT organization_id FROM cost_ledger WHERE scan_id=?").get(scanId)?.organization_id, workspace.organizationId);
 
