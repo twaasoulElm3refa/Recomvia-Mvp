@@ -881,6 +881,30 @@ test("a stale monitoring failure releases its lease without overwriting a newer 
   });
 });
 
+test("an expired monitoring lease cannot postpone or pause its schedule", async () => {
+  await setup("essential", async (db, requests) => {
+    assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+    db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const lease = await claimMonitoringJob();
+    assert.ok(lease);
+    db.exec("UPDATE monitoring_schedules SET lease_until=datetime('now','-1 minute')");
+    const schedule = () => ({ ...db.prepare("SELECT last_scan_id, last_status, state, next_run_at, lease_token, lease_until FROM monitoring_schedules").get()! });
+    const before = schedule();
+    await releaseMonitoringJob(lease, "subscription_required", true);
+    assert.deepEqual(schedule(), { ...before, lease_token: null, lease_until: null });
+    const replacement = await claimMonitoringJob();
+    assert.ok(replacement);
+    assert.notEqual(replacement.leaseToken, lease.leaseToken);
+    const current = schedule();
+    await releaseMonitoringJob(lease, "monitor_failed", true);
+    assert.deepEqual(schedule(), current);
+    await releaseMonitoringJob(replacement, "monitor_failed");
+    assert.equal(schedule().last_status, "monitor_failed");
+    assert.equal(schedule().lease_token, null);
+    assert.equal(requests.length, 12);
+  });
+});
+
 test("a monitoring failure without a newer measurement still delays and pauses its own schedule", async () => {
   await setup("essential", async (db, requests) => {
     assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
