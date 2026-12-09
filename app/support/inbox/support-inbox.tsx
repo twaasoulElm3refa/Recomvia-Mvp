@@ -146,6 +146,8 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
     try {
       const response = await Promise.race([fetch(`/api/support/tickets/${selected.id}/reply`, {
         method: "POST",
+        redirect: "error",
+        referrerPolicy: "origin",
         headers: { "Content-Type": "application/json" },
         body: JSON.stringify({ reply: reply.trim() }),
         signal: controller.signal,

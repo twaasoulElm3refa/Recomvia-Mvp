@@ -1797,6 +1797,7 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
   const loadedModule = { exports: {} };
   const fakeFetch = (url, options) => new Promise((resolve, reject) => pending.push({
     url, body: JSON.parse(options.body), signal: options.signal,
+    redirect: options.redirect, referrerPolicy: options.referrerPolicy,
     finish: (payload, status = 200) => resolve(Response.json(payload, { status })),
     finishResponse: (response) => resolve(response),
     raw: (body, status = 200) => resolve(new Response(body, { status })),
@@ -1870,6 +1871,31 @@ test("staff reply saves only once and keeps the selected draft while the request
   assert.equal(harness.dialog().open, false);
   submit();
   assert.equal(harness.pending.length, 1, "a stale callback cannot republish a completed reply");
+});
+
+test("staff reply blocks redirects and preserves confidential drafts on transport rejection", async () => {
+  for (const draft of ["رد خاص للعميل", "Confidential customer reply"]) {
+    const h = staffReplyHarness();
+    h.ticketButton(0).onClick();
+    h.editor().onChange({ target: { value: draft } });
+    h.publish().onClick();
+    const request = h.pending[0];
+    assert.equal(request.redirect, "error");
+    assert.equal(request.referrerPolicy, "origin");
+    assert.deepEqual(request.body, { reply: draft });
+    request.fail(new TypeError("Unexpected redirect to private proxy"));
+    await settleAssistantFetch();
+    assert.equal(h.pending.length, 1, "no automatic retry");
+    assert.equal(h.dialog().open, true);
+    assert.equal(h.editor().value, draft);
+    assert.equal(h.editor().disabled, false);
+    assert.doesNotMatch(h.element((node) => node.props.role === "alert").children, /private proxy/);
+    h.publish().onClick();
+    assert.equal(h.pending.length, 2);
+    h.pending[1].finish({ ok: true, status: "answered", ticketId: 1 });
+    await settleAssistantFetch();
+    assert.equal(h.dialog().open, false);
+  }
 });
 
 test("staff reply preserves the draft on failure and permits a deliberate retry", async () => {
