@@ -32,7 +32,7 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
   const previous = await db().prepare(`SELECT s.id, s.completed_at AS at, s.actual_visibility_score AS score, i.details_json AS details
     FROM scans s JOIN scan_insights i ON i.scan_id=s.id WHERE s.organization_id=? AND s.project_key=? AND s.id<>? AND s.status='completed'
     ORDER BY s.completed_at DESC, s.rowid DESC LIMIT 8`).bind(workspace.organizationId, analysisProjectKey(input), scanId).all<{ id: string; at: string; score: number | null; details: string }>();
-  insights.history = previous.results.map((row) => {
+  const history = previous.results.map((row) => {
     // Legacy or damaged history must not fail a fresh, already measured scan.
     // Keep its row visible but require explicit complete coverage for comparison.
     let comparable = false;
@@ -45,10 +45,16 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
     }
     return { scanId: row.id, at: row.at, score: row.score, comparable };
   });
-  const prior = insights.history.find((item) => item.comparable && item.score !== null);
-  insights.change = prior && score !== null ? { previousScanId: prior.scanId, percentagePoints: score - prior.score! } : null;
-  await db().prepare("INSERT INTO scan_insights (scan_id,details_json) VALUES (?,?) ON CONFLICT(scan_id) DO UPDATE SET details_json=excluded.details_json")
-    .bind(scanId, JSON.stringify(insights)).run();
+  const prior = history.find((item) => item.comparable && item.score !== null);
+  const change = prior && score !== null ? { previousScanId: prior.scanId, percentagePoints: score - prior.score! } : null;
+  // Check ownership and lifecycle in the same statement as the upsert.
+  const result = await db().prepare(`INSERT INTO scan_insights (scan_id,details_json)
+    SELECT id,? FROM scans WHERE id=? AND organization_id=? AND status='running'
+    ON CONFLICT(scan_id) DO UPDATE SET details_json=excluded.details_json`)
+    .bind(JSON.stringify({ ...insights, history, change }), scanId, workspace.organizationId).run();
+  if (result.meta.changes !== 1) throw new Error("scan_insights_unavailable");
+  insights.history = history;
+  insights.change = change;
 }
 
 export async function scheduleMonitoring(workspace: Workspace, scanId: string, input: TargetInput, target: AnalysisTarget, policy: AnalysisPolicy) {
