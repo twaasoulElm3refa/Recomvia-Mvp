@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { attachAnalysisTarget, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
+import { attachAnalysisTarget, completeScan, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, storeDiscovery, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -762,6 +762,62 @@ test("discovery storage cannot attribute foreign scan costs to another workspace
     assert.equal(cost?.scan_id, scanId);
     assert.equal(cost?.cost_micros, 42);
     assert.equal(cost?.units, 15);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
+  } finally {
+    db.close();
+  }
+});
+
+test("scan completion atomically rejects foreign and missing scans and scopes site updates", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const value = <T>(v: T) => ({ value: v, confidence: 80, evidence: [] });
+    const sourceUrl = "https://own.example.test";
+    const result: Parameters<typeof completeScan>[2] = {
+      sourceUrl, finalUrl: sourceUrl, httpStatus: 200, readinessScore: 75,
+      confidence: 80, issueCount: 0, criticalCount: 0, bytesFetched: 100,
+      requestCount: 1, methodologyVersion: "readiness-v0.1",
+      actualVisibilityStatus: "not_measured",
+      categoryScores: { "Technical AEO": 75, "Content readiness": 75, "Authority & entity": 75 },
+      findings: [],
+      discoveredContext: {
+        sourceUrl, brand: value("Own brand"), description: value("Description"),
+        category: value("Research"), offerings: value([]), languages: value(["en"]),
+        markets: value(["Global"]), intents: value([]), competitors: value([]),
+      },
+    };
+    const visibility: Parameters<typeof completeScan>[3] = {
+      status: "not_configured", score: null, confidence: 0, engineRuns: [], prompts: [],
+    };
+    const tables = ["scans", "sites", "scan_contexts", "scan_findings", "cost_ledger", "audit_logs", "engine_runs", "visibility_evidence"];
+    const snapshot = () => tables.map((table) => db.prepare("SELECT * FROM " + table).all());
+    const before = snapshot();
+    for (const scanId of ["legacy-scan", "missing-scan"]) {
+      await assert.rejects(completeScan(workspace, scanId, result, visibility, { hydrate: false }));
+      assert.deepEqual(snapshot(), before);
+    }
+    db.exec("INSERT INTO sites (id,organization_id,host,normalized_url,display_name) VALUES ('own-site','org-target-test-a','own.example.test','https://own.example.test','Original')");
+    const scanId = await createRunningScan({
+      workspace, siteId: "own-site", sourceUrl, language: "en", country: "Global",
+      cacheKey: "completion-ownership-test", methodologyVersion: "readiness-v0.1", scanKind: "website",
+    });
+    await completeScan(workspace, scanId, result, visibility, { hydrate: false });
+    assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(scanId)?.status, "completed");
+    assert.equal(db.prepare("SELECT display_name FROM sites WHERE id='own-site'").get()?.display_name, "Own brand");
+    assert.equal(db.prepare("SELECT organization_id FROM cost_ledger WHERE scan_id=?").get(scanId)?.organization_id, workspace.organizationId);
+
+    // Reserve the same valid project again under Essential's one-project limit,
+    // then simulate a historical inconsistent association directly in the fixture.
+    const corruptId = await createRunningScan({
+      workspace, siteId: "own-site", sourceUrl, language: "en", country: "Global",
+      cacheKey: "completion-corrupt-link-test", methodologyVersion: "readiness-v0.1", scanKind: "website",
+    });
+    db.prepare("UPDATE scans SET site_id='legacy-site' WHERE id=?").run(corruptId);
+    const legacySite = db.prepare("SELECT * FROM sites WHERE id='legacy-site'").get();
+    await completeScan(workspace, corruptId, result, visibility, { hydrate: false });
+    assert.deepEqual(db.prepare("SELECT * FROM sites WHERE id='legacy-site'").get(), legacySite);
+    assert.equal(db.prepare("SELECT status FROM scans WHERE id=?").get(corruptId)?.status, "completed");
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
