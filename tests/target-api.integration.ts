@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
+import { attachAnalysisTarget, createRunningScan, getLatestScanSummaryForUser, getScanForUser, listDashboardScansForUser, listScansForUser, type StoredScan } from "../db/product";
 import { GET, POST } from "../app/api/scans/route";
 import { createFixture, state, userA, userB } from "./target-runtime-fixture";
 
@@ -691,6 +691,37 @@ test("scan reservation still permits an intentionally site-less analysis", async
     const row = db.prepare("SELECT site_id FROM scans WHERE id=?").get(id);
     assert.ok(row);
     assert.equal(row.site_id, null);
+  } finally {
+    db.close();
+  }
+});
+
+test("target attachment rejects foreign and missing scans without creating targets", async () => {
+  const db = createFixture(true);
+  try {
+    const workspace = { ...userA, organizationId: "org-target-test-a" };
+    const request = { kind: "topic" as const, input: "Market research", context: "", language: "en" as const, websiteUrl: null };
+    const target = { kind: "topic" as const, input: request.input, name: request.input, websiteUrl: null,
+      aliases: [], category: "Research", language: "en", country: "Global", identityConfirmed: false };
+    const before = db.prepare("SELECT target_id, target_input_json FROM scans WHERE id='legacy-scan'").get();
+    for (const scanId of ["legacy-scan", "missing-scan"]) {
+      await assert.rejects(attachAnalysisTarget(workspace, scanId, target, request, "topic:research"), /scan_target_unavailable/);
+    }
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM analysis_targets WHERE organization_id=?").get(workspace.organizationId)?.n, 0);
+    assert.deepEqual(db.prepare("SELECT target_id, target_input_json FROM scans WHERE id='legacy-scan'").get(), before);
+
+    const scanId = await createRunningScan({
+      workspace, siteId: null, sourceUrl: request.input, language: "en", country: "Global",
+      cacheKey: "attachment-test", methodologyVersion: "readiness-v0.1", scanKind: "entity",
+    });
+    await attachAnalysisTarget(workspace, scanId, target, request, "topic:research");
+    const first = db.prepare("SELECT target_id, target_input_json FROM scans WHERE id=?").get(scanId);
+    assert.ok(first?.target_id);
+    assert.equal(first.target_input_json, JSON.stringify({ request, target }));
+    await attachAnalysisTarget(workspace, scanId, target, request, "topic:research");
+    assert.deepEqual(db.prepare("SELECT target_id, target_input_json FROM scans WHERE id=?").get(scanId), first);
+    assert.equal(db.prepare("SELECT COUNT(*) AS n FROM analysis_targets WHERE organization_id=?").get(workspace.organizationId)?.n, 1);
+    assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
   }

@@ -796,11 +796,14 @@ export async function attachAnalysisTarget(
 ) {
   const db = database();
   const id = createId("target");
-  await db.batch([
+  // A missing or foreign scan must not create an orphan target in this workspace.
+  const [, updated] = await db.batch([
     db
       .prepare(
         `INSERT INTO analysis_targets (id, organization_id, target_key, kind, input, display_name, website_url)
-      VALUES (?, ?, ?, ?, ?, ?, ?) ON CONFLICT(organization_id, target_key) DO NOTHING`,
+      SELECT ?, ?, ?, ?, ?, ?, ?
+      WHERE EXISTS (SELECT 1 FROM scans WHERE id = ? AND organization_id = ?)
+      ON CONFLICT(organization_id, target_key) DO NOTHING`,
       )
       .bind(
         id,
@@ -810,6 +813,8 @@ export async function attachAnalysisTarget(
         target.input,
         target.name,
         target.websiteUrl,
+        scanId,
+        workspace.organizationId,
       ),
     db
       .prepare(
@@ -824,6 +829,7 @@ export async function attachAnalysisTarget(
         workspace.organizationId,
       ),
   ]);
+  if (updated.meta.changes !== 1) throw new Error("scan_target_unavailable");
 }
 
 export async function storeDiscovery(
