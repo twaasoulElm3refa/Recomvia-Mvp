@@ -455,6 +455,8 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
       try {
         const response = await fetch("/api/scans", {
           method: "POST",
+          redirect: "error",
+          referrerPolicy: "origin",
           headers: { "Content-Type": "application/json" },
           body: JSON.stringify(
             choice || {
@@ -698,7 +700,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
     if (selectors.length !== 1 || !/^[a-zA-Z0-9_-]{1,100}$/.test(scanId) || resumeSuperseded.current) return;
     let cancelled = false;
     const controller = new AbortController();
-    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { referrerPolicy: "origin", signal: controller.signal })
+    fetch(`/api/scans?scan=${encodeURIComponent(scanId)}`, { redirect: "error", referrerPolicy: "origin", signal: controller.signal })
       .then(async (response) => {
         if (!response.ok) return;
         const data = (await response.json()) as {
