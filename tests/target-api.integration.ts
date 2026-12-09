@@ -807,9 +807,11 @@ test("scan completion atomically rejects foreign and missing scans and scopes si
     assert.equal(db.prepare("SELECT display_name FROM sites WHERE id='own-site'").get()?.display_name, "Own brand");
     assert.equal(db.prepare("SELECT organization_id FROM cost_ledger WHERE scan_id=?").get(scanId)?.organization_id, workspace.organizationId);
 
+    // Reserve the same valid project again under Essential's one-project limit,
+    // then simulate a historical inconsistent association directly in the fixture.
     const corruptId = await createRunningScan({
-      workspace, siteId: null, sourceUrl, language: "en", country: "Global",
-      cacheKey: "completion-corrupt-link-test", methodologyVersion: "readiness-v0.1", scanKind: "entity",
+      workspace, siteId: "own-site", sourceUrl, language: "en", country: "Global",
+      cacheKey: "completion-corrupt-link-test", methodologyVersion: "readiness-v0.1", scanKind: "website",
     });
     db.prepare("UPDATE scans SET site_id='legacy-site' WHERE id=?").run(corruptId);
     const legacySite = db.prepare("SELECT * FROM sites WHERE id='legacy-site'").get();
