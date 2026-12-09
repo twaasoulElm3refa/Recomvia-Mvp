@@ -542,3 +542,47 @@ test("a committed pause rejects a superseding resume without losing its audit re
     sqlite.close();
   }
 });
+
+test("duplicate and stale completions cannot reset a newer monitoring schedule", async () => {
+  const { sqlite, workspace } = await seed();
+  try {
+    const insert = sqlite.prepare(`
+      INSERT INTO scans
+        (id,organization_id,site_id,requested_by_user_id,status,scan_kind,
+         methodology_version,language,country,source_url,cache_key,project_key,completed_at)
+      VALUES (?,?,NULL,?,'completed','entity_visibility',
+              'entity-visibility-v1','en','Global','',?,?,?)
+    `);
+    for (const [scanId, completed] of [
+      ["monitor-old", "2026-01-01 00:00:00"],
+      ["monitor-new", "2026-01-02 00:00:00"],
+      ["monitor-tied-new", "2026-01-02 00:00:00"],
+    ]) {
+      insert.run(scanId, workspace.organizationId, userA.userId, scanId, analysisProjectKey(input), completed);
+    }
+    const policy = analysisPolicy("essential");
+    await scheduleMonitoring(workspace, "monitor-new", input, target, policy);
+    sqlite.prepare(`UPDATE monitoring_schedules SET state='paused', next_run_at='2099-01-01 00:00:00',
+      last_status='subscription_required', updated_at='2026-01-03 00:00:00' WHERE id=?`).run(id);
+    const snapshot = () => sqlite.prepare("SELECT * FROM monitoring_schedules WHERE id=?").get(id);
+    const before = snapshot();
+    for (const scanId of ["monitor-new", "monitor-old"]) {
+      await scheduleMonitoring(workspace, scanId, input, { ...target, name: "Stale label" }, policy);
+      assert.deepEqual(snapshot(), before, scanId);
+    }
+    await scheduleMonitoring(workspace, "monitor-tied-new", input, target, policy);
+    assert.equal(snapshot()?.last_scan_id, "monitor-tied-new");
+    assert.equal(snapshot()?.state, "paused");
+    assert.equal(snapshot()?.last_status, "completed");
+    const latest = snapshot();
+    await scheduleMonitoring(workspace, "monitor-new", input, target, policy);
+    assert.deepEqual(snapshot(), latest, "earlier rowid at the same completion time");
+    await assert.rejects(scheduleMonitoring(workspace, "missing-scan", input, target, policy),
+      /monitoring_scan_unavailable/);
+    assert.deepEqual(snapshot(), latest);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM monitoring_schedules").get()?.n, 1);
+    assert.equal(sqlite.prepare("SELECT COUNT(*) AS n FROM cost_ledger").get()?.n, 0);
+  } finally {
+    sqlite.close();
+  }
+});
