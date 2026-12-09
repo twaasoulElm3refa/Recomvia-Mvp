@@ -4241,6 +4241,8 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
   const refs = [];
   const effects = [];
   const requests = [];
+  const requestPolicies = [];
+  let resumePolicy;
   let stateIndex = 0;
   let refIndex = 0;
   let resolveResume;
@@ -4264,9 +4266,11 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
   const fakeFetch = async (url, options) => {
     if (url.startsWith("/api/scans?scan=")) {
       resumeSignal = options.signal;
+      resumePolicy = { redirect: options.redirect, referrerPolicy: options.referrerPolicy };
       return new Promise((resolve) => { resolveResume = resolve; });
     }
     requests.push({ url, body: JSON.parse(options.body) });
+    requestPolicies.push({ redirect: options.redirect, referrerPolicy: options.referrerPolicy });
     if (respondToScan) return respondToScan();
     return Response.json({ status: "needs_clarification", scanId: "mock-scan" });
   };
@@ -4313,7 +4317,7 @@ function scanRegistrationHarness(modelContext, language = "en", respondToScan, l
     const form = findAssistantElement(render(), (node) => node.type === "form");
     form.props.onSubmit({ preventDefault() {} });
   };
-  return { register, manualScan, requests, render, state, navigations, resume: () => effects[4](),
+  return { register, manualScan, requests, requestPolicies, resumePolicy: () => resumePolicy, render, state, navigations, resume: () => effects[4](),
     savedDrafts, restoreDraft: () => effects[2](),
     runTimers: () => { for (const [id, callback] of timers) { timers.delete(id); callback(); } },
     resumeSignal: () => resumeSignal,
@@ -4406,6 +4410,7 @@ test("saved identity resume restores only the requested scan when the draft is u
   for (const language of ["en", "ar"]) {
     const h = scanRegistrationHarness(undefined, language);
     const cleanup = h.resume();
+    assert.deepEqual(h.resumePolicy(), { redirect: "error", referrerPolicy: "origin" });
     h.finishResume();
     await settleAssistantFetch();
     assert.equal(h.state[1], "Old brand");
@@ -5184,6 +5189,7 @@ test("scan transport and malformed response diagnostics stay private in both ent
     for (const mode of ["manual", "tool"]) {
       for (const failure of [
         () => { throw new Error("private upstream URL and transport diagnostic"); },
+        () => { throw new TypeError("Unexpected redirect to private proxy"); },
         () => new Response("<html>private proxy diagnostic</html>", { status: 502 }),
         () => new Response("private malformed JSON", { status: 200 }),
         () => Response.json(null),
@@ -5208,8 +5214,10 @@ test("scan transport and malformed response diagnostics stay private in both ent
         }
         assert.equal(h.state[2], "idle");
         assert.equal(h.requests.length, 1, "no automatic retry");
+        assert.deepEqual(h.requestPolicies, [{ redirect: "error", referrerPolicy: "origin" }]);
         assert.equal((await tool.execute({ input: "Retry brand" })).scanId, "retry-scan");
         assert.equal(h.requests.length, 2);
+        assert.deepEqual(h.requestPolicies[1], h.requestPolicies[0]);
         cleanup();
       }
     }
@@ -5524,6 +5532,7 @@ test("identity confirmation cannot replace its saved prompt with a discovery res
         assert.equal(h.state[8], false);
         assert.equal(h.state[3], null);
         assert.equal(h.requests.length, 2, "no automatic retry");
+        assert.deepEqual(h.requestPolicies[1], { redirect: "error", referrerPolicy: "origin" });
         choose().props.onClick();
         await settleAssistantFetch();
         assert.deepEqual(h.requests.slice(1).map((request) => request.body), [
