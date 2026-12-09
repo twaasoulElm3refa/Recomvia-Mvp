@@ -4,7 +4,7 @@ import { GET, POST } from "../app/api/scans/route";
 import { POST as monitor } from "../app/api/internal/monitor/route";
 import { createFixture, state, userA } from "./target-runtime-fixture";
 import { ensureWorkspace, failScan, getReportForUser } from "../db/product";
-import { claimMonitoringJob, releaseMonitoringJob } from "../db/analysis";
+import { claimMonitoringJob, releaseMonitoringJob, scanCostGuard } from "../db/analysis";
 import type { StoredScan } from "../db/product";
 import { triggerMonitoring } from "../workers/monitor-trigger";
 import { monitoringScanStatus } from "../lib/monitoring-scan-status";
@@ -1144,5 +1144,34 @@ test("cached report outages are temporary and never repeat a saved measurement",
     assert.equal(body.scan.id, saved.id);
     assert.equal(requests.length, beforeCalls);
     assert.equal(count(db, "scans"), 1);
+  });
+});
+
+test("discovery cost guard reserves unknown or damaged cost evidence without reducing incurred costs", async () => {
+  await setup("essential", async (db, requests) => {
+    const response = await POST(request(person));
+    assert.equal(response.status, 201);
+    const scanId = (await read(response)).scan.id;
+    const workspace = await ensureWorkspace(userA);
+    const reserve = 40_000;
+    const originalCalls = requests.length;
+    const update = db.prepare("UPDATE cost_ledger SET metadata_json=?, cost_micros=? WHERE scan_id=? AND category='entity_discovery'");
+    for (const [metadata, cost, expected] of [
+      ['{"costKnown":true}', 0, 0],
+      ['{"costKnown":true}', 1000, 1000],
+      ['{"costKnown":false}', 0, reserve],
+      ['{"costKnown":false}', 90000, 90000],
+      ['{}', 1000, reserve],
+      ['null', 1000, reserve],
+      ['{', 90000, 90000],
+      ['{"costKnown":"true"}', 1000, reserve],
+    ] as const) {
+      assert.equal(Number(update.run(metadata, cost, scanId).changes), 1);
+      const before = db.prepare("SELECT * FROM cost_ledger WHERE scan_id=? ORDER BY id").all(scanId);
+      assert.equal(await scanCostGuard(workspace, scanId, reserve), expected, metadata);
+      assert.deepEqual(db.prepare("SELECT * FROM cost_ledger WHERE scan_id=? ORDER BY id").all(scanId), before);
+    }
+    assert.equal(await scanCostGuard(workspace, "missing-scan", reserve), 0);
+    assert.equal(requests.length, originalCalls);
   });
 });
