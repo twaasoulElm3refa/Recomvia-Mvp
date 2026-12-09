@@ -3196,8 +3196,10 @@ function staffProposalHarness() {
     compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 },
   }).outputText;
   const loadedModule = { exports: {} };
-  const fakeFetch = (url, options) => new Promise((resolve) => pending.push({
+  const fakeFetch = (url, options) => new Promise((resolve, reject) => pending.push({
     url, body: JSON.parse(options.body), signal: options.signal,
+    redirect: options.redirect, referrerPolicy: options.referrerPolicy,
+    fail: reject,
     finishResponse: resolve,
     finish: (payload, status = 201) => resolve(Response.json(payload, { status })),
   }));
@@ -3274,6 +3276,34 @@ test("staff proposal draft saves once, protects edits and permits a deliberate n
   h.pending[1].finish(h.confirmation(4));
   await next;
   assert.equal(h.refreshes(), 2);
+});
+
+test("staff proposal rejects redirects and retains private planning drafts after transport failure", async () => {
+  for (const values of [staffDraftValues, ["Page heading", "A proposed heading change", "Evidence from the private report", "Restore the original heading"]]) {
+    const h = staffProposalHarness();
+    h.fill(values);
+    const save = h.submit()(staffSubmitEvent);
+    const request = h.pending[0];
+    assert.equal(request.redirect, "error");
+    assert.equal(request.referrerPolicy, "origin");
+    assert.deepEqual(request.body, {
+      fixId: "review_one", scope: values[0], proposedText: values[1],
+      rationale: values[2], rollbackPlan: values[3],
+    });
+    request.fail(new TypeError("Unexpected redirect to private proxy"));
+    await save;
+    assert.equal(h.pending.length, 1, "no automatic retry");
+    assert.equal(h.refreshes(), 0);
+    assert.deepEqual(h.fields().map((field) => field.value), values);
+    assert.ok(h.fields().every((field) => !field.disabled));
+    assert.doesNotMatch(h.alert(), /private proxy/);
+    const retry = h.submit()(staffSubmitEvent);
+    assert.equal(h.pending.length, 2);
+    h.pending[1].finish(h.confirmation());
+    await retry;
+    assert.equal(h.refreshes(), 1);
+    assert.deepEqual(h.fields().map((field) => field.value), ["", "", "", ""]);
+  }
 });
 
 test("staff proposal validates trimmed fields and invisible controls locally, then permits Arabic retry", async () => {
