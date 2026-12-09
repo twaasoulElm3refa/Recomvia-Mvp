@@ -318,7 +318,7 @@ export async function getOrCreateSite(
 
 function scanSelect() {
   return `
-    SELECT s.id, s.organization_id AS organizationId, s.site_id AS siteId,
+    SELECT s.id, s.organization_id AS organizationId, w.id AS siteId,
       w.host, COALESCE(t.display_name, w.display_name, '') AS displayName, s.status, s.scan_kind AS scanKind,
       s.target_input_json AS targetInputJson, s.discovery_json AS discoveryJson,
       s.methodology_version AS methodologyVersion, s.language, s.country,
@@ -330,8 +330,8 @@ function scanSelect() {
       s.bytes_fetched AS bytesFetched, s.request_count AS requestCount,
       s.error_message AS errorMessage, s.completed_at AS completedAt, s.created_at AS createdAt
     FROM scans s
-    LEFT JOIN sites w ON w.id = s.site_id
-    LEFT JOIN analysis_targets t ON t.id = s.target_id
+    LEFT JOIN sites w ON w.id = s.site_id AND w.organization_id = s.organization_id
+    LEFT JOIN analysis_targets t ON t.id = s.target_id AND t.organization_id = s.organization_id
   `;
 }
 
@@ -349,8 +349,8 @@ function reportSummarySelect() {
       s.confidence, s.issue_count AS issueCount, s.critical_count AS criticalCount,
       s.completed_at AS completedAt, s.created_at AS createdAt
     FROM scans s
-    LEFT JOIN sites w ON w.id = s.site_id
-    LEFT JOIN analysis_targets t ON t.id = s.target_id
+    LEFT JOIN sites w ON w.id = s.site_id AND w.organization_id = s.organization_id
+    LEFT JOIN analysis_targets t ON t.id = s.target_id AND t.organization_id = s.organization_id
   `;
 }
 
@@ -1340,8 +1340,8 @@ export async function listDashboardScansForUser(userId: string, limit = 20): Pro
       s.readiness_score AS readinessScore,
       s.actual_visibility_score AS actualVisibilityScore
     FROM scans s
-    LEFT JOIN sites w ON w.id = s.site_id
-    LEFT JOIN analysis_targets t ON t.id = s.target_id
+    LEFT JOIN sites w ON w.id = s.site_id AND w.organization_id = s.organization_id
+    LEFT JOIN analysis_targets t ON t.id = s.target_id AND t.organization_id = s.organization_id
     JOIN organization_members m ON m.organization_id = s.organization_id AND ${validOwnerMembership}
     WHERE m.user_id = ?
     ORDER BY s.created_at DESC LIMIT ?
