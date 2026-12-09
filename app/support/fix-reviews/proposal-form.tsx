@@ -54,6 +54,8 @@ export function FixProposalForm({ fixId, currentVersion }: { fixId: string; curr
       const request = async () => {
         const response = await fetch("/api/fix-proposals", {
           method: "POST",
+          redirect: "error",
+          referrerPolicy: "origin",
           headers: { "Content-Type": "application/json" },
           signal: controller.signal,
           body: JSON.stringify({ fixId, scope, proposedText, rationale, rollbackPlan }),
