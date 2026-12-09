@@ -771,6 +771,16 @@ test("discovery storage cannot attribute foreign scan costs to another workspace
     assert.equal(cost?.scan_id, scanId);
     assert.equal(cost?.cost_micros, 42);
     assert.equal(cost?.units, 15);
+    const costsBefore = db.prepare("SELECT * FROM cost_ledger").all();
+    for (const status of ["completed", "failed", "awaiting_identity", "needs_clarification"]) {
+      db.prepare("UPDATE scans SET status=? WHERE id=?").run(status, scanId);
+      const snapshot = db.prepare("SELECT * FROM scans WHERE id=?").get(scanId);
+      for (const response of [discovery.response, null]) {
+        await assert.rejects(storeDiscovery(workspace, scanId, { ...discovery, response }), /scan_discovery_unavailable/);
+        assert.deepEqual(db.prepare("SELECT * FROM scans WHERE id=?").get(scanId), snapshot);
+        assert.deepEqual(db.prepare("SELECT * FROM cost_ledger").all(), costsBefore);
+      }
+    }
     assert.deepEqual(db.prepare("PRAGMA foreign_key_check").all(), []);
   } finally {
     db.close();
