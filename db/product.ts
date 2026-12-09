@@ -700,6 +700,13 @@ export async function createRunningScan(input: {
   targetInput?: TargetInput;
   executionPolicy?: AnalysisPolicy;
 }) {
+  // Reject invalid associations before reserving a project slot or scan quota.
+  if (input.siteId !== null) {
+    const site = await database().prepare(
+      "SELECT id FROM sites WHERE id = ? AND organization_id = ?",
+    ).bind(input.siteId, input.workspace.organizationId).first<{ id: string }>();
+    if (!site) throw new Error("scan_site_unavailable");
+  }
   const id = createId("scan");
   const entitlement = await reportEntitlementForOrganization(input.workspace.organizationId);
   const policy = analysisPolicy(entitlement.planId);
