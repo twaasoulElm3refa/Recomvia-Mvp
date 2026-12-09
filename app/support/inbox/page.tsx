@@ -31,8 +31,19 @@ export default async function SupportInboxPage() {
   const user = await requireAuthenticatedUser();
   if (!env.RECOMVIA_ADMIN_USER_ID || user.userId !== env.RECOMVIA_ADMIN_USER_ID) notFound();
   const tickets = (await listSupportTickets()).map((ticket) => ({
-    ...ticket,
+    // Only fields needed by the staff UI may cross the server/client boundary.
+    // Future storage columns (including credential hashes) must stay server-side.
+    id: ticket.id,
+    publicId: ticket.publicId,
+    requesterName: ticket.requesterName,
+    requesterEmail: ticket.requesterEmail,
+    question: ticket.question,
     pageUrl: sourcePathForClient(ticket.pageUrl),
+    status: ticket.status,
+    humanReply: ticket.humanReply,
+    createdAt: ticket.createdAt,
+    updatedAt: ticket.updatedAt,
+    answeredAt: ticket.answeredAt,
   }));
   return <AppShell title="Human support inbox" description="Questions the grounded assistant could not answer. Review the original question and publish a reply that the visitor can retrieve privately."><><Link href="/support/fix-reviews" className="mb-6 inline-block text-sm font-bold text-blue-700 underline">Fix Review Queue · طلبات مراجعة الإصلاح</Link><SupportInbox initialTickets={tickets} /></></AppShell>;
 }
