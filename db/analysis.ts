@@ -71,9 +71,26 @@ export async function scheduleMonitoring(workspace: Workspace, scanId: string, i
     ON CONFLICT(organization_id,project_key) DO UPDATE SET input_json=excluded.input_json, target_json=excluded.target_json,
       last_scan_id=excluded.last_scan_id, next_run_at=excluded.next_run_at,
       state=CASE WHEN monitoring_schedules.state='paused' THEN 'paused' ELSE 'active' END,
-      last_status='completed', updated_at=CURRENT_TIMESTAMP`)
+      last_status='completed', updated_at=CURRENT_TIMESTAMP
+    WHERE monitoring_schedules.last_scan_id IS NOT excluded.last_scan_id
+      AND NOT EXISTS (SELECT 1 FROM scans previous JOIN scans incoming ON incoming.id=excluded.last_scan_id
+        WHERE previous.id=monitoring_schedules.last_scan_id AND previous.organization_id=excluded.organization_id
+          AND previous.project_key=excluded.project_key AND previous.status='completed'
+          AND (COALESCE(previous.completed_at,previous.created_at),previous.rowid) >
+              (COALESCE(incoming.completed_at,incoming.created_at),incoming.rowid))`)
     .bind(createId("monitor"), workspace.organizationId, workspace.userId, projectKey, JSON.stringify(input), JSON.stringify(target), scanId, `+${policy.monitoringDays} days`, scanId, workspace.organizationId, projectKey).run();
-  if (result.meta.changes !== 1) throw new Error("monitoring_scan_unavailable");
+  if (result.meta.changes === 1) return;
+  // A duplicate or older completion is a successful no-op, not a new monitoring interval.
+  // Distinguish it from an invalid or foreign scan without performing another write.
+  const alreadyScheduled = await db().prepare(`SELECT 1 FROM scans incoming
+    JOIN monitoring_schedules m ON m.organization_id=incoming.organization_id AND m.project_key=incoming.project_key
+    JOIN scans previous ON previous.id=m.last_scan_id AND previous.organization_id=m.organization_id
+      AND previous.project_key=m.project_key AND previous.status='completed'
+    WHERE incoming.id=? AND incoming.organization_id=? AND incoming.project_key=? AND incoming.status='completed'
+      AND (COALESCE(previous.completed_at,previous.created_at),previous.rowid) >=
+          (COALESCE(incoming.completed_at,incoming.created_at),incoming.rowid)`)
+    .bind(scanId, workspace.organizationId, projectKey).first();
+  if (!alreadyScheduled) throw new Error("monitoring_scan_unavailable");
 }
 export type MonitoringJob = { id: string; organizationId: string; userId: string; email: string; displayName: string; inputJson: string; targetJson: string; projectKey: string; lastScanId: string | null; leaseToken: string };
 // Match the workspace guard: a legacy owner membership is only valid if
