@@ -405,6 +405,33 @@ export function isBusinessContextCandidate(value: string) {
   return clean.split(/\s+/).length <= 18;
 }
 
+// Only active markup can supply visible business copy or service-card evidence.
+function activeBusinessMarkup(html: string) {
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const parts: string[] = [];
+  let cursor = 0;
+  let templateDepth = 0;
+  for (const token of html.matchAll(tokens)) {
+    if (!templateDepth) parts.push(html.slice(cursor, token.index));
+    cursor = token.index + token[0].length;
+    if (token[3]?.toLowerCase() === "template") {
+      if (token[2] !== "/") templateDepth++;
+      else if (templateDepth > 0) templateDepth--;
+      if (!templateDepth) parts.push(" ");
+      continue;
+    }
+    if (templateDepth) continue;
+    if (!token[3]) {
+      parts.push(" ");
+      continue;
+    }
+    // Quoted angle brackets are attributes, not nested HTML elements.
+    parts.push("<" + token[0].slice(1, -1).replace(/</g, "&lt;").replace(/>/g, "&gt;") + ">");
+  }
+  if (!templateDepth) parts.push(html.slice(cursor));
+  return parts.join("");
+}
+
 function visibleTextFromFragment(value: string) {
   return decodeHtmlEntities(
     value
@@ -780,9 +807,10 @@ export function discoverWebsiteContext(
     siteName ||
     titleCandidate ||
     hostnameBrand(input.finalUrl);
-  const visibleCandidates = visibleBusinessCandidates(input.html, brand);
+  const businessMarkup = activeBusinessMarkup(input.html);
+  const visibleCandidates = visibleBusinessCandidates(businessMarkup, brand);
   const navigationOfferings = anchorOfferings(input.html, input.finalUrl);
-  const cardOfferings = serviceCardOfferings(input.html);
+  const cardOfferings = serviceCardOfferings(businessMarkup);
   const visibleOfferings = unique([
     ...navigationOfferings,
     ...cardOfferings,
