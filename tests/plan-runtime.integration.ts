@@ -1220,3 +1220,40 @@ test("monitoring history retains corrupt scores without inventing a change", asy
     });
   }
 });
+
+test("revoked monitoring memberships cannot apply late outcomes", async () => {
+  for (const scenario of ["membership removed", "owner changed", "valid member"] as const) {
+    await setup("essential", async (db, requests) => {
+      assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+      db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+      const lease = await claimMonitoringJob();
+      assert.ok(lease);
+      if (scenario === "membership removed") {
+        db.prepare("DELETE FROM organization_members WHERE organization_id=? AND user_id=?").run(lease.organizationId, lease.userId);
+      } else {
+        db.exec("INSERT INTO users (id,email) VALUES ('monitor-replacement','monitor-replacement@example.test')");
+        db.prepare("UPDATE organizations SET owner_user_id='monitor-replacement' WHERE id=?").run(lease.organizationId);
+        if (scenario === "valid member") {
+          db.prepare("UPDATE organization_members SET role='member' WHERE organization_id=? AND user_id=?").run(lease.organizationId, lease.userId);
+        }
+      }
+      const schedule = () => ({ ...db.prepare("SELECT last_scan_id,last_status,state,next_run_at,lease_token,lease_until FROM monitoring_schedules WHERE id=?").get(lease.id)! });
+      const before = schedule();
+      const costs = count(db, "cost_ledger");
+      await releaseMonitoringJob(lease, "subscription_required", true);
+      const after = schedule();
+      if (scenario === "valid member") {
+        assert.equal(after.state, "paused");
+        assert.equal(after.last_status, "subscription_required");
+        assert.equal(after.lease_token, null);
+        assert.equal(after.lease_until, null);
+      } else {
+        assert.deepEqual(after, { ...before, lease_token: null, lease_until: null }, scenario);
+        assert.equal(await claimMonitoringJob(), null);
+      }
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(count(db, "cost_ledger"), costs);
+      assert.equal(requests.length, 12);
+    });
+  }
+});
