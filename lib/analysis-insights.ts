@@ -107,7 +107,8 @@ export async function buildAnalysisInsights(input: {
     version: "evidence-insights-v1", level: advanced ? "advanced" : policy.plan === "free" ? "initial" : "detailed", basisKey,
     scope: { models, questions: prompts.length, requestedPages: target.websiteUrl ? policy.pageLimit : 0, auditedPages: pages.filter((page) => !page.error).length,
       coverageComplete: hasCompleteMeasurementCoverage(models, prompts, runs),
-      missingCostRuns: runs.filter((run) => run.estimatedCostMicros === null && run.error?.code !== "budget_exhausted").length,
+      // Match ledger accounting: planned observations skipped by the budget or model circuit never called the provider.
+      missingCostRuns: runs.filter((run) => run.estimatedCostMicros === null && !["budget_exhausted", "model_rate_limited", "model_unavailable"].includes(run.error?.code || "")).length,
       recordedProviderCostMicros: runs.reduce((total, run) => total + (run.estimatedCostMicros ?? 0), 0) },
     byEngine: models.map((model) => {
       const sample = prompts.flatMap((prompt) => {
