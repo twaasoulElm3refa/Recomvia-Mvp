@@ -188,11 +188,23 @@ function clip(value: string, length = 260) {
 
 function jsonLdObjects(html: string): unknown[] {
   const objects: unknown[] = [];
-  for (const match of html.matchAll(
-    /<script\b[^>]*type\s*=\s*["']application\/ld\+json["'][^>]*>([\s\S]*?)<\/script>/gi,
-  )) {
+  // Treat complete HTML tokens as opaque so embedded examples and attributes
+  // cannot become identity, offering or market evidence.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|(<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>)([\s\S]*?)(<\/\2\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let templateDepth = 0;
+  for (const match of html.matchAll(tokens)) {
+    if (match[6]?.toLowerCase() === "template") {
+      if (match[5] !== "/") templateDepth++;
+      else if (templateDepth > 0) templateDepth--;
+      continue;
+    }
+    if (templateDepth || match[2]?.toLowerCase() !== "script" || !match[4]) continue;
+    const attrs = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    const type = Array.from(match[1].replace(/^<script/i, "").matchAll(attrs))
+      .find((attr) => attr[1].toLowerCase() === "type");
+    if (!type || decodeHtmlEntities(type[2] ?? type[3] ?? type[4] ?? "").trim().toLowerCase() !== "application/ld+json") continue;
     try {
-      const parsed = JSON.parse(match[1].trim());
+      const parsed = JSON.parse(match[3].trim());
       // Keep root arrays intact; spreading a wide array can exceed argument limits.
       objects.push(parsed);
     } catch {
