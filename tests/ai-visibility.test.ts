@@ -2095,3 +2095,28 @@ test("invalid or nonspecific declared languages use visible-script detection", (
     }, htmlLang);
   }
 });
+
+
+test("website identity metadata uses exact attributes and rejects ambiguous declarations", () => {
+  const cases = [
+    ['<meta data-property="og:site_name" content="Fake">', "Actual Brand", "Page title on submitted domain"],
+    ['<meta property="og:site_name" data-content="Fake">', "Actual Brand", "Page title on submitted domain"],
+    ['<meta-custom property="og:site_name" content="Fake">', "Actual Brand", "Page title on submitted domain"],
+    ['<div data-example=\'<meta property="og:site_name" content="Fake">\'>', "Actual Brand", "Page title on submitted domain"],
+    ['<meta property="description" property="og:site_name" content="Fake">', "Actual Brand", "Page title on submitted domain"],
+    ['<meta property="og:site_name" content="Northstar" content="Fake">', "Northstar", "og:site_name"],
+    ['<meta property=og:site_name content=Northstar>', "Northstar", "og:site_name"],
+    ['<meta property="og:site_name" content="North > Star">', "North > Star", "og:site_name"],
+    ['<meta property="og:site_name" content="First"><meta property="og:site_name" content="Second">', "Actual Brand", "Page title on submitted domain"],
+    ['<meta property="og:site_name" content="Fake"><meta property="og:site_name" content=""><meta name="application-name" content="Northstar">', "Northstar", "application-name"],
+    ['<meta property="og&#58;site_name" content="&#160;نور &amp; نجوم&#160;">', "نور & نجوم", "og:site_name"],
+  ] as const;
+  for (const [html, name, evidence] of cases) {
+    const candidates = discoverWebsiteIdentityCandidates({
+      html,
+      title: "Actual Brand",
+      finalUrl: "https://fixture.example/",
+    });
+    assert.deepEqual(candidates, [{ name, evidence: [evidence] }], html);
+  }
+});
