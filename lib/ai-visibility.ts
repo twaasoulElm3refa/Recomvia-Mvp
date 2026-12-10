@@ -667,13 +667,47 @@ function anchorOfferings(html: string, baseUrl: string) {
 
 function serviceCardOfferings(html: string) {
   const values: string[] = [];
-  for (const match of html.matchAll(
-    /<(?:article|div|section)\b[^>]*(?:class|id)\s*=\s*["'][^"']*(?:service|product|solution|offering)[^"']*["'][^>]*>([\s\S]*?)<\/(?:article|div|section)>/gi,
-  )) {
-    const headings = tagTexts(match[1], "h2|h3|h4");
-    for (const heading of headings)
-      if (heading.length <= 80 && isBusinessContextCandidate(heading))
-        values.push(heading);
+  const containers: { name: string; marked: boolean }[] = [];
+  let markedCount = 0;
+  let heading: { name: string; start: number } | null = null;
+  const tokens = /<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  for (const token of html.matchAll(tokens)) {
+    const name = token[2].toLowerCase();
+    const closing = token[1] === "/";
+    if (["article", "div", "section"].includes(name)) {
+      if (closing) {
+        // Do not let malformed container nesting extend offering evidence.
+        if (containers.at(-1)?.name !== name) {
+          containers.length = 0;
+          markedCount = 0;
+        } else if (containers.pop()?.marked) {
+          markedCount--;
+        }
+        if (!markedCount) heading = null;
+        continue;
+      }
+      const attrs = new Map<string, string>();
+      const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+      for (const match of token[0].replace(/^<[a-z][\w:-]*/i, "").matchAll(pattern)) {
+        const key = match[1].toLowerCase();
+        if (!attrs.has(key)) attrs.set(key, decodeHtmlEntities(match[2] ?? match[3] ?? match[4] ?? ""));
+      }
+      const marked = [attrs.get("class"), attrs.get("id")].some(
+        (value) => value && /(?:service|product|solution|offering)/i.test(value),
+      );
+      containers.push({ name, marked });
+      if (marked) markedCount++;
+    } else if (/^h[234]$/.test(name)) {
+      if (!closing) {
+        heading = markedCount ? { name, start: token.index + token[0].length } : null;
+      } else {
+        if (heading?.name === name && markedCount) {
+          const text = visibleTextFromFragment(html.slice(heading.start, token.index));
+          if (text.length <= 80 && isBusinessContextCandidate(text)) values.push(text);
+        }
+        heading = null;
+      }
+    }
   }
   return unique(values).slice(0, 8);
 }
