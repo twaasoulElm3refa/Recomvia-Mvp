@@ -256,9 +256,23 @@ function metaContent(html: string, key: string) {
   let singleContent: string | null = null;
   // Consume complete tags and exact attribute names. Framework data-* fields,
   // quoted examples and later duplicate attributes are not identity metadata.
-  const tokens = /<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let templateDepth = 0;
+  let inBody = false;
   for (const tag of html.matchAll(tokens)) {
-    if (tag[1].toLowerCase() !== "meta") continue;
+    const name = tag[3]?.toLowerCase();
+    const closing = tag[2] === "/";
+    if (name === "template") {
+      if (!closing) templateDepth++;
+      else if (templateDepth > 0) templateDepth--;
+      continue;
+    }
+    if (templateDepth) continue;
+    if (name === "body") {
+      inBody = !closing;
+      continue;
+    }
+    if (inBody || closing || name !== "meta") continue;
     const attrs = new Map<string, string>();
     const opening = tag[0].replace(/^<meta/i, "");
     const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
