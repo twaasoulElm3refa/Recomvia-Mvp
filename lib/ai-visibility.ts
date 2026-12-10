@@ -216,7 +216,7 @@ function jsonLdObjects(html: string): unknown[] {
 
 function walkJson(
   value: unknown,
-  visit: (object: Record<string, unknown>) => void,
+  visit: (object: Record<string, unknown>) => void | false,
 ) {
   // JSON-LD is untrusted page content. Use an explicit stack to avoid call
   // stack exhaustion while retaining the original depth-first discovery order.
@@ -229,7 +229,7 @@ function walkJson(
       children = node;
     } else {
       const object = node as Record<string, unknown>;
-      visit(object);
+      if (visit(object) === false) continue;
       children = Object.values(object);
     }
     for (let index = children.length - 1; index >= 0; index -= 1) {
@@ -700,6 +700,23 @@ export function discoverWebsiteContext(
         type,
       ),
     );
+    // An explicitly off-site organization and its nested address/offers
+    // describe another entity, not the submitted site's business context.
+    // Social sameAs links alone are not an explicit off-site business URL.
+    if (organizationNode) {
+      const webReferences = [object.url, object["@id"]].filter((value): value is string => {
+        if (typeof value !== "string" || !value.trim()) return false;
+        try {
+          const reference = new URL(value, input.finalUrl);
+          return ["http:", "https:"].includes(reference.protocol) &&
+            !reference.username && !reference.password;
+        } catch {
+          return false;
+        }
+      });
+      if (webReferences.length && !webReferences.some((value) => sameWebsite(value, input.finalUrl)))
+        return false;
+    }
     if (
       organizationNode &&
       !schemaDescription &&
