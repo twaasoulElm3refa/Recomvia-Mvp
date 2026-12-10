@@ -200,16 +200,25 @@ function hostnameBrand(url: string) {
 }
 
 function metaContent(html: string, key: string) {
-  for (const tag of html.match(/<meta\b[^>]*>/gi) ?? []) {
-    const name = tag
-      .match(/(?:name|property)\s*=\s*["']([^"']+)["']/i)?.[1]
-      ?.toLowerCase();
+  let singleContent: string | null = null;
+  // Consume complete tags and exact attribute names. Framework data-* fields,
+  // quoted examples and later duplicate attributes are not identity metadata.
+  const tokens = /<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  for (const tag of html.matchAll(tokens)) {
+    if (tag[1].toLowerCase() !== "meta") continue;
+    const attrs = new Map<string, string>();
+    const opening = tag[0].replace(/^<meta/i, "");
+    const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    for (const match of opening.matchAll(pattern)) {
+      const name = match[1].toLowerCase();
+      if (!attrs.has(name)) attrs.set(name, match[2] ?? match[3] ?? match[4] ?? "");
+    }
+    const name = decodeHtmlEntities(attrs.get("name") || attrs.get("property") || "").toLowerCase();
     if (name !== key.toLowerCase()) continue;
-    return decodeHtmlEntities(
-      tag.match(/content\s*=\s*["']([^"']*)["']/i)?.[1]?.trim() || "",
-    );
+    if (singleContent !== null) return "";
+    singleContent = decodeHtmlEntities(attrs.get("content") || "").trim();
   }
-  return "";
+  return singleContent ?? "";
 }
 
 const SCHEMA_VOCABULARY = new Set(
