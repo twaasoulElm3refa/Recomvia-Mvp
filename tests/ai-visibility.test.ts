@@ -2120,3 +2120,38 @@ test("website identity metadata uses exact attributes and rejects ambiguous decl
     assert.deepEqual(candidates, [{ name, evidence: [evidence] }], html);
   }
 });
+
+
+test("website alternate languages require active links and usable destinations", () => {
+  const html = [
+    '<!-- <link rel="alternate" hreflang="de" href="/de"> -->',
+    '<template><template><link rel="alternate" hreflang="it" href="/it"></template></template>',
+    '<title><link rel="alternate" hreflang="ja" href="/ja"></title>',
+    '<script>const example = \'<link rel="alternate" hreflang="ru" href="/ru">\';</script>',
+    '<div data-hreflang="ko"></div>',
+    '<div data-example=\'<link rel="alternate" hreflang="sv" href="/sv">\'></div>',
+    '<link-custom rel="alternate" hreflang="no" href="/no">',
+    '<link rel="stylesheet" hreflang="nl" href="/nl">',
+    '<link data-rel="alternate" hreflang="fi" href="/fi">',
+    '<link rel="alternate" data-hreflang="pl" href="/pl">',
+    '<link rel="alternate" hreflang="da">',
+    '<link rel="alternate" hreflang="cs" href="#example">',
+    '<link rel="alternate" hreflang="el" href="javascript:void(0)">',
+    '<link rel="alternate" hreflang="tr" href="https://user:pass@example.com/">',
+    '<link rel="stylesheet" rel="alternate" hreflang="pt" href="/pt">',
+    '<link rel="alternate" hreflang="AR&#45;SA" hreflang="he" href="/ar">',
+    '<link rel=alternate hreflang=fr href=/fr>',
+    '<link rel="alternate" hreflang="es" href="https://example.net/es">',
+    '<body><link rel="alternate" hreflang="hu" href="/hu"></body>',
+  ].join("");
+  const result = discoverWebsiteContext({
+    sourceUrl: "https://northstar.example/",
+    finalUrl: "https://northstar.example/",
+    title: "Northstar",
+    description: "",
+    htmlLang: "en",
+    html,
+    visibleText: "",
+  });
+  assert.deepEqual(result.languages.value, ["en", "ar", "fr", "es"]);
+});
