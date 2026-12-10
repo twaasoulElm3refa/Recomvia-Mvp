@@ -668,6 +668,14 @@ test("cost calculation uses only actual provider cost and returns null when unav
   assert.equal(actualProviderCostMicros(-1), null);
 });
 
+test("provider cost conversion rejects overflow and unsafe integer microdollars", () => {
+  for (const invalid of [Number.MAX_VALUE, 1e308, 1e10, Infinity, NaN, "0.001"]) {
+    assert.equal(actualProviderCostMicros(invalid), null, String(invalid));
+  }
+  assert.equal(actualProviderCostMicros(0.000001), 1);
+  assert.equal(actualProviderCostMicros(1e9), 1e15);
+});
+
 
 test("OpenRouter rejects oversized declared provider bodies without parsing or retrying", async () => {
   let cancelled = false;
