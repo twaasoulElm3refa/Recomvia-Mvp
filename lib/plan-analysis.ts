@@ -8,13 +8,26 @@ export type PageEvidence = { url: string; score: number | null; findings: Readin
 export async function auditPlanPages(root: LiveReadinessResult, policy: AnalysisPolicy, onCrawl?: (url: string, usage: CrawlUsage, failed: boolean) => Promise<void>): Promise<PageEvidence[]> {
   const pages: PageEvidence[] = [{ url: root.finalUrl, score: root.readinessScore, findings: root.findings, pageText: root.pageText, error: null }];
   const origin = new URL(root.finalUrl).origin;
+  // Redirect aliases are not additional audited pages. Fragments do not
+  // identify separate HTTP documents; preserve query strings and paths.
+  const pageKey = (address: string) => {
+    const url = new URL(address);
+    url.hash = "";
+    return url.href;
+  };
+  const audited = new Set([pageKey(root.finalUrl)]);
   const links = root.internalLinks.slice().sort((a, b) => Number(/about|service|product|faq|pricing|عن|خدمات/i.test(b)) - Number(/about|service|product|faq|pricing|عن|خدمات/i.test(a)));
   for (const url of links.slice(0, policy.pageLimit - 1)) {
+    if (audited.has(pageKey(url))) continue;
     const usage = { requestCount: 0, bytesFetched: 0 };
     let failed = false;
     try {
       const page = await runLiveReadinessScan(url, origin, usage);
-      pages.push({ url: page.finalUrl, score: page.readinessScore, findings: page.findings, pageText: page.pageText, error: null });
+      const key = pageKey(page.finalUrl);
+      if (!audited.has(key)) {
+        audited.add(key);
+        pages.push({ url: page.finalUrl, score: page.readinessScore, findings: page.findings, pageText: page.pageText, error: null });
+      }
     } catch { failed = true; pages.push({ url, score: null, findings: [], pageText: "", error: "page_unavailable" }); }
     finally { await onCrawl?.(url, usage, failed); }
   }
