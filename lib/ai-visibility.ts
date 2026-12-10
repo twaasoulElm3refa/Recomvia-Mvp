@@ -1148,6 +1148,34 @@ export function aggregateActualVisibility(
   };
 }
 
+/** Score only unambiguous observations of the configured measurement slots. */
+export function aggregatePlannedVisibility(
+  models: string[],
+  prompts: IntentPrompt[],
+  runs: VisibilityEngineRun[],
+): Omit<ActualVisibilityMeasurement, "engineRuns" | "prompts"> {
+  const matched = models.flatMap((model) => prompts.flatMap((prompt) => {
+    const slot = runs.filter((run) => run.model === model && run.promptId === prompt.id);
+    return slot.length === 1 && matchesMeasurementPrompt(slot[0], prompt) ? slot : [];
+  }));
+  const expected = models.length * prompts.length;
+  if (prompts.length && prompts.every((prompt) => prompt.intent === "topic")) {
+    const successful = matched.filter(isObservedSearchRun).length;
+    return {
+      status: successful ? (hasCompleteMeasurementCoverage(models, prompts, runs) ? "measured" : "partial") : "failed",
+      score: null,
+      confidence: 0,
+    };
+  }
+  const excluded = (intent: string) => ["identity", "topic", "entity_resolution"].includes(intent);
+  // The denominator follows the plan, even when an excluded or eligible slot is missing.
+  const expectedEligible = expected - models.length * prompts.filter((prompt) => excluded(prompt.intent)).length;
+  const aggregate = aggregateActualVisibility(matched, expectedEligible + matched.filter((run) => excluded(run.intent)).length);
+  if (aggregate.status === "measured" && !hasCompleteMeasurementCoverage(models, prompts, runs))
+    aggregate.status = "partial";
+  return aggregate;
+}
+
 export async function runActualVisibility(input: {
   adapter: EngineAdapter;
   context: DiscoveredSiteContext;
@@ -1245,24 +1273,5 @@ export async function runActualVisibility(input: {
       finishReason: response.finishReason ?? null,
     });
   }
-  const aggregate = aggregateActualVisibility(engineRuns, prompts.length);
-  if (prompts.length && prompts.every((prompt) => prompt.intent === "topic")) {
-    const successful = engineRuns.filter(
-      (run) =>
-        !run.error && run.responseText && run.surfaceType === "api_with_search",
-    ).length;
-    return {
-      status:
-        successful === prompts.length
-          ? "measured"
-          : successful
-            ? "partial"
-            : "failed",
-      score: null,
-      confidence: 0,
-      engineRuns,
-      prompts,
-    };
-  }
-  return { ...aggregate, engineRuns, prompts };
+  return { ...aggregatePlannedVisibility([input.adapter.model], prompts, engineRuns), engineRuns, prompts };
 }

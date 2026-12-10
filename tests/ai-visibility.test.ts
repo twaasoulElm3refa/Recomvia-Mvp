@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import test from "node:test";
-import { aggregateActualVisibility, hasCompleteMeasurementCoverage, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun } from "../lib/ai-visibility";
+import { aggregateActualVisibility, aggregatePlannedVisibility, hasCompleteMeasurementCoverage, analyzeVisibilityResponse, businessContextForVisibility, discoverWebsiteContext, discoverWebsiteIdentityCandidates, generateIntentPrompts, isTechnicalWebsiteVocabulary, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun } from "../lib/ai-visibility";
 import { generateTargetPrompts, parseTargetDiscovery, type AnalysisTarget, type TargetInput } from "../lib/analysis-target";
 import { runLiveReadinessScan } from "../lib/live-readiness";
 import { decodeHtmlEntities, sanitizeProviderAnswer } from "../lib/answer-text";
@@ -1755,6 +1755,33 @@ test("mismatched measurement context cannot establish coverage or report evidenc
   const duplicate = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched, other], pages: [] });
   assert.equal(duplicate.byEngine[1].observed, 0);
   assert.equal(duplicate.scope.recordedProviderCostMicros, 300);
+});
+
+test("headline visibility scores use only unambiguous planned slots and planned denominators", () => {
+  const prompt: IntentPrompt = { id: "p1", intent: "recommendation", question: "Which analytics tools?", language: "en", country: "Global" };
+  const other: IntentPrompt = { ...prompt, id: "p2", question: "Which alternatives?" };
+  const identity: IntentPrompt = { ...prompt, id: "p3", intent: "identity", question: "What is Northstar?" };
+  const valid = { id: "valid", model: "test/model", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", analysis: { brandVisible: true } } as VisibilityEngineRun;
+  const absent = { ...valid, id: "absent", promptId: other.id, prompt: other.question, responseText: "Other tools", analysis: { ...valid.analysis, brandVisible: false } };
+  const models = [valid.model], prompts = [prompt, other, identity];
+  assert.deepEqual(aggregatePlannedVisibility(models, [prompt, other], [valid, absent]), { status: "measured", score: 50, confidence: 100 });
+  assert.deepEqual(aggregatePlannedVisibility(models, prompts, [valid]), { status: "partial", score: 100, confidence: 50 });
+  for (const invalid of [
+    { ...absent, model: "test/unplanned" },
+    { ...absent, language: "ar" },
+    { ...absent, country: "Saudi Arabia" },
+    { ...absent, prompt: "Unrelated question" },
+    { ...absent, intent: "comparison" as const },
+  ]) {
+    assert.deepEqual(aggregatePlannedVisibility(models, prompts, [valid, invalid]), { status: "partial", score: 100, confidence: 50 });
+  }
+  assert.deepEqual(aggregatePlannedVisibility(models, prompts, [valid, absent, { ...absent, id: "duplicate" }]), { status: "partial", score: 100, confidence: 50 });
+  assert.deepEqual(aggregatePlannedVisibility(models, [prompt], [{ ...valid, model: "test/unplanned" }]), { status: "failed", score: null, confidence: 0 });
+  const topic: IntentPrompt = { ...prompt, intent: "topic" };
+  const topicRun = { ...valid, intent: topic.intent };
+  assert.deepEqual(aggregatePlannedVisibility(models, [topic], [topicRun]), { status: "measured", score: null, confidence: 0 });
+  assert.deepEqual(aggregatePlannedVisibility(models, [topic], [{ ...topicRun, responseText: "  " }]), { status: "failed", score: null, confidence: 0 });
+  assert.deepEqual(aggregatePlannedVisibility(models, [topic], [{ ...topicRun, model: "test/unplanned" }]), { status: "failed", score: null, confidence: 0 });
 });
 
 test("OpenRouter requires a positive safe integer search count or a valid citation", async () => {
