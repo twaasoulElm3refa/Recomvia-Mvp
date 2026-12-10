@@ -1085,6 +1085,12 @@ export function isObservedSearchRun(run: VisibilityEngineRun): boolean {
   return !run.error && Boolean(run.responseText?.trim()) && run.surfaceType === "api_with_search";
 }
 
+/** A response belongs to the planned question only when its full context matches. */
+export function matchesMeasurementPrompt(run: VisibilityEngineRun, prompt: IntentPrompt): boolean {
+  return run.promptId === prompt.id && run.intent === prompt.intent &&
+    run.prompt === prompt.question && run.language === prompt.language && run.country === prompt.country;
+}
+
 /** Complete coverage requires exactly one observed response per configured model and prompt. */
 export function hasCompleteMeasurementCoverage(
   models: string[],
@@ -1094,12 +1100,13 @@ export function hasCompleteMeasurementCoverage(
   if (!models.length || !prompts.length || runs.length !== models.length * prompts.length)
     return false;
   const expected = new Map(
-    models.flatMap((model) => prompts.map((prompt) => [JSON.stringify([model, prompt.id]), prompt.intent] as const)),
+    models.flatMap((model) => prompts.map((prompt) => [JSON.stringify([model, prompt.id]), prompt] as const)),
   );
   if (expected.size !== runs.length) return false;
   for (const run of runs) {
     const key = JSON.stringify([run.model, run.promptId]);
-    if (!isObservedSearchRun(run) || expected.get(key) !== run.intent ||
+    const prompt = expected.get(key);
+    if (!prompt || !isObservedSearchRun(run) || !matchesMeasurementPrompt(run, prompt) ||
         !expected.delete(key)) return false;
   }
   return expected.size === 0;
