@@ -2191,3 +2191,53 @@ test("website navigation offerings require real same-origin service destinations
     "After script service", "Demand forecasting", "Retail insights", "Inventory planning", "تدقيق المحتوى",
   ]);
 });
+
+
+test("website market discovery accepts usable schema lists without promoting empty evidence", () => {
+  const cases = [
+    {
+      url: "https://northstar.example/",
+      fields: { areaServed: ["  Saudi  Arabia ", { "@type": "Country", name: "United Arab Emirates" }, "saudi arabia", null, 7, { name: "  " }], addressCountry: " Egypt " },
+      expected: ["Saudi Arabia", "United Arab Emirates", "Egypt", "Global"],
+      confidence: 86,
+      evidence: "Structured geographic data",
+    },
+    {
+      url: "https://northstar.sa/",
+      fields: { areaServed: ["", "   ", { name: "" }], addressCountry: { name: "\t" } },
+      expected: ["Saudi Arabia"],
+      confidence: 68,
+      evidence: "Country-code domain",
+    },
+    {
+      url: "https://northstar.example/",
+      fields: { areaServed: [], addressCountry: { name: 42 } },
+      expected: ["Global"],
+      confidence: 30,
+      evidence: "No specific market found",
+    },
+    {
+      url: "https://northstar.example/",
+      fields: { areaServed: { "@type": "Place", name: "Trinidad &amp; Tobago" } },
+      expected: ["Trinidad & Tobago", "Global"],
+      confidence: 86,
+      evidence: "Structured geographic data",
+    },
+  ];
+  for (const entry of cases) {
+    const result = discoverWebsiteContext({
+      sourceUrl: entry.url,
+      finalUrl: entry.url,
+      title: "Northstar",
+      description: "",
+      htmlLang: "en",
+      html: '<script type="application/ld+json">' + JSON.stringify({ "@type": "Organization", name: "Northstar", ...entry.fields }) + "</script>",
+      visibleText: "",
+    });
+    assert.deepEqual(result.markets, {
+      value: entry.expected,
+      confidence: entry.confidence,
+      evidence: [entry.evidence],
+    });
+  }
+});
