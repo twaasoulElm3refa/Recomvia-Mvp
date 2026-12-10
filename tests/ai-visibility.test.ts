@@ -359,6 +359,39 @@ test("extracts brand visibility, recommendation, list position, competitors, and
   assert.ok(analysis.evidence.some(item => item.type === "citation" && item.sourceUrl === "https://source.example/a"));
 });
 
+test("numbered positions require the named entry rather than a substring or description", () => {
+  for (const [brand, aliases, text, visible, position] of [
+    ["Northstar", [], "1. NorthstarPlus — analytics", false, null],
+    ["Northstar", [], "1. RivalCo — compared with Northstar", true, null],
+    ["Northstar", [], "1. RivalCo — compared with Northstar\n2. Northstar — analytics", true, 2],
+    ["Northstar", [], "0. Northstar — invalid rank", true, null],
+    ["Northstar", [], "3. **Northstar** — analytics", true, 3],
+    ["Northstar", ["NS Analytics"], "4) [NS Analytics](https://example.test/) — tools", true, 4],
+    ["أفق", [], "1. آفاق — البديل\n2. مقارنة مع أفق", true, null],
+    ["أفق", [], "2. **أفق** — التحليلات", true, 2],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand, aliases: [...aliases], responseText: text, sourceUrl: "",
+      knownCompetitors: [], citations: [],
+    });
+    assert.equal(analysis.brandVisible, visible, text);
+    assert.equal(analysis.recommendationPosition, position, text);
+    assert.equal(analysis.evidence.some((item) => item.type === "list_position"), position !== null, text);
+    if (position === null) assert.notEqual(analysis.recommendationStatus, "listed", text);
+  }
+});
+
+test("competitor evidence does not attribute another entity's numbered entry to a comparison", () => {
+  const analysis = analyzeVisibilityResponse({
+    brand: "Northstar", responseText: "1. Northstar — comparable with RivalCo\n2. RivalCoPlus — analytics",
+    sourceUrl: "", knownCompetitors: ["RivalCo"], citations: [],
+  });
+  assert.equal(analysis.recommendationPosition, 1);
+  const rival = analysis.evidence.find((item) => item.type === "competitor_mention" && item.entityName === "RivalCo");
+  assert.ok(rival);
+  assert.equal(rival.position, null);
+});
+
 test("keeps Actual AI Visibility scoring independent from readiness", () => {
   const readinessScore = 91;
   const run = {
