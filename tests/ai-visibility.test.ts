@@ -2337,3 +2337,36 @@ test("direct identity discovery ignores inactive and body-only metadata", () => 
     html, title: "Actual Brand", finalUrl: "https://fixture.example/",
   }), [{ name: "Northstar", evidence: ["og:site_name"] }]);
 });
+
+test("website business copy and service cards require active markup", () => {
+  const fake = '<section class="services"><h2>Ghost consulting</h2></section><p>We provide Ghost logistics</p>';
+  const variants = [
+    "<!--" + fake + "-->",
+    "<script>const example = '" + fake + "';</script>",
+    "<style>" + fake + "</style>",
+    "<textarea>" + fake + "</textarea>",
+    "<noscript>" + fake + "</noscript>",
+    "<title>" + fake + "</title>",
+    "<template><template></template>" + fake + "</template>",
+    "<div data-example='" + fake + "'></div>",
+  ];
+  const active = '<section class="services"><h2>Retail forecasting</h2></section><p>We provide Retail analytics</p>';
+  for (const inert of variants) {
+    const input = {
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Northstar", description: "", htmlLang: "en",
+      html: inert + active, visibleText: "Retail forecasting. We provide Retail analytics.",
+    };
+    const result = discoverWebsiteContext(input);
+    assert.equal(result.category.value, "Retail analytics", inert);
+    assert.deepEqual(result.offerings.value, ["Retail forecasting"], inert);
+    assert.equal(result.description.value, "Retail analytics", inert);
+  }
+  const result = discoverWebsiteContext({
+    sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+    title: "Northstar", description: "", htmlLang: "en",
+    html: '<template>' + fake, visibleText: "",
+  });
+  assert.deepEqual(result.offerings.value, []);
+  assert.equal(result.category.value, "");
+});
