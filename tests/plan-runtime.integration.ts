@@ -1196,3 +1196,27 @@ test("late monitoring outcomes cannot overwrite an explicitly paused schedule", 
     assert.equal(requests.length, 12);
   });
 });
+
+test("monitoring history retains corrupt scores without inventing a change", async () => {
+  for (const value of [-1, 101, 12.5, "not-a-score", null, 0, 100] as const) {
+    await setup("essential", async (db, requests) => {
+      const first = await POST(request(person));
+      assert.equal(first.status, 201);
+      const { scan } = await read(first);
+      db.prepare("UPDATE scans SET actual_visibility_score=? WHERE id=?").run(value, scan.id);
+      state.env.MONITORING_SECRET = secret;
+      db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+      state.user = null;
+      assert.deepEqual(await (await tick()).json(), { processed: 1, status: "completed" });
+      const latest = db.prepare("SELECT i.details_json,s.actual_visibility_score FROM scan_insights i JOIN scans s ON s.id=i.scan_id WHERE s.id<>?").get(scan.id)!;
+      const details = JSON.parse(String(latest.details_json));
+      const valid = value === 0 || value === 100;
+      assert.equal(details.history[0].scanId, scan.id);
+      assert.equal(details.history[0].score, valid ? value : null, String(value));
+      assert.equal(details.history[0].comparable, valid || value === null, String(value));
+      assert.deepEqual(details.change, valid ? { previousScanId: scan.id, percentagePoints: Number(latest.actual_visibility_score) - Number(value) } : null, String(value));
+      assert.equal(db.prepare("SELECT actual_visibility_score FROM scans WHERE id=?").get(scan.id)?.actual_visibility_score, value);
+      assert.equal(requests.length, 25);
+    });
+  }
+});
