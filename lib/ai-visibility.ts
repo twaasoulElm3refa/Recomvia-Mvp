@@ -562,17 +562,52 @@ export function discoverWebsiteIdentityCandidates(
   return [...merged.values()];
 }
 
-function anchorOfferings(html: string) {
+function anchorOfferings(html: string, baseUrl: string) {
   const values: string[] = [];
-  for (const match of html.matchAll(
-    /<a\b[^>]*href\s*=\s*["'][^"']*\/(?:products?|services?|solutions?|platform|features?)(?:[\/?#"'][^"']*)?["'][^>]*>([\s\S]*?)<\/a>/gi,
-  )) {
-    const text = visibleTextFromFragment(match[1]);
-    if (
-      text.length <= 80 &&
-      isBusinessContextCandidate(text)
-    )
-      values.push(text);
+  const base = new URL(baseUrl);
+  // Inspect complete active anchor tokens. A data-href, external service link,
+  // or service-like query parameter is not evidence of this site's offerings.
+  const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
+  let templateDepth = 0;
+  let cursor = 0;
+  let label: string[] | null = null;
+  for (const tag of html.matchAll(tokens)) {
+    if (label && !templateDepth) label.push(html.slice(cursor, tag.index));
+    cursor = tag.index + tag[0].length;
+    const name = tag[3]?.toLowerCase();
+    const closing = tag[2] === "/";
+    if (name === "template") {
+      if (!closing) templateDepth++;
+      else if (templateDepth > 0) templateDepth--;
+      continue;
+    }
+    if (templateDepth || name !== "a") continue;
+    if (closing) {
+      if (label) {
+        const text = decodeHtmlEntities(label.join(" ")).replace(/\s+/g, " ").trim();
+        if (text.length <= 80 && isBusinessContextCandidate(text)) values.push(text);
+      }
+      label = null;
+      continue;
+    }
+    label = null;
+    const attrs = new Map<string, string>();
+    const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
+    for (const match of tag[0].replace(/^<a/i, "").matchAll(pattern)) {
+      const key = match[1].toLowerCase();
+      if (!attrs.has(key)) attrs.set(key, match[2] ?? match[3] ?? match[4] ?? "");
+    }
+    const href = decodeHtmlEntities(attrs.get("href") || "").trim();
+    if (!href || /^[#?]/.test(href)) continue;
+    try {
+      const url = new URL(href, base);
+      if (url.origin === base.origin && !url.username && !url.password &&
+          /\/(?:products?|services?|solutions?|platform|features?)(?:\/|$)/i.test(url.pathname)) {
+        label = [];
+      }
+    } catch {
+      // Invalid navigation targets do not establish a business offering.
+    }
   }
   return unique(values).slice(0, 8);
 }
@@ -698,7 +733,7 @@ export function discoverWebsiteContext(
     titleCandidate ||
     hostnameBrand(input.finalUrl);
   const visibleCandidates = visibleBusinessCandidates(input.html, brand);
-  const navigationOfferings = anchorOfferings(input.html);
+  const navigationOfferings = anchorOfferings(input.html, input.finalUrl);
   const cardOfferings = serviceCardOfferings(input.html);
   const visibleOfferings = unique([
     ...navigationOfferings,

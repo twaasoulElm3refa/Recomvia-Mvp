@@ -1227,7 +1227,8 @@ test("website identity discovery ignores inert markup but preserves active JSON-
   const cases: Array<{ label: string; head?: string; body?: string; realSchema?: boolean }> = [
     { label: "commented schema and metadata", head: "<!-- " + fakeSchema + fakeMeta + " -->" },
     { label: "template schema and fake offering", body: "<template>" + fakeSchema + fakeMeta + fakeOffering + "</template>" },
-    { label: "JavaScript string containing copyable markup", body: "<script>const example = " + JSON.stringify(fakeSchema + fakeMeta + fakeOffering) + ";</script>" },
+    // Escape the inner closing script token so the HTML parser keeps the whole example inert.
+    { label: "JavaScript string containing copyable markup", body: "<script>const example = " + JSON.stringify(fakeSchema + fakeMeta + fakeOffering).replaceAll("</script>", "<\\/script>") + ";</script>" },
     { label: "textarea examples", body: "<textarea>" + fakeSchema + fakeMeta + fakeOffering + "</textarea>" },
     { label: "body-only Open Graph tag", body: fakeMeta + "<p>Real website services.</p>" },
     { label: "double-encoded type is not JSON-LD", head: fakeSchema.replace('application/ld+json', 'application/ld&amp;#43;json') },
@@ -2154,4 +2155,39 @@ test("website alternate languages require active links and usable destinations",
     visibleText: "",
   });
   assert.deepEqual(result.languages.value, ["en", "ar", "fr", "es"]);
+});
+
+
+test("website navigation offerings require real same-origin service destinations", () => {
+  const html = [
+    '<!-- <a href="/services/comment">Comment Offer</a> -->',
+    '<template><template><a href="/services/template">Template Offer</a></template></template>',
+    '<div data-example=\'<a href="/services/example">Quoted Offer</a>\'>Example</div>',
+    '<a data-href="/services/fake">Data Offer</a>',
+    '<a href="/about" href="/services/fake">Duplicate Offer</a>',
+    '<a href="https://external.example/services/other">External Offer</a>',
+    '<a href="https://user@northstar.example/services/fake">Credential Offer</a>',
+    '<a href="/about?next=/services/fake">Query Offer</a>',
+    '<a href="#/services/fake">Fragment Offer</a>',
+    '<a href="javascript:/services/fake">Script Offer</a>',
+    '<a-custom href="/services/fake">Custom Offer</a-custom>',
+    '<script>const example = \'<a href="/services/fake">Script Example Offer</a>\';</script>',
+    '<script>const example = "safe";</script><a href="/services/after-script">After script service</a>',
+    '<a href="/services/forecasting">Demand <strong>forecasting</strong></a>',
+    '<a HREF=/products/insights>Retail insights</a>',
+    '<a href="https://northstar.example/solutions/planning">Inventory planning</a>',
+    '<a href="/services/audit">تدقيق<!-- hidden --><template>Hidden</template> المحتوى</a>',
+  ].join("");
+  const result = discoverWebsiteContext({
+    sourceUrl: "https://northstar.example/",
+    finalUrl: "https://northstar.example/",
+    title: "Northstar",
+    description: "",
+    htmlLang: "en",
+    html,
+    visibleText: "",
+  });
+  assert.deepEqual(result.offerings.value, [
+    "After script service", "Demand forecasting", "Retail insights", "Inventory planning", "تدقيق المحتوى",
+  ]);
 });
