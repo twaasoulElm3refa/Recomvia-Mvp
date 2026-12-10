@@ -48,6 +48,7 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
   const previous = await db().prepare(`SELECT s.id, s.completed_at AS at, s.actual_visibility_score AS score, i.details_json AS details
     FROM scans s JOIN scan_insights i ON i.scan_id=s.id WHERE s.organization_id=? AND s.project_key=? AND s.id<>? AND s.status='completed'
     ORDER BY s.completed_at DESC, s.rowid DESC LIMIT 8`).bind(workspace.organizationId, analysisProjectKey(input), scanId).all<{ id: string; at: string; score: number | null; details: string }>();
+  const validScore = (value: unknown): value is number => typeof value === "number" && Number.isInteger(value) && value >= 0 && value <= 100;
   const history = previous.results.map((row) => {
     // Legacy or damaged history must not fail a fresh, already measured scan.
     // Keep its row visible but require explicit complete coverage for comparison.
@@ -59,10 +60,12 @@ export async function saveInsights(workspace: Workspace, scanId: string, input: 
     } catch {
       // Invalid historical JSON is not comparison evidence.
     }
-    return { scanId: row.id, at: row.at, score: row.score, comparable };
+    // A corrupt score is not a measurement; preserve the row but never use it as a baseline.
+    return { scanId: row.id, at: row.at, score: validScore(row.score) ? row.score : null,
+      comparable: comparable && (row.score === null || validScore(row.score)) };
   });
   const prior = history.find((item) => item.comparable && item.score !== null);
-  const change = prior && score !== null ? { previousScanId: prior.scanId, percentagePoints: score - prior.score! } : null;
+  const change = prior && validScore(score) ? { previousScanId: prior.scanId, percentagePoints: score - prior.score! } : null;
   // Check ownership and lifecycle in the same statement as the upsert.
   const result = await db().prepare(`INSERT INTO scan_insights (scan_id,details_json)
     SELECT id,? FROM scans WHERE id=? AND organization_id=? AND status='running'
