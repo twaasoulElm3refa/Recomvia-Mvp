@@ -1,4 +1,4 @@
-import { aggregateActualVisibility, hasCompleteMeasurementCoverage, isObservedSearchRun, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun, type ActualVisibilityMeasurement } from "./ai-visibility";
+import { aggregatePlannedVisibility, runActualVisibility, type DiscoveredSiteContext, type IntentPrompt, type VisibilityEngineRun, type ActualVisibilityMeasurement } from "./ai-visibility";
 import type { EngineAdapter, EngineResponse } from "./ai-engines/engine-adapter";
 import type { AnalysisPolicy } from "./analysis-policy";
 import { runLiveReadinessScan, type LiveReadinessResult, type ReadinessFinding, type CrawlUsage } from "./live-readiness";
@@ -99,12 +99,6 @@ export async function runPlanVisibility(input: {
   const workers = await Promise.allSettled(input.adapters.map((adapter, index) => worker(adapter, index)));
   const failed = workers.find((result): result is PromiseRejectedResult => result.status === "rejected");
   if (failed) throw failed.reason;
-  const aggregate = aggregateActualVisibility(runs, jobs.length);
-  if (input.prompts.every((prompt) => prompt.intent === "topic")) {
-    const successful = runs.filter(isObservedSearchRun).length;
-    aggregate.status = successful === jobs.length ? "measured" : successful ? "partial" : "failed";
-    aggregate.score = null; aggregate.confidence = 0;
-  }
-  if (aggregate.status === "measured" && !hasCompleteMeasurementCoverage(input.adapters.map((adapter) => adapter.model), input.prompts, runs)) aggregate.status = "partial";
+  const aggregate = aggregatePlannedVisibility(input.adapters.map((adapter) => adapter.model), input.prompts, runs);
   return { ...aggregate, engineRuns: runs, prompts: input.prompts };
 }
