@@ -2155,3 +2155,36 @@ test("website alternate languages require active links and usable destinations",
   });
   assert.deepEqual(result.languages.value, ["en", "ar", "fr", "es"]);
 });
+
+
+test("website navigation offerings require real same-origin service destinations", () => {
+  const html = [
+    '<!-- <a href="/services/comment">Comment Offer</a> -->',
+    '<template><template><a href="/services/template">Template Offer</a></template></template>',
+    '<div data-example=\'<a href="/services/example">Quoted Offer</a>\'>Example</div>',
+    '<a data-href="/services/fake">Data Offer</a>',
+    '<a href="/about" href="/services/fake">Duplicate Offer</a>',
+    '<a href="https://external.example/services/other">External Offer</a>',
+    '<a href="https://user@northstar.example/services/fake">Credential Offer</a>',
+    '<a href="/about?next=/services/fake">Query Offer</a>',
+    '<a href="#/services/fake">Fragment Offer</a>',
+    '<a href="javascript:/services/fake">Script Offer</a>',
+    '<a-custom href="/services/fake">Custom Offer</a-custom>',
+    '<a href="/services/forecasting">Demand <strong>forecasting</strong></a>',
+    '<a HREF=/products/insights>Retail insights</a>',
+    '<a href="https://northstar.example/solutions/planning">Inventory planning</a>',
+    '<a href="/services/audit">تدقيق<!-- hidden --><template>Hidden</template> المحتوى</a>',
+  ].join("");
+  const result = discoverWebsiteContext({
+    sourceUrl: "https://northstar.example/",
+    finalUrl: "https://northstar.example/",
+    title: "Northstar",
+    description: "",
+    htmlLang: "en",
+    html,
+    visibleText: "",
+  });
+  assert.deepEqual(result.offerings.value, [
+    "Demand forecasting", "Retail insights", "Inventory planning", "تدقيق المحتوى",
+  ]);
+});
