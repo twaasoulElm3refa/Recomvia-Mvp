@@ -260,19 +260,19 @@ function metaContent(html: string, key: string) {
   let templateDepth = 0;
   let inBody = false;
   for (const tag of html.matchAll(tokens)) {
-    const name = tag[3]?.toLowerCase();
+    const tagName = tag[3]?.toLowerCase();
     const closing = tag[2] === "/";
-    if (name === "template") {
+    if (tagName === "template") {
       if (!closing) templateDepth++;
       else if (templateDepth > 0) templateDepth--;
       continue;
     }
     if (templateDepth) continue;
-    if (name === "body") {
+    if (tagName === "body") {
       inBody = !closing;
       continue;
     }
-    if (inBody || closing || name !== "meta") continue;
+    if (inBody || closing || tagName !== "meta") continue;
     const attrs = new Map<string, string>();
     const opening = tag[0].replace(/^<meta/i, "");
     const pattern = /([^\s"'<>/=]+)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s>]+)))?/g;
