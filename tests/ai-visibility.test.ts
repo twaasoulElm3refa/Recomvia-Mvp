@@ -2370,3 +2370,25 @@ test("website business copy and service cards require active markup", () => {
   assert.deepEqual(result.offerings.value, []);
   assert.equal(result.category.value, "");
 });
+
+
+test("service card offerings require real attributes and respect nested container scope", () => {
+  const cases = [
+    ['<section data-class="services"><h2>Ghost consulting</h2></section>', []],
+    ['<div data-id="products"><h3>Ghost consulting</h3></div>', []],
+    ['<article title="class=\'services\'"><h2>Ghost consulting</h2></article>', []],
+    ['<section class="ordinary" class="services"><h2>Ghost consulting</h2></section>', []],
+    ['<section class="services"><div><h2>Retail forecasting</h2></div><h3>Demand planning</h3></section><h2>Outside consulting</h2>', ["Retail forecasting", "Demand planning"]],
+    ['<div class=product-cards><article><h4>Retail <span>forecasting</span></h4></article></div>', ["Retail forecasting"]],
+    ['<section ID="solutions"><h2>Demand planning</h2></section>', ["Demand planning"]],
+    ['<div><section class="services"><h2>Retail forecasting</h2></section><h2>Outside consulting</h2></div>', ["Retail forecasting"]],
+    ['<section class="services"><div></section><h2>Outside consulting</h2>', []],
+  ] as const;
+  for (const [html, expected] of cases) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Northstar", description: "", htmlLang: "en", html, visibleText: "",
+    });
+    assert.deepEqual(result.offerings.value, expected, html);
+  }
+});
