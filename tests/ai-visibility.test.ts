@@ -2274,3 +2274,38 @@ test("website context accepts only active JSON-LD with an actual type attribute"
     assert.deepEqual(discoverWebsiteContext(input).markets.value, ["Saudi Arabia", "Global"], opening);
   }
 });
+
+
+test("off-site organization nodes and their nested evidence do not describe the submitted site", () => {
+  const outside = {
+    "@type": "Organization", name: "Outside Partner", url: "https://outside.example/",
+    description: "Foreign logistics consulting", category: "Foreign logistics",
+    areaServed: "France", address: { "@type": "PostalAddress", addressCountry: "Germany" },
+    makesOffer: { "@type": "Service", name: "Foreign logistics consulting", areaServed: "Canada" },
+  };
+  const local = {
+    "@type": "Organization", name: "Northstar", url: "https://fixture.example/",
+    areaServed: "Saudi Arabia", address: { "@type": "PostalAddress", addressCountry: "Egypt" },
+    makesOffer: { "@type": "Service", name: "Retail forecasting" },
+  };
+  const cases = [
+    { graph: [outside, local], markets: ["Saudi Arabia", "Egypt", "Global"], offerings: ["Retail forecasting"] },
+    { graph: [outside], markets: ["Global"], offerings: [] },
+    { graph: [{ "@type": "WebPage", publisher: { ...outside, url: undefined, "@id": "https://outside.example/#org" } }, local], markets: ["Saudi Arabia", "Egypt", "Global"], offerings: ["Retail forecasting"] },
+    { graph: [{ ...local, url: undefined, "@id": "#organization" }], markets: ["Saudi Arabia", "Egypt", "Global"], offerings: ["Retail forecasting"] },
+    { graph: [{ ...local, url: undefined, sameAs: "https://social.example/northstar" }], markets: ["Saudi Arabia", "Egypt", "Global"], offerings: ["Retail forecasting"] },
+    { graph: [{ ...local, url: "https://www.fixture.example/" }], markets: ["Saudi Arabia", "Egypt", "Global"], offerings: ["Retail forecasting"] },
+  ];
+  for (const entry of cases) {
+    const discovered = discoverWebsiteContext({
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Northstar", description: "", htmlLang: "en",
+      html: '<script type="application/ld+json">' + JSON.stringify({ "@graph": entry.graph }) + '</script>',
+      visibleText: "Retail forecasting. Foreign logistics consulting. Foreign logistics.",
+    });
+    assert.deepEqual(discovered.markets.value, entry.markets, JSON.stringify(entry.graph));
+    assert.deepEqual(discovered.offerings.value, entry.offerings, JSON.stringify(entry.graph));
+    assert.equal(discovered.category.value, "", JSON.stringify(entry.graph));
+    assert.notEqual(discovered.description.evidence[0], "Structured data description");
+  }
+});
