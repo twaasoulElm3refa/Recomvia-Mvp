@@ -631,9 +631,17 @@ test("monitor trigger accepts valid chunked UTF-8 without requiring Content-Leng
 });
 
 test("a repeated provider model cannot masquerade as multiple independent models", async () => {
-  await setup("essential", async () => {
-    const body = await read(await POST(request(person)));
-    assert.equal(body.scan.actualVisibilityStatus, "partial");
+  await setup("essential", async (db, requests) => {
+    const response = await POST(request(person));
+    assert.equal(response.status, 201);
+    const body = await read(response);
+    // No unambiguous planned observation remains; absence is not a measured zero.
+    assert.equal(body.scan.actualVisibilityStatus, "failed");
+    assert.equal(body.scan.actualVisibilityScore, null);
+    assert.equal(body.scan.actualVisibilityConfidence, 0);
+    assert.equal(requests.length, 13);
+    assert.equal(count(db, "engine_runs"), 12);
+    assert.equal(Number(db.prepare("SELECT SUM(cost_micros) n FROM cost_ledger WHERE category IN ('ai_engine','entity_discovery')").get()?.n), requests.length * 1000);
     assert.equal(body.scan.insights!.scope.coverageComplete, false);
     const insights = body.scan.insights!;
     assert.deepEqual(insights.byEngine.map((row) => row.model), insights.scope.models);
