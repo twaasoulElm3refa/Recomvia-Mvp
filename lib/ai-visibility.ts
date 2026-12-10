@@ -896,17 +896,17 @@ function brandAliases(brand: string, sourceUrl: string) {
 }
 
 function countMentions(text: string, aliases: string[]) {
-  return aliases.reduce(
-    (total, alias) =>
-      total +
-      (text.match(
-        new RegExp(
-          `(^|[^\\p{L}\\p{N}])${escaped(alias)}(?=$|[^\\p{L}\\p{N}])`,
-          "giu",
-        ),
-      )?.length || 0),
-    0,
-  );
+  // Overlapping aliases describe the same occurrence, not extra mentions.
+  const alternatives = [...new Set(aliases.filter((alias) => alias.trim()))]
+    .sort((a, b) => b.length - a.length)
+    .map(escaped);
+  if (!alternatives.length) return 0;
+  return text.match(
+    new RegExp(
+      "(^|[^\\p{L}\\p{N}])(?:" + alternatives.join("|") + ")(?=$|[^\\p{L}\\p{N}])",
+      "giu",
+    ),
+  )?.length || 0;
 }
 
 function excerptAround(text: string, needle: string) {
