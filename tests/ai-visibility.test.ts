@@ -1533,6 +1533,39 @@ test("advanced insights exclude blank observations from rates, citations, altern
   assert.deepEqual(data.actionPlan, []);
 });
 
+test("insight cost gaps count attempted provider calls, not skipped observations", async () => {
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const cases = [
+    { code: "budget_exhausted", cost: null },
+    { code: "model_rate_limited", cost: null },
+    { code: "model_unavailable", cost: null },
+    { code: "timeout", cost: null },
+    { code: "network_error", cost: null },
+    { code: "empty_response", cost: 123 },
+    { code: null, cost: 0 },
+    { code: null, cost: null },
+  ];
+  const prompts = cases.map((_, index) => ({ id: `p${index}`, intent: "recommendation" as const, question: `Which analytics tools ${index}?`, language: "en", country: "Global" }));
+  const runs = cases.map(({ code, cost }, index) => ({
+    id: `run-${index}`, model: "test/model", promptId: prompts[index].id, intent: prompts[index].intent,
+    error: code ? { code, message: "Fixture", status: null, retryable: false } : null,
+    responseText: code ? null : "Northstar", surfaceType: "api_with_search",
+    citations: [], estimatedCostMicros: cost,
+    analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] },
+  } as unknown as VisibilityEngineRun));
+  const input = { target, policy: analysisPolicy("growth"), models: ["test/model"], prompts, runs, pages: [] };
+  const data = await buildAnalysisInsights(input);
+  assert.equal(data.scope.missingCostRuns, 3);
+  assert.equal(data.scope.recordedProviderCostMicros, 123);
+  assert.equal(data.scope.coverageComplete, false);
+  assert.equal(data.byEngine[0].attempted, cases.length);
+  assert.equal(data.byEngine[0].observed, 2);
+  const skippedOnly = await buildAnalysisInsights({ ...input, prompts: prompts.slice(0, 3), runs: runs.slice(0, 3) });
+  assert.equal(skippedOnly.scope.missingCostRuns, 0);
+  assert.equal(skippedOnly.scope.recordedProviderCostMicros, 0);
+  assert.equal(skippedOnly.scope.coverageComplete, false);
+});
+
 test("insight evidence excludes duplicate and unconfigured measurement slots without dropping costs", async () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
   const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: ["Observed alternative"] } } as unknown as VisibilityEngineRun;
