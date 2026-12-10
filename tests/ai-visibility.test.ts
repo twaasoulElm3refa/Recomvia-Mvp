@@ -359,6 +359,28 @@ test("extracts brand visibility, recommendation, list position, competitors, and
   assert.ok(analysis.evidence.some(item => item.type === "citation" && item.sourceUrl === "https://source.example/a"));
 });
 
+test("counts distinct mention spans across overlapping and case-variant aliases", () => {
+  for (const [brand, aliases, responseText, count] of [
+    ["Northstar", ["northstar", "NORTHSTAR"], "Northstar", 1],
+    ["Northstar", ["Northstar Analytics"], "Northstar Analytics; Northstar.", 2],
+    ["Northstar Analytics", ["Northstar"], "Northstar Analytics", 1],
+    ["Northstar", ["NS"], "NS,Northstar;NS", 3],
+    ["Northstar", ["Northstar Analytics"], "NorthstarPlus and Northstar AnalyticsPlus", 1],
+    ["أفق", ["أفق الرقمية"], "أفق الرقمية، أفق", 2],
+    ["Northstar", ["A+B"], "A+B and AAB", 1],
+    ["Northstar", ["", " "], "Unrelated response.", 0],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand, aliases: [...aliases], responseText, sourceUrl: "",
+      knownCompetitors: [], citations: [],
+    });
+    assert.equal(analysis.mentionCount, count, responseText);
+    assert.equal(analysis.brandVisible, count > 0, responseText);
+    const mention = analysis.evidence.find((item) => item.type === "brand_mention");
+    assert.equal(mention?.metadata.mentionCount ?? 0, count, responseText);
+  }
+});
+
 test("numbered positions require the named entry rather than a substring or description", () => {
   for (const [brand, aliases, text, visible, position] of [
     ["Northstar", [], "1. NorthstarPlus — analytics", false, null],
