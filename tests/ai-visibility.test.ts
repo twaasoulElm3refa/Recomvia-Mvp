@@ -2309,3 +2309,31 @@ test("off-site organization nodes and their nested evidence do not describe the 
     assert.notEqual(discovered.description.evidence[0], "Structured data description");
   }
 });
+
+test("direct identity discovery ignores inactive and body-only metadata", () => {
+  const fake = '<meta property="og:site_name" content="Ghost Corp">';
+  const inactive = [
+    "<!--" + fake + "-->",
+    "<template><template></template>" + fake + "</template>",
+    "<script>const example = '" + fake + "';</script>",
+    "<style>" + fake + "</style>",
+    "<textarea>" + fake + "</textarea>",
+    "<title>" + fake + "</title>",
+    "<noscript>" + fake + "</noscript>",
+  ];
+  for (const html of [...inactive, "<body>" + fake + "</body>"]) {
+    const input = {
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Actual Brand", description: "", htmlLang: "en", html, visibleText: "",
+    };
+    assert.deepEqual(discoverWebsiteIdentityCandidates(input), [
+      { name: "Actual Brand", evidence: ["Page title on submitted domain"] },
+    ], html);
+    assert.equal(discoverWebsiteContext(input).brand.value, "Actual Brand", html);
+  }
+  const html = "<head>" + inactive.join("") +
+    '<meta property="og:site_name" content="Northstar"></head><body>' + fake + "</body>";
+  assert.deepEqual(discoverWebsiteIdentityCandidates({
+    html, title: "Actual Brand", finalUrl: "https://fixture.example/",
+  }), [{ name: "Northstar", evidence: ["og:site_name"] }]);
+});
