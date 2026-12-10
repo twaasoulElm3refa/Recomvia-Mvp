@@ -992,6 +992,9 @@ test("monitoring never provisions a workspace after membership is removed follow
     const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
     assert.equal(initial.status, 201);
     db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const schedule = () => ({ ...db.prepare("SELECT state, last_status, next_run_at, last_scan_id, lease_token, lease_until FROM monitoring_schedules").get()! });
+    const before = schedule();
+    const costs = count(db, "cost_ledger");
     state.env.MONITORING_SECRET = secret;
     state.user = null;
     const fixture = state.env.DB as { prepare: (query: string) => unknown };
@@ -1014,13 +1017,14 @@ test("monitoring never provisions a workspace after membership is removed follow
       assert.equal(count(db, "organization_members"), 0);
       assert.equal(count(db, "scans"), 1);
       assert.equal(requests.length, 12);
-      const schedule = db.prepare("SELECT state, last_status, lease_token FROM monitoring_schedules").get()!;
-      assert.deepEqual({ ...schedule }, { state: "paused", last_status: "workspace_changed", lease_token: null });
+      // A revoked worker cannot write a pause or failure status; only release its lease.
+      assert.deepEqual(schedule(), { ...before, lease_token: null, lease_until: null });
+      assert.equal(count(db, "cost_ledger"), costs);
+      assert.equal(await claimMonitoringJob(), null);
     } finally {
       fixture.prepare = original;
     }
     db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
-    db.exec("UPDATE monitoring_schedules SET state='active', next_run_at=datetime('now','-1 hour')");
     assert.deepEqual(await (await tick()).json(), { processed: 1, status: "completed" });
     assert.equal(count(db, "organizations"), 1);
     assert.equal(count(db, "scans"), 2);
