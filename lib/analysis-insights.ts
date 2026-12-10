@@ -1,6 +1,6 @@
 import type { AnalysisPolicy } from "./analysis-policy";
 import type { AnalysisTarget } from "./analysis-target";
-import { hasCompleteMeasurementCoverage, isObservedSearchRun, type IntentPrompt, type VisibilityEngineRun } from "./ai-visibility";
+import { hasCompleteMeasurementCoverage, isObservedSearchRun, matchesMeasurementPrompt, type IntentPrompt, type VisibilityEngineRun } from "./ai-visibility";
 import type { PageEvidence } from "./plan-analysis";
 
 export type ActionItem = { priority: "high" | "medium"; title: { en: string; ar: string }; instruction: { en: string; ar: string }; evidenceUrls: string[]; runIds: string[] };
@@ -54,7 +54,7 @@ export async function buildAnalysisInsights(input: {
   // the per-engine and agreement summaries. Preserve all runs for accounting.
   const unambiguous = models.flatMap((model) => prompts.flatMap((prompt) => {
     const matching = runs.filter((run) => run.model === model && run.promptId === prompt.id);
-    return matching.length === 1 && matching[0].intent === prompt.intent ? matching : [];
+    return matching.length === 1 && matchesMeasurementPrompt(matching[0], prompt) ? matching : [];
   }));
   const successful = unambiguous.filter(observed);
   const measured = successful.filter((run) => topic || eligible(run));
@@ -113,7 +113,7 @@ export async function buildAnalysisInsights(input: {
     byEngine: models.map((model) => {
       const sample = prompts.flatMap((prompt) => {
         const matching = runs.filter((run) => run.model === model && run.promptId === prompt.id);
-        return matching.length === 1 && matching[0].intent === prompt.intent ? matching : [];
+        return matching.length === 1 && matchesMeasurementPrompt(matching[0], prompt) ? matching : [];
       });
       // Ambiguous or missing slots are unavailable, not extra observations.
       const attempted = prompts.filter((prompt) => topic || !["identity", "topic", "entity_resolution"].includes(prompt.intent)).length;
@@ -136,7 +136,7 @@ export async function buildAnalysisInsights(input: {
         for (const model of models) {
           const matching = runs.filter((run) => run.promptId === prompt.id && run.model === model);
           // Missing or ambiguous observations are not evidence of absence.
-          if (matching.length !== 1 || matching[0].intent !== prompt.intent || !observed(matching[0])) row.unavailable.push(model);
+          if (matching.length !== 1 || !matchesMeasurementPrompt(matching[0], prompt) || !observed(matching[0])) row.unavailable.push(model);
           else if (matching[0].analysis.brandVisible) row.mentionedBy.push(model);
           else row.absentFrom.push(model);
         }
