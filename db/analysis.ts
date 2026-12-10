@@ -160,8 +160,9 @@ export async function releaseMonitoringJob(job: MonitoringJob, status: string, p
   // measurement or a changed project/target, even if its last scan is unchanged.
   const snapshot = [job.lastScanId, job.projectKey, job.inputJson, job.targetJson];
   // Paused, rescheduled or expired work may release its own lease, but cannot
-  // apply an outcome after a customer has resumed the schedule at a future slot.
-  const changed = "(state<>'active' OR next_run_at>datetime('now') OR lease_until IS NULL OR lease_until<=datetime('now') OR (last_scan_id, project_key, input_json, target_json) IS NOT (?, ?, ?, ?))";
+  // apply an outcome after a customer has resumed the schedule at a future slot
+  // or the worker's workspace membership has ceased to authorize it.
+  const changed = `(state<>'active' OR next_run_at>datetime('now') OR lease_until IS NULL OR lease_until<=datetime('now') OR NOT ${currentMonitoringMembership} OR (last_scan_id, project_key, input_json, target_json) IS NOT (?, ?, ?, ?))`;
   await db().prepare(`UPDATE monitoring_schedules SET lease_token=NULL, lease_until=NULL,
     last_status=CASE WHEN ${changed} THEN last_status ELSE ? END,
     state=CASE WHEN ${changed} THEN state WHEN ?=1 THEN 'paused' ELSE state END,

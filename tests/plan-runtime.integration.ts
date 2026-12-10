@@ -992,6 +992,9 @@ test("monitoring never provisions a workspace after membership is removed follow
     const initial = await POST(request({ input: "Retail analytics", kind: "topic" }));
     assert.equal(initial.status, 201);
     db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+    const schedule = () => ({ ...db.prepare("SELECT state, last_status, next_run_at, last_scan_id, lease_token, lease_until FROM monitoring_schedules").get()! });
+    const before = schedule();
+    const costs = count(db, "cost_ledger");
     state.env.MONITORING_SECRET = secret;
     state.user = null;
     const fixture = state.env.DB as { prepare: (query: string) => unknown };
@@ -1014,13 +1017,14 @@ test("monitoring never provisions a workspace after membership is removed follow
       assert.equal(count(db, "organization_members"), 0);
       assert.equal(count(db, "scans"), 1);
       assert.equal(requests.length, 12);
-      const schedule = db.prepare("SELECT state, last_status, lease_token FROM monitoring_schedules").get()!;
-      assert.deepEqual({ ...schedule }, { state: "paused", last_status: "workspace_changed", lease_token: null });
+      // A revoked worker cannot write a pause or failure status; only release its lease.
+      assert.deepEqual(schedule(), { ...before, lease_token: null, lease_until: null });
+      assert.equal(count(db, "cost_ledger"), costs);
+      assert.equal(await claimMonitoringJob(), null);
     } finally {
       fixture.prepare = original;
     }
     db.prepare("INSERT INTO organization_members (organization_id,user_id,role) VALUES (?,?, 'owner')").run("org-target-test-a", userA.userId);
-    db.exec("UPDATE monitoring_schedules SET state='active', next_run_at=datetime('now','-1 hour')");
     assert.deepEqual(await (await tick()).json(), { processed: 1, status: "completed" });
     assert.equal(count(db, "organizations"), 1);
     assert.equal(count(db, "scans"), 2);
@@ -1217,6 +1221,43 @@ test("monitoring history retains corrupt scores without inventing a change", asy
       assert.deepEqual(details.change, valid ? { previousScanId: scan.id, percentagePoints: Number(latest.actual_visibility_score) - Number(value) } : null, String(value));
       assert.equal(db.prepare("SELECT actual_visibility_score FROM scans WHERE id=?").get(scan.id)?.actual_visibility_score, value);
       assert.equal(requests.length, 25);
+    });
+  }
+});
+
+test("revoked monitoring memberships cannot apply late outcomes", async () => {
+  for (const scenario of ["membership removed", "owner changed", "valid member"] as const) {
+    await setup("essential", async (db, requests) => {
+      assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+      db.exec("UPDATE monitoring_schedules SET next_run_at=datetime('now','-1 hour')");
+      const lease = await claimMonitoringJob();
+      assert.ok(lease);
+      if (scenario === "membership removed") {
+        db.prepare("DELETE FROM organization_members WHERE organization_id=? AND user_id=?").run(lease.organizationId, lease.userId);
+      } else {
+        db.exec("INSERT INTO users (id,email) VALUES ('monitor-replacement','monitor-replacement@example.test')");
+        db.prepare("UPDATE organizations SET owner_user_id='monitor-replacement' WHERE id=?").run(lease.organizationId);
+        if (scenario === "valid member") {
+          db.prepare("UPDATE organization_members SET role='member' WHERE organization_id=? AND user_id=?").run(lease.organizationId, lease.userId);
+        }
+      }
+      const schedule = () => ({ ...db.prepare("SELECT last_scan_id,last_status,state,next_run_at,lease_token,lease_until FROM monitoring_schedules WHERE id=?").get(lease.id)! });
+      const before = schedule();
+      const costs = count(db, "cost_ledger");
+      await releaseMonitoringJob(lease, "subscription_required", true);
+      const after = schedule();
+      if (scenario === "valid member") {
+        assert.equal(after.state, "paused");
+        assert.equal(after.last_status, "subscription_required");
+        assert.equal(after.lease_token, null);
+        assert.equal(after.lease_until, null);
+      } else {
+        assert.deepEqual(after, { ...before, lease_token: null, lease_until: null }, scenario);
+        assert.equal(await claimMonitoringJob(), null);
+      }
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(count(db, "cost_ledger"), costs);
+      assert.equal(requests.length, 12);
     });
   }
 });
