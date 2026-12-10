@@ -4,7 +4,9 @@ import { GET, POST } from "../app/api/scans/route";
 import { POST as monitor } from "../app/api/internal/monitor/route";
 import { createFixture, state, userA } from "./target-runtime-fixture";
 import { ensureWorkspace, failScan, getReportForUser } from "../db/product";
-import { claimMonitoringJob, releaseMonitoringJob, scanCostGuard } from "../db/analysis";
+import { claimMonitoringJob, releaseMonitoringJob, scanCostGuard, scheduleMonitoring } from "../db/analysis";
+import { analysisPolicy } from "../lib/analysis-policy";
+import type { AnalysisTarget, TargetInput } from "../lib/analysis-target";
 import type { StoredScan } from "../db/product";
 import { triggerMonitoring } from "../workers/monitor-trigger";
 import { monitoringScanStatus } from "../lib/monitoring-scan-status";
@@ -1254,6 +1256,61 @@ test("revoked monitoring memberships cannot apply late outcomes", async () => {
       } else {
         assert.deepEqual(after, { ...before, lease_token: null, lease_until: null }, scenario);
         assert.equal(await claimMonitoringJob(), null);
+      }
+      assert.equal(count(db, "scans"), 1);
+      assert.equal(count(db, "cost_ledger"), costs);
+      assert.equal(requests.length, 12);
+    });
+  }
+});
+
+test("completed measurements cannot create or refresh monitoring after workspace authorization is revoked", async () => {
+  for (const scenario of ["membership removed", "owner changed", "valid member"] as const) {
+    await setup("essential", async (db, requests) => {
+      assert.equal((await POST(request({ input: "Retail analytics", kind: "topic" }))).status, 201);
+      const workspace = await ensureWorkspace(userA);
+      const saved = db.prepare("SELECT * FROM monitoring_schedules").get()!;
+      const input = JSON.parse(String(saved.input_json)) as TargetInput;
+      const target = JSON.parse(String(saved.target_json)) as AnalysisTarget;
+      const scanId = String(saved.last_scan_id);
+      const costs = count(db, "cost_ledger");
+      if (scenario === "membership removed") {
+        db.prepare("DELETE FROM organization_members WHERE organization_id=? AND user_id=?").run(workspace.organizationId, workspace.userId);
+      } else {
+        db.exec("INSERT INTO users (id,email) VALUES ('schedule-replacement','schedule-replacement@example.test')");
+        db.prepare("UPDATE organizations SET owner_user_id='schedule-replacement' WHERE id=?").run(workspace.organizationId);
+        if (scenario === "valid member") {
+          db.prepare("UPDATE organization_members SET role='member' WHERE organization_id=? AND user_id=?").run(workspace.organizationId, workspace.userId);
+        }
+      }
+      const schedule = () => db.prepare("SELECT * FROM monitoring_schedules").get();
+      const apply = () => scheduleMonitoring(workspace, scanId, input, target, analysisPolicy("essential"));
+      // Even duplicate completions must not be treated as authorized.
+      if (scenario === "valid member") await apply();
+      else await assert.rejects(apply, /monitoring_scan_unavailable/);
+      assert.deepEqual(schedule(), saved);
+
+      // A legacy schedule without a baseline can otherwise be refreshed by this scan.
+      db.exec("UPDATE monitoring_schedules SET last_scan_id=NULL, next_run_at=datetime('now','-1 day')");
+      const before = schedule();
+      if (scenario === "valid member") {
+        await apply();
+        assert.equal(schedule()?.last_scan_id, scanId);
+        assert.notEqual(schedule()?.next_run_at, before?.next_run_at);
+      } else {
+        await assert.rejects(apply, /monitoring_scan_unavailable/);
+        assert.deepEqual(schedule(), before);
+      }
+
+      // First-time creation is subject to the same authorization check.
+      db.exec("DELETE FROM monitoring_schedules");
+      if (scenario === "valid member") {
+        await apply();
+        assert.equal(schedule()?.last_scan_id, scanId);
+        assert.equal(schedule()?.user_id, workspace.userId);
+      } else {
+        await assert.rejects(apply, /monitoring_scan_unavailable/);
+        assert.equal(count(db, "monitoring_schedules"), 0);
       }
       assert.equal(count(db, "scans"), 1);
       assert.equal(count(db, "cost_ledger"), costs);
