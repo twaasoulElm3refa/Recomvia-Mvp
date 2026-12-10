@@ -1503,7 +1503,7 @@ test("readiness decodes head attribute selectors once before matching SEO signal
 
 test("blank search answers cannot count as measured negatives or complete coverage", () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
-  const valid = { model: "test/model", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Other tools.", surfaceType: "api_with_search", analysis: { brandVisible: false } } as VisibilityEngineRun;
+  const valid = { model: "test/model", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Other tools.", surfaceType: "api_with_search", analysis: { brandVisible: false } } as VisibilityEngineRun;
   for (const responseText of [null, "", " \n\t", "\u00a0"]) {
     const blank = { ...valid, responseText };
     assert.equal(aggregateActualVisibility([blank], 1).score, null);
@@ -1517,7 +1517,7 @@ test("blank search answers cannot count as measured negatives or complete covera
 
 test("advanced insights exclude blank observations from rates, citations, alternatives and recommendations", async () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
-  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
   const blank = { ...valid, id: "blank", model: "test/second", responseText: " \t", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, competitorsMentioned: ["Spurious alternative"] } };
   const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
   const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models: [valid.model, blank.model], prompts: [prompt], runs: [valid, blank], pages: [] });
@@ -1548,6 +1548,7 @@ test("insight cost gaps count attempted provider calls, not skipped observations
   const prompts = cases.map((_, index) => ({ id: `p${index}`, intent: "recommendation" as const, question: `Which analytics tools ${index}?`, language: "en", country: "Global" }));
   const runs = cases.map(({ code, cost }, index) => ({
     id: `run-${index}`, model: "test/model", promptId: prompts[index].id, intent: prompts[index].intent,
+    prompt: prompts[index].question, language: prompts[index].language, country: prompts[index].country,
     error: code ? { code, message: "Fixture", status: null, retryable: false } : null,
     responseText: code ? null : "Northstar", surfaceType: "api_with_search",
     citations: [], estimatedCostMicros: cost,
@@ -1568,7 +1569,7 @@ test("insight cost gaps count attempted provider calls, not skipped observations
 
 test("insight evidence excludes duplicate and unconfigured measurement slots without dropping costs", async () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
-  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: ["Observed alternative"] } } as unknown as VisibilityEngineRun;
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: ["Observed alternative"] } } as unknown as VisibilityEngineRun;
   const invalid = { ...valid, model: "test/second", responseText: "Unverified alternative", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, competitorsMentioned: ["Unverified alternative"] } };
   const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
   const runs = [
@@ -1672,7 +1673,7 @@ test("advanced intent rates use planned slots and exclude duplicate, rogue and m
   const comparison = { ...prompt, id: "p2", intent: "comparison" as const };
   const discovery = { ...prompt, id: "p3", intent: "discovery" as const };
   const identity = { ...prompt, id: "p4", intent: "identity" as const };
-  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
   const duplicate = { ...valid, model: "test/second", analysis: { ...valid.analysis, brandVisible: false, recommendationStatus: "absent" as const } };
   const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
   const models = [valid.model, duplicate.model];
@@ -1723,26 +1724,34 @@ test("historical comparison basis distinguishes identity and question metadata c
   assert.notEqual(original.basisKey, oldKey, "legacy incomplete fingerprints must not establish comparability");
 });
 
-test("mismatched measurement intent cannot establish coverage or report evidence", async () => {
+test("mismatched measurement context cannot establish coverage or report evidence", async () => {
   const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
-  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const valid = { id: "valid", model: "test/first", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [{ url: "https://northstar.example/" }], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
   const other = { ...valid, id: "other", model: "test/second", citations: [{ url: "https://unverified.example/" }] as VisibilityEngineRun["citations"], analysis: { ...valid.analysis, brandVisible: false, recommendationStatus: "absent" as const, competitorsMentioned: ["Unverified alternative"] } };
   const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
   const models = [valid.model, other.model];
   const prompts = [prompt];
   assert.equal(hasCompleteMeasurementCoverage(models, prompts, [valid, other]), true);
-  const mismatched = { ...other, intent: "comparison" as const };
-  assert.equal(hasCompleteMeasurementCoverage(models, prompts, [valid, mismatched]), false);
-  const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched], pages: [] });
-  assert.equal(data.scope.coverageComplete, false);
-  assert.equal(data.scope.recordedProviderCostMicros, 200);
-  assert.equal(data.byEngine[1].observed, 0);
-  assert.equal(data.byEngine[1].attempted, 1);
-  assert.equal(data.byEngine[1].mentionRate, null);
-  assert.deepEqual(data.advanced?.agreement[0], { promptId: prompt.id, question: prompt.question, mentionedBy: [valid.model], absentFrom: [], unavailable: [other.model] });
-  assert.deepEqual(data.sources.map((source) => source.domain), ["northstar.example"]);
-  assert.deepEqual(data.competitors, []);
-  assert.deepEqual(data.actionPlan, []);
+  for (const mismatched of [
+    { ...other, intent: "comparison" as const },
+    { ...other, prompt: "Different question?" },
+    { ...other, language: "ar" },
+    { ...other, country: "Saudi Arabia" },
+  ]) {
+    assert.equal(hasCompleteMeasurementCoverage(models, prompts, [valid, mismatched]), false);
+    const data = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched], pages: [] });
+    assert.equal(data.scope.coverageComplete, false);
+    assert.equal(data.scope.recordedProviderCostMicros, 200);
+    assert.equal(data.byEngine[1].observed, 0);
+    assert.equal(data.byEngine[1].attempted, 1);
+    assert.equal(data.byEngine[1].mentionRate, null);
+    assert.deepEqual(data.advanced?.agreement[0], { promptId: prompt.id, question: prompt.question, mentionedBy: [valid.model], absentFrom: [], unavailable: [other.model] });
+    assert.deepEqual(data.sources.map((source) => source.domain), ["northstar.example"]);
+    assert.deepEqual(data.competitors, []);
+    assert.deepEqual(data.actionPlan, []);
+    assert.equal(data.advanced?.byIntent[0].observed, 1);
+  }
+  const mismatched = { ...other, prompt: "Different question?" };
   const duplicate = await buildAnalysisInsights({ target, policy: analysisPolicy("growth"), models, prompts, runs: [valid, mismatched, other], pages: [] });
   assert.equal(duplicate.byEngine[1].observed, 0);
   assert.equal(duplicate.scope.recordedProviderCostMicros, 300);
