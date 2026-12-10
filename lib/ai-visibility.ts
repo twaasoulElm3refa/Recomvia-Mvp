@@ -711,13 +711,18 @@ export function discoverWebsiteContext(
     )
       schemaOfferings.push(decodeHtmlEntities(object.name).trim());
     for (const field of [object.areaServed, object.addressCountry]) {
-      if (typeof field === "string") schemaMarkets.push(field);
-      else if (
-        field &&
-        typeof field === "object" &&
-        typeof (field as Record<string, unknown>).name === "string"
-      )
-        schemaMarkets.push((field as Record<string, unknown>).name as string);
+      // Schema.org permits a single place/text or a list. Only usable names
+      // should increase geographic confidence or set the measurement market.
+      for (const entry of Array.isArray(field) ? field : [field]) {
+        const name = typeof entry === "string"
+          ? entry
+          : entry && typeof entry === "object" && !Array.isArray(entry)
+            ? (entry as Record<string, unknown>).name
+            : undefined;
+        if (typeof name !== "string") continue;
+        const market = decodeHtmlEntities(name).replace(/\s+/g, " ").trim();
+        if (market) schemaMarkets.push(market);
+      }
     }
   });
 
