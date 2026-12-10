@@ -362,6 +362,39 @@ for (const [plan, pages] of [["essential", 3], ["growth", 8]] as const) test(`${
   });
 });
 
+test("redirect aliases do not inflate distinct audited pages and retain actual crawl accounting", async () => {
+  for (const destination of ["/", "/shared"] as const) {
+    await setup("essential", async (db, requests) => {
+      const modelFetch = globalThis.fetch;
+      const visited: string[] = [];
+      globalThis.fetch = async (url, init) => {
+        const address = String(url);
+        if (address.includes("openrouter.ai")) return modelFetch(url, init);
+        const parsed = new URL(address);
+        assert.equal(parsed.origin, "https://northstar.example");
+        visited.push(address);
+        if (parsed.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /", { headers: { "Content-Type": "text/plain" } });
+        if (parsed.pathname.includes("sitemap")) return new Response("<urlset></urlset>", { headers: { "Content-Type": "application/xml" } });
+        if (parsed.pathname === "/service-1" || parsed.pathname === "/service-2") {
+          return new Response(null, { status: 302, headers: { Location: destination + (parsed.pathname === "/service-1" ? "#one" : "#two") } });
+        }
+        return new Response('<html lang="en"><head><title>Northstar | Retail analytics</title><meta name="description" content="Retail analytics for modern stores"></head><body><h1>Retail analytics for modern stores</h1><p>We provide retail analytics for stores.</p><a href="/service-1">First service</a><a href="/service-2">Second service</a></body></html>', { headers: { "Content-Type": "text/html" } });
+      };
+      const response = await POST(request({ input: "https://northstar.example", kind: "website" }));
+      assert.equal(response.status, 201);
+      const { scan } = await read(response);
+      const insights = scan.insights!;
+      assert.equal(insights.scope.requestedPages, 3);
+      assert.equal(insights.scope.auditedPages, destination === "/" ? 1 : 2);
+      assert.equal(insights.pages.length, insights.scope.auditedPages);
+      assert.deepEqual(insights.pages.map((page) => new URL(page.url).pathname), destination === "/" ? ["/"] : ["/", "/shared"]);
+      assert.equal(visited.filter((url) => /service-[12]$/.test(url)).length, 2);
+      assert.equal(Number(db.prepare("SELECT SUM(units) n FROM cost_ledger WHERE category='crawl'").get()?.n), visited.length);
+      assert.equal(requests.length, 12);
+    });
+  }
+});
+
 test("scheduled jobs require the secret, lease once under concurrent ticks, and persist comparable history", async () => {
   await setup("essential", async (db, requests) => {
     await POST(request(person));
