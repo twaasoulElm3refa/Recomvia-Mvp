@@ -2241,3 +2241,36 @@ test("website market discovery accepts usable schema lists without promoting emp
     });
   }
 });
+
+test("website context accepts only active JSON-LD with an actual type attribute", () => {
+  const schema = JSON.stringify({ "@type": "Organization", name: "Ghost Corp", url: "https://fixture.example/", areaServed: "France" });
+  const fake = '<script type="application/ld+json">' + schema + '</script>';
+  const fixtures = [
+    ["comment", "<!--" + fake + "-->"],
+    ["nested template", "<template><template></template>" + fake + "</template>"],
+    ["textarea", "<textarea>" + fake + "</textarea>"],
+    ["quoted attribute", "<div data-example='" + fake + "'></div>"],
+    ["data-type", '<script data-type="application/ld+json">' + schema + '</script>'],
+    ["duplicate type", '<script type="text/plain" type="application/ld+json">' + schema + '</script>'],
+    ["custom element", '<script-example type="application/ld+json">' + schema + '</script-example>'],
+    ["unclosed script", '<script type="application/ld+json">' + schema],
+  ];
+  for (const [label, html] of fixtures) {
+    const input = { sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/", title: "Northstar", description: "", htmlLang: "en", html, visibleText: "Northstar analytics" };
+    assert.deepEqual(discoverWebsiteIdentityCandidates(input).map((item) => item.name), ["Northstar"], label);
+    assert.deepEqual(discoverWebsiteContext(input).markets.value, ["Global"], label);
+  }
+  const real = JSON.stringify({ "@type": "Organization", name: "Northstar", url: "https://fixture.example/", areaServed: "Saudi Arabia" });
+  for (const opening of [
+    '<script TYPE=APPLICATION/LD+JSON>',
+    '<script data-note="a > b" type="application/ld&#43;json">',
+    '<script type="application/ld+json" type="text/plain">',
+  ]) {
+    const html = "<template>" + fake + "</template>" + opening + real + "</script >";
+    const input = { sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/", title: "Northstar", description: "", htmlLang: "en", html, visibleText: "Northstar analytics" };
+    const identities = discoverWebsiteIdentityCandidates(input);
+    assert.deepEqual(identities.map((item) => item.name), ["Northstar"], opening);
+    assert.ok(identities[0].evidence.some((e) => e.includes("Organization structured data")), opening);
+    assert.deepEqual(discoverWebsiteContext(input).markets.value, ["Saudi Arabia", "Global"], opening);
+  }
+});
