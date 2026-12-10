@@ -926,14 +926,15 @@ function excerptAround(text: string, needle: string) {
 
 function listPosition(text: string, aliases: string[]) {
   for (const line of text.split(/\r?\n/)) {
-    if (
-      !aliases.some((alias) =>
-        line.toLocaleLowerCase().includes(alias.toLocaleLowerCase()),
-      )
-    )
-      continue;
-    const match = line.match(/^\s*(\d{1,2})[.)\-:]\s+/);
-    if (match) return Number(match[1]);
+    const match = line.match(/^\s*(\d{1,2})[.)\-:]\s+(.+)$/);
+    if (!match || Number(match[1]) === 0) continue;
+    // A mention in another entry's description is not a ranked entry.
+    // Accept explicit leading names, including common Markdown labels,
+    // with the same Unicode word boundary used for mention counting.
+    const label = match[2].replace(/^(?:\*\*|__)?\s*\[?/, "");
+    if (aliases.some((alias) =>
+      new RegExp("^[^\\S\\r\\n]*" + escaped(alias) + "(?=$|[^\\p{L}\\p{N}])", "iu").test(label),
+    )) return Number(match[1]);
   }
   return null;
 }
