@@ -1138,7 +1138,7 @@ function excerptAround(text: string, aliases: string[]) {
   );
 }
 
-function listPosition(text: string, aliases: string[]) {
+function rankedEntry(text: string, aliases: string[]) {
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(/^\s*(\d{1,2})[.)\-:]\s+(.+)$/);
     if (!match || Number(match[1]) === 0) continue;
@@ -1148,7 +1148,7 @@ function listPosition(text: string, aliases: string[]) {
     const label = match[2].replace(/^(?:\*\*|__)?\s*\[?/, "");
     if (aliases.some((alias) =>
       new RegExp("^[^\\S\\r\\n]*" + escaped(alias) + "(?=$|[^\\p{L}\\p{N}])", "iu").test(label),
-    )) return Number(match[1]);
+    )) return { position: Number(match[1]), excerpt: clip(line.trim(), 280) };
   }
   return null;
 }
@@ -1193,7 +1193,8 @@ export function analyzeVisibilityResponse(input: {
     ...(input.aliases || []),
   ]);
   const mentionCount = countMentions(input.responseText, aliases);
-  const position = listPosition(input.responseText, aliases);
+  const ranked = rankedEntry(input.responseText, aliases);
+  const position = ranked?.position ?? null;
   const brandVisible = mentionCount > 0;
   const context = brandVisible
     ? excerptAround(input.responseText, aliases)
@@ -1244,26 +1245,28 @@ export function analyzeVisibilityResponse(input: {
       sourceUrl: null,
       metadata: {},
     });
-  if (position !== null)
+  if (ranked)
     evidence.push({
       id: createId("evidence"),
       type: "list_position",
       entityName: input.brand,
-      excerpt: context,
+      excerpt: ranked.excerpt,
       position,
       sourceUrl: null,
       metadata: {},
     });
-  for (const competitor of competitors)
+  for (const competitor of competitors) {
+    const entry = rankedEntry(input.responseText, [competitor]);
     evidence.push({
       id: createId("evidence"),
       type: "competitor_mention",
       entityName: competitor,
-      excerpt: excerptAround(input.responseText, [competitor]),
-      position: listPosition(input.responseText, [competitor]),
+      excerpt: entry?.excerpt ?? excerptAround(input.responseText, [competitor]),
+      position: entry?.position ?? null,
       sourceUrl: null,
       metadata: {},
     });
+  }
   for (const citation of input.citations)
     evidence.push({
       id: createId("evidence"),
