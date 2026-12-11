@@ -2015,3 +2015,39 @@ test("discarded crawler responses cannot stall the scan while cancellation is pe
     globalThis.fetch = originalFetch;
   }
 });
+
+test("malformed website selectors fail before URL parser repair or network access", async () => {
+  const malformed = [
+    "https:///public.example/report",
+    "https:////public.example/report",
+    "//public.example/report",
+    "https://public.example\\report",
+    "public.example\\report",
+    "https://public.example/report\u0000",
+    "https://public.example/report\u007f",
+  ];
+  const originalFetch = globalThis.fetch;
+  let calls = 0;
+  globalThis.fetch = async () => {
+    calls++;
+    throw new Error("Unexpected network request");
+  };
+  try {
+    for (const url of malformed) {
+      assert.equal(safeSourceUrl(url), null, JSON.stringify(url));
+      assert.throws(() => parseTargetInput({ url }), /invalid_input|valid public website address/);
+      await assert.rejects(runLiveReadinessScan(url), /valid public website address/);
+    }
+    assert.equal(calls, 0);
+    for (const [value, expected] of [
+      ["public.example/report", "https://public.example/report"],
+      ["HTTPS://PUBLIC.example/Case", "https://public.example/Case"],
+      [" https://public.example/a%5Cb ", "https://public.example/a%5Cb"],
+      ["https://public.example/a%00b", "https://public.example/a%00b"],
+    ]) {
+      assert.equal(safeSourceUrl(value), expected);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
