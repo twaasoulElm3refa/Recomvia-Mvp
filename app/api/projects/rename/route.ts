@@ -89,7 +89,9 @@ export async function POST(request: Request) {
   if (typeof projectId !== "string" || !/^[a-zA-Z0-9_-]{1,100}$/.test(projectId) ||
       typeof expectedName !== "string" || expectedName.length > 160 ||
       !name || name.length < 2 || name.length > 80 ||
-      rawName === null || /[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(rawName)) {
+      // JSON escapes can introduce lone surrogates even after strict UTF-8 decoding.
+      // Reject them before storage can replace them with a different label.
+      rawName === null || /[\uD800-\uDFFF]/u.test(rawName) || /[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(rawName)) {
     return respond({ code: "invalid_request" }, 400);
   }
 
