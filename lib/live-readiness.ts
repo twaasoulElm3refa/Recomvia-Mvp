@@ -72,7 +72,13 @@ function assertPublicUrl(url: URL) {
 
 export function normalizeWebsiteInput(input: string) {
   const trimmed = input.trim();
-  if (!trimmed || trimmed.length > 500 || /\s/.test(trimmed)) throw new Error("Enter a valid public website address.");
+  // Do not let the WHATWG parser repair a malformed selector into a different
+  // crawl destination (for example, backslashes or an empty authority).
+  const authority = trimmed.replace(/^https?:\/\//i, "");
+  if (!trimmed || trimmed.length > 500 || /\s/.test(trimmed) ||
+      /[\\\u0000-\u001f\u007f-\u009f]/.test(trimmed) || /^[/?#]/.test(authority)) {
+    throw new Error("Enter a valid public website address.");
+  }
   let url: URL;
   try {
     url = new URL(/^https?:\/\//i.test(trimmed) ? trimmed : `https://${trimmed}`);
