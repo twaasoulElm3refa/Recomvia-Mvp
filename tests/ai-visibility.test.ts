@@ -435,6 +435,28 @@ test("numbered positions require the named entry rather than a substring or desc
   }
 });
 
+test("ranked evidence quotes the actual numbered entry rather than an earlier mention", () => {
+  const filler = "Unrelated filler. ".repeat(40);
+  for (const [brand, alias, rival, rankedBrand, rankedRival] of [
+    ["Northstar", "NS Analytics", "RivalCo", "2. **NS Analytics** — tools", "3. RivalCo — alternative"],
+    ["أفق", "أفق الرقمية", "مدار", "2. **أفق الرقمية** — التحليلات", "3. مدار — البديل"],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand, aliases: [alias], sourceUrl: "", knownCompetitors: [rival], citations: [],
+      responseText: brand + " and " + rival + " are mentioned. " + filler + "\n" + rankedBrand + "\n" + rankedRival,
+    });
+    assert.equal(analysis.recommendationPosition, 2);
+    const mention = analysis.evidence.find(item => item.type === "brand_mention");
+    assert.ok(mention?.excerpt.includes("are mentioned."));
+    const rank = analysis.evidence.find(item => item.type === "list_position");
+    assert.equal(rank?.position, 2);
+    assert.equal(rank?.excerpt, rankedBrand);
+    const competitor = analysis.evidence.find(item => item.type === "competitor_mention" && item.entityName === rival);
+    assert.equal(competitor?.position, 3);
+    assert.equal(competitor?.excerpt, rankedRival);
+  }
+});
+
 test("competitor evidence does not attribute another entity's numbered entry to a comparison", () => {
   const analysis = analyzeVisibilityResponse({
     brand: "Northstar", responseText: "1. Northstar — comparable with RivalCo\n2. RivalCoPlus — analytics",
