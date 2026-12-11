@@ -1,5 +1,5 @@
 import type { AnalysisPolicy } from "./analysis-policy";
-import type { AnalysisTarget } from "./analysis-target";
+import { safeSourceUrl, type AnalysisTarget } from "./analysis-target";
 import { hasCompleteMeasurementCoverage, isObservedSearchRun, matchesMeasurementPrompt, type IntentPrompt, type VisibilityEngineRun } from "./ai-visibility";
 import type { PageEvidence } from "./plan-analysis";
 
@@ -25,13 +25,20 @@ export type AnalysisInsights = {
 const unique = <T>(items: T[]) => [...new Set(items)];
 const observed = isObservedSearchRun;
 const eligible = (run: VisibilityEngineRun) => !["identity", "topic", "entity_resolution"].includes(run.intent);
+// Persisted or adapter-supplied citations must still be valid public web links.
+// Retain the original valid URL for evidence, rather than inventing one from a label.
+function citationUrls(run: VisibilityEngineRun): string[] {
+  return run.citations.map((citation) => citation.url).filter(
+    (url) => typeof url === "string" && /^https?:\/\//i.test(url) && Boolean(safeSourceUrl(url)),
+  );
+}
 function rates(runs: VisibilityEngineRun[], topic: boolean): RateSummary {
   const sample = runs.filter((run) => observed(run) && (topic || eligible(run)));
   return { observed: sample.length, attempted: runs.filter((run) => topic || eligible(run)).length,
     mentions: topic ? null : sample.filter((run) => run.analysis.brandVisible).length,
     recommendations: topic ? null : sample.filter((run) => run.analysis.recommendationStatus === "recommended").length,
     mentionRate: topic || !sample.length ? null : Math.round(100 * sample.filter((run) => run.analysis.brandVisible).length / sample.length),
-    citationRate: sample.length ? Math.round(100 * sample.filter((run) => run.citations.length > 0).length / sample.length) : null };
+    citationRate: sample.length ? Math.round(100 * sample.filter((run) => citationUrls(run).length > 0).length / sample.length) : null };
 }
 function domain(url: string) {
   try {
@@ -65,10 +72,10 @@ export async function buildAnalysisInsights(input: {
   const successful = unambiguous.filter(observed);
   const measured = successful.filter((run) => topic || eligible(run));
   const sourceMap = new Map<string, { urls: string[]; runIds: string[] }>();
-  for (const run of successful) for (const source of run.citations) {
-    const host = domain(source.url); if (!host) continue;
+  for (const run of successful) for (const url of citationUrls(run)) {
+    const host = domain(url); if (!host) continue;
     const entry = sourceMap.get(host) || { urls: [], runIds: [] };
-    entry.urls.push(source.url); entry.runIds.push(run.id); sourceMap.set(host, entry);
+    entry.urls.push(url); entry.runIds.push(run.id); sourceMap.set(host, entry);
   }
   const competitorMap = new Map<string, { name: string; runIds: string[] }>();
   for (const run of measured) for (const name of run.analysis.competitorsMentioned) {
@@ -89,13 +96,13 @@ export async function buildAnalysisInsights(input: {
   });
   const citationOpportunities = prompts.filter((prompt) => topic || !["identity", "entity_resolution"].includes(prompt.intent)).flatMap((prompt) => {
     const sample = measured.filter((run) => run.promptId === prompt.id);
-    const urls = unique(sample.flatMap((run) => run.citations.map((source) => source.url)));
+    const urls = unique(sample.flatMap(citationUrls));
     return ownDomain && urls.length && !urls.some((url) => domain(url) === ownDomain || domain(url).endsWith(`.${ownDomain}`))
       ? [{ promptId: prompt.id, question: prompt.question, urls: urls.slice(0, 12), runIds: sample.map((run) => run.id) }] : [];
   });
   if (citationOpportunities.length) actionPlan.push({ priority: "medium", title: { en: "Review cited sources for missing first-party evidence", ar: "راجع المصادر المستشهد بها وفرص إضافة أدلة أصلية" }, instruction: { en: "Compare the cited answers with your audited pages. Add relevant verifiable information where it is missing; this observation does not prove that content is absent from the whole site or guarantee a citation.", ar: "قارن الإجابات والمصادر بصفحاتك المفحوصة وأضف المعلومات الموثقة المناسبة عند نقصها؛ غياب الاستشهاد في العينة لا يثبت نقص الموقع كاملًا ولا يضمن الاستشهاد بعد التعديل." }, evidenceUrls: unique(citationOpportunities.flatMap((item) => item.urls)).slice(0, 12), runIds: unique(citationOpportunities.flatMap((item) => item.runIds)) });
   const unmentioned = measured.filter((run) => !run.analysis.brandVisible);
-  if (!topic && unmentioned.length) actionPlan.push({ priority: "medium", title: { en: "Review questions where the brand was absent", ar: "راجع الأسئلة التي لم تظهر فيها العلامة" }, instruction: { en: "Review the actual answers and named alternatives, then compare your positioning and supporting evidence. Absence in this sample is not proof of a ranking penalty.", ar: "راجع الإجابات الفعلية والبدائل المذكورة ثم قارن تعريفك وأدلتك الداعمة. الغياب في هذه العينة لا يثبت وجود عقوبة ترتيب." }, evidenceUrls: unique(unmentioned.flatMap((run) => run.citations.map((source) => source.url))).slice(0, 12), runIds: unmentioned.map((run) => run.id) });
+  if (!topic && unmentioned.length) actionPlan.push({ priority: "medium", title: { en: "Review questions where the brand was absent", ar: "راجع الأسئلة التي لم تظهر فيها العلامة" }, instruction: { en: "Review the actual answers and named alternatives, then compare your positioning and supporting evidence. Absence in this sample is not proof of a ranking penalty.", ar: "راجع الإجابات الفعلية والبدائل المذكورة ثم قارن تعريفك وأدلتك الداعمة. الغياب في هذه العينة لا يثبت وجود عقوبة ترتيب." }, evidenceUrls: unique(unmentioned.flatMap(citationUrls)).slice(0, 12), runIds: unmentioned.map((run) => run.id) });
   // A change in the matching identity or question metadata changes what
   // the measurement means, even when the question text remains identical.
   // Version the basis so older, less specific fingerprints cannot produce
