@@ -531,7 +531,8 @@ function hasRelevantCrawlerPathDisallow(robotsText: string, path: string) {
       for (const rule of entry.group.rules) {
         if (!robotsRuleMatches(rule.pattern, normalizedPath)) continue;
         // Only a terminal dollar is an anchor; an interior dollar is a literal path octet.
-        const specificity = rule.pattern.replace(/\$/, "").replace(/\*/g, "").replace(/%[0-9A-F]{2}/g, "_").length;
+        const literalPattern = rule.pattern.endsWith("$") ? rule.pattern.slice(0, -1) : rule.pattern;
+        const specificity = literalPattern.replace(/\*/g, "").replace(/%[0-9A-F]{2}/g, "_").length;
         if (specificity > bestPath || (specificity === bestPath && rule.kind === "allow")) {
           bestPath = specificity;
           blocked = rule.kind === "disallow";
