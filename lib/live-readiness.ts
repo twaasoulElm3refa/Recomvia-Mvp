@@ -567,7 +567,8 @@ function hasSitemapRootDocument(text: string) {
   const clean = text.replace(/^\uFEFF/, "").trim();
   const prolog = clean.match(/^(?:(?:<\?[\s\S]*?\?>|<!--[\s\S]*?-->)\s*)*/)?.[0] ?? "";
   const document = clean.slice(prolog.length);
-  const root = document.match(/^<(urlset|sitemapindex)(?=[\s/>])[^>]*>/i);
+  // XML element names are case-sensitive; uppercase HTML-like tags are not sitemap roots.
+  const root = document.match(/^<(urlset|sitemapindex)(?=[\s/>])(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>/);
   if (!root) return false;
   // Ignore root-like text in comments, CDATA and processing instructions.
   // An unfinished opaque section consumes the rest of the response and cannot
@@ -578,10 +579,13 @@ function hasSitemapRootDocument(text: string) {
       (token.startsWith("<?") && token.endsWith("?>")) ? " " : "\uFFFD",
   );
   if (root[0].endsWith("/>")) return !remainder.trim();
-  const closing = root[1].toLowerCase() === "urlset"
-    ? /<\/urlset\s*>\s*$/i
-    : /<\/sitemapindex\s*>\s*$/i;
-  return closing.test(remainder);
+  // The first real closing root must terminate the document. Looking only
+  // for a matching suffix would accept multiple concatenated sitemap documents.
+  const closing = root[1] === "urlset"
+    ? /<\/urlset\s*>/
+    : /<\/sitemapindex\s*>/;
+  const end = closing.exec(remainder);
+  return Boolean(end && !remainder.slice(end.index + end[0].length).trim());
 }
 
 // Reject tag-shaped examples before spending auxiliary crawl requests.
