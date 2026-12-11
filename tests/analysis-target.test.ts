@@ -837,6 +837,62 @@ test("malformed redirect without Location also releases its unused body", async 
   }
 });
 
+test("malformed redirect locations are rejected before a second request", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://redirected.example/";
+  try {
+    for (const location of [
+      "https:///other.example/path",
+      "https:other.example/path",
+      "https:/other.example/path",
+      "///other.example/path",
+      "//?next=other.example",
+      "//",
+      "/\\other.example/path",
+      "/land\ting",
+      "/raw space",
+    ]) {
+      const requests: string[] = [];
+      let cancelled = false;
+      globalThis.fetch = async (input) => {
+        requests.push(String(input));
+        if (requests.length > 1) throw new Error("Unexpected second fetch");
+        return new Response(new ReadableStream<Uint8Array>({
+          start(controller) { controller.enqueue(new Uint8Array(8)); },
+          cancel() { cancelled = true; },
+        }), { status: 302, headers: { Location: location } });
+      };
+      await assert.rejects(runLiveReadinessScan(origin), /malformed redirect/, location);
+      assert.deepEqual(requests, [origin], location);
+      assert.equal(cancelled, true, location);
+    }
+    for (const [location, expected] of [
+      ["/landing%20page", "https://redirected.example/landing%20page"],
+      ["//redirected.example/landing", "https://redirected.example/landing"],
+      ["HTTPS://redirected.example/landing", "https://redirected.example/landing"],
+      ["landing?x=1", "https://redirected.example/landing?x=1"],
+    ]) {
+      const requests: string[] = [];
+      globalThis.fetch = async (input) => {
+        const url = String(input);
+        requests.push(url);
+        if (url === origin) return new Response(null, { status: 302, headers: { Location: location } });
+        if (url.endsWith("/robots.txt")) return new Response("User-agent: *\nAllow: /");
+        if (url.endsWith("/sitemap.xml")) return new Response("<urlset></urlset>");
+        return new Response('<html lang="en"><head><title>Landing</title></head><body><h1>Landing</h1></body></html>', {
+          headers: { "Content-Type": "text/html" },
+        });
+      };
+      const result = await runLiveReadinessScan(origin);
+      assert.equal(result.finalUrl, expected, location);
+      assert.equal(requests[1], expected, location);
+      assert.equal(requests.length, 4, location);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("declared oversized homepage responses cancel their body before a download starts", async () => {
   const originalFetch = globalThis.fetch;
   let cancelled = false;
