@@ -428,3 +428,25 @@ test("a legacy malformed expected label can still be replaced by a clean multili
   assert.equal(writes.length, before + 1);
   assert.deepEqual(writes.at(-1), [{ userId: "owner" }, validData.projectId, expectedName, "مشروع می\u200cروم"]);
 });
+
+test("project rename rejects escaped lone Unicode surrogates before storage", async () => {
+  const before = writes.length;
+  for (const displayName of ["New \uD800 name", "New \uDC00 name", "\uD800\uD800", "Name\uDFFF"]) {
+    const response = await POST(request(JSON.stringify({ ...validData, displayName })));
+    assert.equal(response.status, 400, JSON.stringify(displayName));
+    assert.deepEqual(await response.json(), { code: "invalid_request" });
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(writes.length, before);
+  }
+});
+
+test("project rename preserves valid supplementary Unicode and NFC labels", async () => {
+  const before = writes.length;
+  const displayName = "مشروع 🌐 Cafe\u0301";
+  const normalized = displayName.normalize("NFC");
+  const response = await POST(request(JSON.stringify({ ...validData, displayName })));
+  assert.equal(response.status, 200);
+  assert.equal((await response.json()).displayName, normalized);
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(writes.at(-1), [{ userId: "owner" }, validData.projectId, validData.expectedName, normalized]);
+});
