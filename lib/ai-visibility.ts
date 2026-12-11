@@ -1138,17 +1138,26 @@ function excerptAround(text: string, aliases: string[]) {
   );
 }
 
+// Arabic and Persian responses may use localized decimal digits in ordered lists.
+function rankNumber(digits: string) {
+  return Number(digits.replace(/[٠-٩۰-۹]/g, (digit) =>
+    String(digit.charCodeAt(0) - (digit >= "۰" ? 0x06f0 : 0x0660)),
+  ));
+}
+
 function rankedEntry(text: string, aliases: string[]) {
   for (const line of text.split(/\r?\n/)) {
-    const match = line.match(/^\s*(\d{1,2})[.)\-:]\s+(.+)$/);
-    if (!match || Number(match[1]) === 0) continue;
+    const match = line.match(/^\s*([0-9٠-٩۰-۹]{1,2})[.)\-:]\s+(.+)$/);
+    if (!match) continue;
+    const position = rankNumber(match[1]);
+    if (position === 0) continue;
     // A mention in another entry's description is not a ranked entry.
     // Accept explicit leading names, including common Markdown labels,
     // with the same Unicode word boundary used for mention counting.
     const label = match[2].replace(/^(?:\*\*|__)?\s*\[?/, "");
     if (aliases.some((alias) =>
       new RegExp("^[^\\S\\r\\n]*" + escaped(alias) + "(?=$|[^\\p{L}\\p{N}])", "iu").test(label),
-    )) return { position: Number(match[1]), excerpt: clip(line.trim(), 280) };
+    )) return { position, excerpt: clip(line.trim(), 280) };
   }
   return null;
 }
@@ -1157,7 +1166,7 @@ function listedEntities(text: string, brand: string) {
   const candidates: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(
-      /^\s*(?:\d{1,2}[.)]|[-*•])\s*(?:\*\*)?([\p{L}\p{N}][\p{L}\p{N}&'’ .-]{1,55}?)(?:\*\*)?\s*(?:[:—–-]|$)/u,
+      /^\s*(?:[0-9٠-٩۰-۹]{1,2}[.)]|[-*•])\s*(?:\*\*)?([\p{L}\p{N}][\p{L}\p{N}&'’ .-]{1,55}?)(?:\*\*)?\s*(?:[:—–-]|$)/u,
     );
     if (!match) continue;
     const candidate = match[1].trim();
