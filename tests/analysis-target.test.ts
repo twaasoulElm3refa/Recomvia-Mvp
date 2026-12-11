@@ -2067,6 +2067,47 @@ test("identity readiness recognizes Arabic URL segments without accepting off-si
   }
 });
 
+test("malformed body anchors cannot earn identity points or enter the page audit queue", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://anchor-hints.example";
+  const cases = [
+    { href: "/\\about", path: null },
+    { href: "https:/anchor-hints.example/about", path: null },
+    { href: "https:///anchor-hints.example/about", path: null },
+    { href: "///anchor-hints.example/about", path: null },
+    { href: "/ab&#9;out", path: null },
+    { href: "/about us", path: null },
+    { href: "/about-us", path: "/about-us" },
+    { href: "https://anchor-hints.example/contact", path: "/contact" },
+    { href: "//anchor-hints.example/company", path: "/company" },
+    { href: "/about%20us", path: "/about%20us", identity: false },
+    { href: " /عن-الشركة ", path: "/" + encodeURIComponent("عن-الشركة") },
+  ];
+  try {
+    for (const entry of cases) {
+      const html = '<!doctype html><html><head><title>Anchor fixture</title></head><body><h1>Welcome</h1><a href="' + entry.href + '">About</a></body></html>';
+      const requested: string[] = [];
+      globalThis.fetch = async (input) => {
+        const path = new URL(String(input)).pathname;
+        requested.push(path);
+        if (path === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+        if (path === "/sitemap.xml") return new Response("<urlset></urlset>");
+        return new Response(html, { headers: { "Content-Type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan(origin + "/");
+      const identity = Boolean(entry.path) && entry.identity !== false;
+      const finding = result.findings.find((row) => row.code === "identity_paths");
+      assert.equal(finding?.status, identity ? "pass" : "fail", entry.href);
+      assert.equal(finding?.awardedPoints, identity ? 6 : 0, entry.href);
+      assert.deepEqual(result.internalLinks, entry.path ? [origin + entry.path] : [], entry.href);
+      assert.deepEqual(requested, ["/", "/robots.txt", "/sitemap.xml"], entry.href);
+      assert.equal(result.requestCount, 3, entry.href);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("discarded crawler responses cannot stall the scan while cancellation is pending", async () => {
   const originalFetch = globalThis.fetch;
   try {
