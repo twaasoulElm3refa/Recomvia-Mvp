@@ -118,6 +118,13 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
         void response.body?.cancel().catch(() => undefined);
         const location = response.headers.get("location");
         if (!location) throw new Error("The website returned an incomplete redirect.");
+        // Reject ambiguous Location values before URL parsing can repair them
+        // into a different destination. Valid relative references still work.
+        if (/[\\\s\u0000-\u001f\u007f-\u009f]/.test(location) ||
+            (/^https?:/i.test(location) && !/^https?:\/\/[^/?#]/i.test(location)) ||
+            /^\/\/(?:[/?#]|$)/.test(location)) {
+          throw new Error("The website returned a malformed redirect.");
+        }
         current = new URL(location, current);
         continue;
       }
