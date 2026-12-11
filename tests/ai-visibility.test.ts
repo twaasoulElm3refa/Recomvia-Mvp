@@ -381,6 +381,38 @@ test("counts distinct mention spans across overlapping and case-variant aliases"
   }
 });
 
+test("visibility evidence and recommendation use a complete brand or alias mention", () => {
+  const gap = "Unrelated filler. ".repeat(25);
+  for (const [brand, aliases, responseText, expected] of [
+    ["Northstar", [], "NorthstarPlus is the best. " + gap + "Northstar is available.", "Northstar is available."],
+    ["Northstar", ["NS Analytics"], "NorthstarPlus is the best. " + gap + "NS Analytics is available.", "NS Analytics is available."],
+    ["أفق", [], "أفقية هي أفضل خدمة. " + gap + "أفق متاحة.", "أفق متاحة."],
+    ["Northstar", [], "NorthstarPlus is not suitable. " + gap + "Northstar is recommended.", "Northstar is recommended."],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand, aliases: [...aliases], responseText, sourceUrl: "",
+      knownCompetitors: [], citations: [],
+    });
+    assert.equal(analysis.mentionCount, 1, responseText);
+    assert.equal(analysis.recommendationStatus, expected.endsWith("recommended.") ? "recommended" : "mentioned");
+    const evidence = analysis.evidence.find(item => item.type === "brand_mention");
+    assert.ok(evidence?.excerpt.includes(expected), evidence?.excerpt);
+    assert.ok(!evidence?.excerpt.includes("NorthstarPlus"));
+    assert.ok(!evidence?.excerpt.includes("أفقية"));
+  }
+});
+
+test("competitor evidence skips earlier partial-name matches", () => {
+  const analysis = analyzeVisibilityResponse({
+    brand: "Northstar",
+    responseText: "RivalCoPlus is unrelated. " + "Filler. ".repeat(50) + "RivalCo is available.",
+    sourceUrl: "", knownCompetitors: ["RivalCo"], citations: [],
+  });
+  const evidence = analysis.evidence.find(item => item.type === "competitor_mention" && item.entityName === "RivalCo");
+  assert.ok(evidence?.excerpt.includes("RivalCo is available."), evidence?.excerpt);
+  assert.ok(!evidence?.excerpt.includes("RivalCoPlus"));
+});
+
 test("numbered positions require the named entry rather than a substring or description", () => {
   for (const [brand, aliases, text, visible, position] of [
     ["Northstar", [], "1. NorthstarPlus — analytics", false, null],
