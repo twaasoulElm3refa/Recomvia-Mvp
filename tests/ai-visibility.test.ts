@@ -457,6 +457,34 @@ test("ranked evidence quotes the actual numbered entry rather than an earlier me
   }
 });
 
+test("localized decimal digits preserve ranked evidence and discover listed competitors", () => {
+  for (const [brandLine, competitorLine, position, competitorPosition] of [
+    ["٢. **أفق** — التحليلات", "٣. مدار — البديل", 2, 3],
+    ["۱۲) أفق — التحليلات", "۱۳. مدار — البديل", 12, 13],
+    ["2. أفق — التحليلات", "3. مدار — البديل", 2, 3],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand: "أفق", sourceUrl: "", knownCompetitors: [], citations: [],
+      responseText: brandLine + "\n" + competitorLine,
+    });
+    assert.equal(analysis.recommendationPosition, position);
+    assert.equal(analysis.evidence.find(item => item.type === "list_position")?.excerpt, brandLine);
+    const rival = analysis.evidence.find(item => item.type === "competitor_mention" && item.entityName === "مدار");
+    assert.equal(rival?.position, competitorPosition);
+    assert.equal(rival?.excerpt, competitorLine);
+  }
+  for (const responseText of [
+    "٠. أفق — invalid rank", "۰۰. أفق — invalid rank", "١٠٠. أفق — over limit",
+    "٢. أفقية — different name", "۳. مدار — compared with أفق",
+  ]) {
+    const analysis = analyzeVisibilityResponse({
+      brand: "أفق", sourceUrl: "", knownCompetitors: [], citations: [], responseText,
+    });
+    assert.equal(analysis.recommendationPosition, null, responseText);
+    assert.ok(!analysis.evidence.some(item => item.type === "list_position"), responseText);
+  }
+});
+
 test("competitor evidence does not attribute another entity's numbered entry to a comparison", () => {
   const analysis = analyzeVisibilityResponse({
     brand: "Northstar", responseText: "1. Northstar — comparable with RivalCo\n2. RivalCoPlus — analytics",
