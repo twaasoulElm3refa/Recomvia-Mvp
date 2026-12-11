@@ -90,6 +90,13 @@ export function normalizeWebsiteInput(input: string) {
   return url;
 }
 
+// Validate raw URL references before WHATWG parsing repairs malformed syntax.
+function malformedWebReference(value: string) {
+  return /[\\\s\u0000-\u001f\u007f-\u009f]/.test(value) ||
+    (/^https?:/i.test(value) && !/^https?:\/\/[^/?#]/i.test(value)) ||
+    /^\/\/(?:[/?#]|$)/.test(value);
+}
+
 export type CrawlUsage = { requestCount: number; bytesFetched: number };
 
 async function fetchText(startUrl: URL, maxBytes: number, accept: string, requiredOrigin?: string, usage?: CrawlUsage) {
@@ -120,9 +127,7 @@ async function fetchText(startUrl: URL, maxBytes: number, accept: string, requir
         if (!location) throw new Error("The website returned an incomplete redirect.");
         // Reject ambiguous Location values before URL parsing can repair them
         // into a different destination. Valid relative references still work.
-        if (/[\\\s\u0000-\u001f\u007f-\u009f]/.test(location) ||
-            (/^https?:/i.test(location) && !/^https?:\/\/[^/?#]/i.test(location)) ||
-            /^\/\/(?:[/?#]|$)/.test(location)) {
+        if (malformedWebReference(location)) {
           throw new Error("The website returned a malformed redirect.");
         }
         current = new URL(location, current);
@@ -397,7 +402,7 @@ function linkHref(html: string, rel: string) {
 // not award SEO readiness points for fragments, unsafe schemes or local hosts.
 function validatedCanonicalUrl(html: string, pageUrl: string) {
   const href = decodeHtmlEntities(linkHref(html, "canonical")).trim();
-  if (!href || href.startsWith("#")) return "";
+  if (!href || href.startsWith("#") || malformedWebReference(href)) return "";
   try {
     const url = new URL(href, pageUrl);
     if (url.href.includes("#")) return "";
