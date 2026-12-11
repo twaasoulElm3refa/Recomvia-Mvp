@@ -1102,28 +1102,35 @@ function brandAliases(brand: string, sourceUrl: string) {
   return unique([brand, hostAlias]).filter((value) => value.length >= 2);
 }
 
-function countMentions(text: string, aliases: string[]) {
+function mentionPattern(aliases: string[]) {
   // Overlapping aliases describe the same occurrence, not extra mentions.
   const alternatives = [...new Set(aliases.filter((alias) => alias.trim()))]
     .sort((a, b) => b.length - a.length)
     .map(escaped);
-  if (!alternatives.length) return 0;
-  return text.match(
-    new RegExp(
-      "(^|[^\\p{L}\\p{N}])(?:" + alternatives.join("|") + ")(?=$|[^\\p{L}\\p{N}])",
-      "giu",
-    ),
-  )?.length || 0;
+  if (!alternatives.length) return null;
+  return new RegExp(
+    "(^|[^\\p{L}\\p{N}])(?:" + alternatives.join("|") + ")(?=$|[^\\p{L}\\p{N}])",
+    "giu",
+  );
 }
 
-function excerptAround(text: string, needle: string) {
-  const index = text.toLocaleLowerCase().indexOf(needle.toLocaleLowerCase());
-  if (index < 0) return clip(text, 240);
+function countMentions(text: string, aliases: string[]) {
+  const pattern = mentionPattern(aliases);
+  return pattern ? text.match(pattern)?.length || 0 : 0;
+}
+
+function excerptAround(text: string, aliases: string[]) {
+  // Anchor evidence to the same complete mention used for scoring, not an
+  // earlier substring in an unrelated name or a lowercased string offset.
+  const match = mentionPattern(aliases)?.exec(text);
+  if (!match) return clip(text, 240);
+  const index = match.index + match[1].length;
+  const length = match[0].length - match[1].length;
   return clip(
     text
       .slice(
         Math.max(0, index - 90),
-        Math.min(text.length, index + needle.length + 150),
+        Math.min(text.length, index + length + 150),
       )
       .replace(/\s+/g, " ")
       .trim(),
@@ -1189,14 +1196,7 @@ export function analyzeVisibilityResponse(input: {
   const position = listPosition(input.responseText, aliases);
   const brandVisible = mentionCount > 0;
   const context = brandVisible
-    ? excerptAround(
-        input.responseText,
-        aliases.find((alias) =>
-          input
-            .responseText!.toLocaleLowerCase()
-            .includes(alias.toLocaleLowerCase()),
-        ) || input.brand,
-      )
+    ? excerptAround(input.responseText, aliases)
     : "";
   const recommendationLanguage =
     /\b(?:recommend(?:ed|ation)?|best|top|leading|strong choice|consider|suitable)\b|(?:أوصي|موصى|أفضل|أبرز|رائد|خيار مناسب)/iu;
@@ -1259,7 +1259,7 @@ export function analyzeVisibilityResponse(input: {
       id: createId("evidence"),
       type: "competitor_mention",
       entityName: competitor,
-      excerpt: excerptAround(input.responseText, competitor),
+      excerpt: excerptAround(input.responseText, [competitor]),
       position: listPosition(input.responseText, [competitor]),
       sourceUrl: null,
       metadata: {},
