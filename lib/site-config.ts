@@ -11,7 +11,9 @@ export function normalizedOrigin(...values: (string | undefined)[]) {
     if (!/^https?:\/\/[^/?#\\\s]/i.test(candidate) || /[\\\t\r\n]/.test(value)) continue;
     try {
       const url = new URL(candidate);
-      const localHttp = url.protocol === "http:" && (url.hostname === "localhost" || url.hostname === "127.0.0.1");
+      // The URL parser also normalizes shortened, numeric and percent-encoded
+      // loopback aliases. Only explicitly configured development hosts may use HTTP.
+      const localHttp = url.protocol === "http:" && /^http:\/\/(?:localhost|127\.0\.0\.1)(?::\d+)?(?:[/?#]|$)/i.test(candidate);
       if ((url.protocol !== "https:" && !localHttp) || url.username || url.password) {
         continue;
       }
