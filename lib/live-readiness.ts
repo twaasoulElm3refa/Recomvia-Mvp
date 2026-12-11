@@ -770,8 +770,8 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
     .filter((match) => match[1]?.toLowerCase() === "a")
     .map((match) => match[0]);
   const hasIdentityLink = bodyAnchors.some((tag) => {
-    const href = decodeHtmlEntities(attributes(tag).href || "");
-    if (!href) return false;
+    const href = decodeHtmlEntities(attributes(tag).href || "").trim();
+    if (!href || malformedWebReference(href)) return false;
     try {
       const target = new URL(href, page.url);
       // An external company's About page does not identify this website.
@@ -854,9 +854,10 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   const internalLinks: string[] = [];
   for (const tag of bodyAnchors) {
     try {
-      const raw = attributes(tag).href;
-      if (!raw || /^(?:mailto|tel|javascript|data):/i.test(raw)) continue;
-      const link = normalizeWebsiteInput(new URL(decodeHtmlEntities(raw), page.url).toString());
+      const href = decodeHtmlEntities(attributes(tag).href || "").trim();
+      // Do not spend page-audit requests on anchors the URL parser silently repairs.
+      if (!href || malformedWebReference(href) || /^(?:mailto|tel|javascript|data):/i.test(href)) continue;
+      const link = normalizeWebsiteInput(new URL(href, page.url).toString());
       if (link.origin !== finalUrl.origin || link.search || link.toString() === page.url || /\.(?:pdf|zip|png|jpe?g|gif|svg|mp4)$/i.test(link.pathname)) continue;
       if (!internalLinks.includes(link.toString())) internalLinks.push(link.toString());
       if (internalLinks.length >= 40) break;
