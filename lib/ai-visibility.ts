@@ -1166,10 +1166,11 @@ function listedEntities(text: string, brand: string) {
   const candidates: string[] = [];
   for (const line of text.split(/\r?\n/)) {
     const match = line.match(
-      /^\s*(?:[0-9٠-٩۰-۹]{1,2}[.)]|[-*•])\s*(?:\*\*)?([\p{L}\p{N}][\p{L}\p{N}&'’ .-]{1,55}?)(?:\*\*)?\s*(?:[:—–-]|$)/u,
+      /^\s*(?:([0-9٠-٩۰-۹]{1,2})[.)]\s+|[-*•]\s*)(?:\*\*)?([\p{L}\p{N}][\p{L}\p{N}&'’ .-]{1,55}?)(?:\*\*)?\s*(?:[:—–-]|$)/u,
     );
-    if (!match) continue;
-    const candidate = match[1].trim();
+    // A numbered candidate needs a positive rank and a real list separator.
+    if (!match || (match[1] !== undefined && rankNumber(match[1]) === 0)) continue;
+    const candidate = match[2].trim();
     if (
       candidate.split(/\s+/).length <= 7 &&
       candidate.toLocaleLowerCase() !== brand.toLocaleLowerCase()

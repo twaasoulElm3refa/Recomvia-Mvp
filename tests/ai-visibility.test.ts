@@ -485,6 +485,37 @@ test("localized decimal digits preserve ranked evidence and discover listed comp
   }
 });
 
+test("discovery rejects zero and unseparated numbered competitor labels", () => {
+  for (const responseText of [
+    "0. Phantom — tools", "٠. وهم — أدوات", "۰۰) وهم — أدوات",
+    "2.Phantom — tools", "٢.وهم — أدوات", "۲)وهم — أدوات",
+  ]) {
+    const analysis = analyzeVisibilityResponse({
+      brand: "Northstar", sourceUrl: "", knownCompetitors: [], citations: [], responseText,
+    });
+    assert.deepEqual(analysis.competitorsMentioned, [], responseText);
+    assert.ok(!analysis.evidence.some(item => item.type === "competitor_mention"), responseText);
+  }
+  for (const [responseText, name, rank] of [
+    ["2. RivalCo — tools", "RivalCo", 2],
+    ["٢) مدار — أدوات", "مدار", 2],
+    ["۱۲. مدار — أدوات", "مدار", 12],
+    ["- RivalCo — tools", "RivalCo", null],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand: "Northstar", sourceUrl: "", knownCompetitors: [], citations: [], responseText,
+    });
+    assert.deepEqual(analysis.competitorsMentioned, [name], responseText);
+    assert.equal(analysis.evidence.find(item => item.type === "competitor_mention")?.position, rank, responseText);
+  }
+  const known = analyzeVisibilityResponse({
+    brand: "Northstar", sourceUrl: "", knownCompetitors: ["RivalCo"], citations: [],
+    responseText: "0. RivalCo — tools",
+  });
+  assert.deepEqual(known.competitorsMentioned, ["RivalCo"]);
+  assert.equal(known.evidence.find(item => item.type === "competitor_mention")?.position, null);
+});
+
 test("competitor evidence does not attribute another entity's numbered entry to a comparison", () => {
   const analysis = analyzeVisibilityResponse({
     brand: "Northstar", responseText: "1. Northstar — comparable with RivalCo\n2. RivalCoPlus — analytics",
