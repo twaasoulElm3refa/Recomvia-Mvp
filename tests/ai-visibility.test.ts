@@ -2392,3 +2392,25 @@ test("service card offerings require real attributes and respect nested containe
     assert.deepEqual(result.offerings.value, expected, html);
   }
 });
+
+test("visible business text requires exact matching paragraph and heading elements", () => {
+  const cases = [
+    ['<p-example>We provide Ghost logistics</p><p>We provide Retail analytics</p>', "Retail analytics"],
+    ['<p:sample>We provide Ghost logistics</p:sample><p>We provide Retail analytics</p>', "Retail analytics"],
+    ['<h1-example>Ghost consulting</h1><h1>Retail forecasting</h1>', "Retail forecasting"],
+    ['<h2-example>Ghost consulting</h2-example><h2>Demand planning</h2>', "Demand planning"],
+    ['<h2>Ghost consulting</h3><h3>Demand planning</h3>', "Demand planning"],
+    ['<p>We provide Ghost logistics<p>We provide Retail analytics</p>', "Retail analytics"],
+    ['<H1 class="hero">Retail <span>forecasting</span></H1 >', "Retail forecasting"],
+    ['<p-example>We provide Ghost logistics</p-example>', ""],
+    ['<p>نقدم <strong>حلول التخطيط</strong></p>', "حلول التخطيط"],
+  ] as const;
+  for (const [html, expected] of cases) {
+    const result = discoverWebsiteContext({
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Northstar", description: "", htmlLang: "en", html, visibleText: "",
+    });
+    assert.equal(result.category.value, expected, html);
+    assert.equal(result.description.value, expected, html);
+  }
+});

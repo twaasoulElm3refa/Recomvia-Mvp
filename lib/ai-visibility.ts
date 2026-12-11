@@ -445,13 +445,23 @@ function visibleTextFromFragment(value: string) {
 
 function tagTexts(html: string, tagPattern: string) {
   const values: string[] = [];
+  // Match real element names and their own closing tags, not custom-element prefixes.
   const expression = new RegExp(
-    `<(?:${tagPattern})\\b[^>]*>([\\s\\S]*?)<\\/(?:${tagPattern})>`,
+    `<(\\/?)(${tagPattern})(?=[\\s/>])[^>]*>`,
     "gi",
   );
+  let opening: { name: string; start: number } | null = null;
   for (const match of html.matchAll(expression)) {
-    const text = visibleTextFromFragment(match[1]);
-    if (text) values.push(text);
+    const name = match[2].toLowerCase();
+    if (!match[1]) {
+      opening = { name, start: match.index + match[0].length };
+      continue;
+    }
+    if (opening?.name === name) {
+      const text = visibleTextFromFragment(html.slice(opening.start, match.index));
+      if (text) values.push(text);
+    }
+    opening = null;
   }
   return unique(values);
 }
