@@ -33,7 +33,13 @@ function rates(runs: VisibilityEngineRun[], topic: boolean): RateSummary {
     mentionRate: topic || !sample.length ? null : Math.round(100 * sample.filter((run) => run.analysis.brandVisible).length / sample.length),
     citationRate: sample.length ? Math.round(100 * sample.filter((run) => run.citations.length > 0).length / sample.length) : null };
 }
-function domain(url: string) { try { return new URL(url).hostname.toLowerCase().replace(/^www\./, ""); } catch { return ""; } }
+function domain(url: string) {
+  try {
+    // A fully qualified DNS name ending in a root dot identifies the same host.
+    // Group its citations with the undotted host before checking ownership.
+    return new URL(url).hostname.toLowerCase().replace(/\.$/, "").replace(/^www\./, "");
+  } catch { return ""; }
+}
 const fixes: Record<string, [string, string]> = {
   page_access: ["Restore a successful HTML response and verify access without a login.", "استعد استجابة HTML ناجحة وتحقق من إتاحتها دون تسجيل دخول."],
   title: ["Write a specific page title that describes its actual subject.", "اكتب عنوانًا محددًا يصف موضوع الصفحة الفعلي."],
