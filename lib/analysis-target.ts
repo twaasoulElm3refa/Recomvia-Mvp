@@ -128,6 +128,14 @@ function short(value: unknown, max: number) {
     : "";
 }
 
+// A provider's evidence must be an explicit web URL, not a hostname or
+// relative label that the user-input normalizer could turn into a new URL.
+function explicitEvidenceUrl(value: unknown): string | null {
+  return typeof value === "string" && /^https?:\/\//i.test(value)
+    ? safeSourceUrl(value)
+    : null;
+}
+
 export function parseTargetDiscovery(
   response: EngineResponse,
   input: TargetInput,
@@ -163,7 +171,7 @@ export function parseTargetDiscovery(
     return unresolved;
   const cited = new Set(
     response.citations
-      .map((c) => safeSourceUrl(c.url))
+      .map((c) => explicitEvidenceUrl(c.url))
       .filter((url): url is string => Boolean(url)),
   );
   const candidates: IdentityCandidate[] = [];
@@ -196,14 +204,14 @@ export function parseTargetDiscovery(
     const sources = [
       ...new Set<string>(
         (Array.isArray(raw.sources) ? raw.sources : [])
-          .map(safeSourceUrl)
+          .map(explicitEvidenceUrl)
           .filter((url: string | null): url is string =>
             Boolean(url && cited.has(url)),
           ),
       ),
     ].slice(0, 2);
     if (!name || !sources.length) continue;
-    const website = safeSourceUrl(raw.websiteUrl);
+    const website = explicitEvidenceUrl(raw.websiteUrl);
     // A generated URL is not evidence. Only keep it when it was actually cited by this run.
     candidates.push({
       id: `candidate_${candidates.length + 1}`,
