@@ -2414,3 +2414,28 @@ test("visible business text requires exact matching paragraph and heading elemen
     assert.equal(result.description.value, expected, html);
   }
 });
+
+
+test("website country inference uses only known country-code DNS suffixes", () => {
+  const cases = [
+    ["https://fixture.constructor/", "Global", 30],
+    ["https://fixture.__proto__/", "Global", 30],
+    ["https://fixture.example/", "Global", 30],
+    ["https://sa/", "Global", 30],
+    ["https://fixture.com.sa/", "Saudi Arabia", 68],
+    ["https://fixture.com.sa./", "Saudi Arabia", 68],
+    ["https://fixture.CO.UK./", "United Kingdom", 68],
+    ["https://fixture.ae.example/", "Global", 30],
+  ] as const;
+  for (const [url, country, confidence] of cases) {
+    const result = discoverWebsiteContext({
+      sourceUrl: url, finalUrl: url,
+      title: "Northstar", description: "", htmlLang: "en", html: "", visibleText: "",
+    });
+    assert.deepEqual(result.markets.value, [country], url);
+    assert.equal(result.markets.confidence, confidence, url);
+    assert.deepEqual(result.markets.evidence, [
+      confidence === 68 ? "Country-code domain" : "No specific market found",
+    ], url);
+  }
+});
