@@ -537,6 +537,28 @@ test("monitor trigger rejects malformed or credential-bearing origins without di
   assert.equal(calls, 0);
 });
 
+test("monitor trigger rejects origins silently normalized by URL before transmitting credentials", async () => {
+  let calls = 0;
+  const transport: typeof fetch = async () => { calls++; return Response.json({ processed: 0 }); };
+  for (const origin of ["https:recomvia.test", "https:///recomvia.test", "https://@recomvia.test",
+    "https://recomvia.test/?", "https://recomvia.test/#", "https://recomvia.test/.",
+    "https://recomvia.test\\", "https://%72ecomvia.test", "https://recomvia.test:",
+    "https://recomvia.test\n"]) {
+    await assert.rejects(triggerMonitoring({ RECOMVIA_ORIGIN: origin, MONITORING_SECRET: secret }, transport),
+      { message: "Monitoring configuration is incomplete" });
+  }
+  assert.equal(calls, 0);
+  for (const origin of ["https://recomvia.test/", "HTTPS://recomvia.test:8443", "https://مثال.test"]) {
+    await triggerMonitoring({ RECOMVIA_ORIGIN: origin, MONITORING_SECRET: secret }, async (url, init) => {
+      assert.equal(String(url), new URL("/api/internal/monitor", origin).href);
+      assert.equal(new Headers(init?.headers).get("Authorization"), `Bearer ${secret}`);
+      calls++;
+      return Response.json({ processed: 0 });
+    });
+  }
+  assert.equal(calls, 3);
+});
+
 test("monitor trigger sanitizes transport failures without retrying potentially leased work", async () => {
   const config = { RECOMVIA_ORIGIN: "https://recomvia.test", MONITORING_SECRET: secret };
   for (const failure of [new Error("private upstream data " + secret), new DOMException("private URL", "TimeoutError")]) {
