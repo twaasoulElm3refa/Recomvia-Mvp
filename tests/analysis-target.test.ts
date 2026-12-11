@@ -1805,6 +1805,11 @@ test("robots readiness evaluates the scanned URL path, with specific Allow rules
     { label: "mixed line endings preserve comment boundaries", path: "/private", robots: "User-agent: Bingbot\r\n# comment\rDisallow: /private\n", blocked: true },
     { label: "CR-only unrelated crawler is ignored", path: "/private", robots: "User-agent: ExampleBot\rDisallow: /\rUser-agent: *\rAllow: /", blocked: false },
     { label: "new agent after a rule still begins a distinct group", path: "/private", robots: "User-agent: ExampleBot\nDisallow: /private\n\n# Public policy\nUser-agent: *\nAllow: /", blocked: false },
+    { label: "empty agent cannot discard later denial", path: "/private", robots: "User-agent: *\nAllow: /\nUser-agent:\nDisallow: /private", blocked: true },
+    { label: "comment-only agent cannot discard later allowance", path: "/public", robots: "User-agent: *\nDisallow: /\nUser-agent: # missing agent\nAllow: /public", blocked: false },
+    { label: "blank named-agent directive preserves specific denial", path: "/private", robots: "User-agent: *\nAllow: /\nUser-agent: Googlebot\nAllow: /\nUser-agent: \t\nDisallow: /private", blocked: true },
+    { label: "valid agent following empty directive still starts distinct group", path: "/private", robots: "User-agent: ExampleBot\nDisallow: /private\nUser-agent:\nUser-agent: *\nAllow: /", blocked: false },
+    { label: "empty agent at start does not attach orphan rules to valid group", path: "/private", robots: "User-agent:\nDisallow: /private\nUser-agent: *\nAllow: /", blocked: false },
   ];
   try {
     for (const entry of cases) {
