@@ -68,3 +68,20 @@ test("plain HTTP is limited to explicit development host spellings", () => {
   assert.equal(normalizedOrigin("http://127.0.0.1:8787/path", fallback), "http://127.0.0.1:8787");
   assert.equal(normalizedOrigin("https://example.com/path", fallback), "https://example.com");
 });
+
+test("ambiguous authority syntax cannot override the canonical deployment origin", () => {
+  const fallback = "https://correct.example";
+  for (const invalid of [
+    "https://@wrong.example/path",
+    "https://:@wrong.example",
+    "https://%77rong.example",
+    "https://wrong%2eexample",
+    "https://%31%32%37.0.0.1",
+  ]) {
+    assert.equal(normalizedOrigin(invalid, fallback), fallback, invalid);
+    assert.equal(normalizedOrigin(invalid), normalizedOrigin(undefined), invalid);
+  }
+  assert.equal(normalizedOrigin("https://example.com/path%20name?q=@example#%20", fallback), "https://example.com");
+  assert.equal(normalizedOrigin("https://[2001:db8::1]:8443/path", fallback), "https://[2001:db8::1]:8443");
+  assert.equal(normalizedOrigin("https://مثال.example/path", fallback), "https://xn--mgbh0fb.example");
+});
