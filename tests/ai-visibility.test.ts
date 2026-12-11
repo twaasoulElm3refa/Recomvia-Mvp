@@ -2605,3 +2605,37 @@ test("citation insights normalize DNS root dots without treating lookalike hosts
   assert.ok(external.sources.every((source) => !source.owned));
   assert.equal(external.advanced?.citationOpportunities.length, 1);
 });
+
+test("report citation rates and evidence exclude invalid persisted or adapter-supplied links", async () => {
+  const prompt = { id: "citation-check", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const run = { id: "citation-run", model: "test/model", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Other analytics tools", surfaceType: "api_with_search", estimatedCostMicros: 100, analysis: { brandVisible: false, recommendationStatus: "absent", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const analyze = (urls: string[]) => buildAnalysisInsights({
+    target, policy: analysisPolicy("growth"), models: [run.model], prompts: [prompt],
+    runs: [{ ...run, citations: urls.map((url) => ({ url })) as VisibilityEngineRun["citations"] }], pages: [],
+  });
+  const invalid = [
+    "not-a-url", "rival.example/guide", "javascript:alert(1)", "ftp://northstar.example/file",
+    "https://user:secret@northstar.example/", "https://127.0.0.1/", "http://localhost/",
+    "https://rival.example:8443/", "https://rival.example/a b",
+  ];
+  for (const url of invalid) {
+    const result = await analyze([url]);
+    assert.equal(result.byEngine[0].citationRate, 0, url);
+    assert.equal(result.advanced?.byIntent[0].citationRate, 0, url);
+    assert.deepEqual(result.sources, [], url);
+    assert.deepEqual(result.advanced?.citationOpportunities, [], url);
+    assert.deepEqual(result.actionPlan.flatMap((item) => item.evidenceUrls), [], url);
+    assert.equal(result.scope.coverageComplete, true, url);
+  }
+  const external = "https://rival.example/guide";
+  const mixed = await analyze([...invalid, external]);
+  assert.equal(mixed.byEngine[0].citationRate, 100);
+  assert.deepEqual(mixed.sources.map((source) => source.urls), [[external]]);
+  assert.deepEqual(mixed.advanced?.citationOpportunities[0].urls, [external]);
+  assert.ok(mixed.actionPlan.every((item) => item.evidenceUrls.every((url) => url === external)));
+  const owned = "https://docs.northstar.example/guide";
+  const firstParty = await analyze([...invalid, external, owned]);
+  assert.equal(firstParty.sources.find((source) => source.urls.includes(owned))?.owned, true);
+  assert.deepEqual(firstParty.advanced?.citationOpportunities, []);
+});
