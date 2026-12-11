@@ -752,7 +752,10 @@ function explicitCompetitors(text: string, brand: string) {
 }
 
 function countryFromUrl(url: string) {
-  const suffix = new URL(url).hostname.split(".").at(-1)?.toLowerCase();
+  // A terminal DNS root dot does not change the country-code suffix.
+  const labels = new URL(url).hostname.toLowerCase().replace(/\.$/, "").split(".");
+  const suffix = labels.at(-1);
+  if (labels.length < 2 || !suffix || !/^[a-z]{2}$/.test(suffix)) return undefined;
   const countries: Record<string, string> = {
     ae: "United Arab Emirates",
     sa: "Saudi Arabia",
@@ -764,7 +767,8 @@ function countryFromUrl(url: string) {
     au: "Australia",
     in: "India",
   };
-  return suffix ? countries[suffix] : undefined;
+  // Never read inherited object properties as geographic evidence.
+  return Object.prototype.hasOwnProperty.call(countries, suffix) ? countries[suffix] : undefined;
 }
 
 export function discoverWebsiteContext(
