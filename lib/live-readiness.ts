@@ -654,7 +654,9 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
     // continue past unusable hints to the first safe same-origin candidate.
     for (const rawLine of robots.text.split(/\r\n|\n|\r/)) {
       const hint = rawLine.replace(/#.*/, "").trim().match(/^sitemap:\s*(\S+)$/i)?.[1];
-      if (!hint) continue;
+      // Ignore malformed references before URL parsing can repair them into
+      // an unintended same-origin request. Continue to the next usable hint.
+      if (!hint || malformedWebReference(hint)) continue;
       try {
         const hinted = new URL(hint, origin);
         assertPublicUrl(hinted);
