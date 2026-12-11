@@ -96,9 +96,14 @@ export async function buildAnalysisInsights(input: {
   });
   const citationOpportunities = prompts.filter((prompt) => topic || !["identity", "entity_resolution"].includes(prompt.intent)).flatMap((prompt) => {
     const sample = measured.filter((run) => run.promptId === prompt.id);
-    const urls = unique(sample.flatMap(citationUrls));
-    return ownDomain && urls.length && !urls.some((url) => domain(url) === ownDomain || domain(url).endsWith(`.${ownDomain}`))
-      ? [{ promptId: prompt.id, question: prompt.question, urls: urls.slice(0, 12), runIds: sample.map((run) => run.id) }] : [];
+    const cited = sample.map((run) => ({ id: run.id, urls: citationUrls(run) }));
+    const urls = unique(cited.flatMap((run) => run.urls));
+    if (!ownDomain || !urls.length || urls.some((url) => domain(url) === ownDomain || domain(url).endsWith(`.${ownDomain}`))) return [];
+    const evidenceUrls = urls.slice(0, 12);
+    const displayed = new Set(evidenceUrls);
+    // Link only observations that contributed at least one displayed source.
+    const runIds = unique(cited.filter((run) => run.urls.some((url) => displayed.has(url))).map((run) => run.id));
+    return [{ promptId: prompt.id, question: prompt.question, urls: evidenceUrls, runIds }];
   });
   if (citationOpportunities.length) actionPlan.push({ priority: "medium", title: { en: "Review cited sources for missing first-party evidence", ar: "راجع المصادر المستشهد بها وفرص إضافة أدلة أصلية" }, instruction: { en: "Compare the cited answers with your audited pages. Add relevant verifiable information where it is missing; this observation does not prove that content is absent from the whole site or guarantee a citation.", ar: "قارن الإجابات والمصادر بصفحاتك المفحوصة وأضف المعلومات الموثقة المناسبة عند نقصها؛ غياب الاستشهاد في العينة لا يثبت نقص الموقع كاملًا ولا يضمن الاستشهاد بعد التعديل." }, evidenceUrls: unique(citationOpportunities.flatMap((item) => item.urls)).slice(0, 12), runIds: unique(citationOpportunities.flatMap((item) => item.runIds)) });
   const unmentioned = measured.filter((run) => !run.analysis.brandVisible);

@@ -2639,3 +2639,37 @@ test("report citation rates and evidence exclude invalid persisted or adapter-su
   assert.equal(firstParty.sources.find((source) => source.urls.includes(owned))?.owned, true);
   assert.deepEqual(firstParty.advanced?.citationOpportunities, []);
 });
+
+
+test("citation opportunities link only observations contributing displayed sources", async () => {
+  const prompt = { id: "provenance", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const models = ["test/first", "test/empty", "test/invalid", "test/overflow", "test/shared"];
+  const shown = Array.from({ length: 12 }, (_, index) => `https://rival.example/guide-${index}`);
+  const groups = [shown, [], ["javascript:alert(1)"], ["https://other.example/overflow"], [shown[0]]];
+  const runs = models.map((model, index) => ({
+    id: `run-${index}`, model, promptId: prompt.id, intent: prompt.intent, prompt: prompt.question,
+    language: prompt.language, country: prompt.country, error: null, responseText: "Other analytics tools",
+    surfaceType: "api_with_search", estimatedCostMicros: 100,
+    citations: groups[index].map((url) => ({ url })),
+    analysis: { brandVisible: false, recommendationStatus: "absent", competitorsMentioned: [] },
+  })) as unknown as VisibilityEngineRun[];
+  const analyze = (observations: VisibilityEngineRun[]) => buildAnalysisInsights({
+    target, policy: analysisPolicy("growth"), models, prompts: [prompt], runs: observations, pages: [],
+  });
+  const result = await analyze(runs);
+  const opportunity = result.advanced?.citationOpportunities[0];
+  assert.deepEqual(opportunity?.urls, shown);
+  assert.deepEqual(opportunity?.runIds, ["run-0", "run-4"]);
+  const action = result.actionPlan.find((item) => item.title.en === "Review cited sources for missing first-party evidence");
+  assert.deepEqual(action?.runIds, ["run-0", "run-4"]);
+  assert.deepEqual(action?.evidenceUrls, shown);
+  assert.equal(result.scope.coverageComplete, true);
+  assert.equal(result.advanced?.byIntent[0].observed, 5);
+  assert.equal(result.advanced?.byIntent[0].citationRate, 60);
+  assert.ok(result.sources.some((source) => source.domain === "other.example"));
+  const owned = await analyze(runs.map((run, index) => index === 3
+    ? { ...run, citations: [{ url: "https://northstar.example/owned" }] as VisibilityEngineRun["citations"] }
+    : run));
+  assert.deepEqual(owned.advanced?.citationOpportunities, []);
+});
