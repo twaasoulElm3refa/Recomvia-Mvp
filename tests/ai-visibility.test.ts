@@ -516,6 +516,34 @@ test("discovery rejects zero and unseparated numbered competitor labels", () => 
   assert.equal(known.evidence.find(item => item.type === "competitor_mention")?.position, null);
 });
 
+
+test("inferred competitor labels preserve hyphenated names rather than phantom prefixes", () => {
+  for (const [responseText, name, rank] of [
+    ["2. Alpha-Beta — tools", "Alpha-Beta", 2],
+    ["2. **Alpha-Beta** - tools", "Alpha-Beta", 2],
+    ["٣. مدار-الشرق: أدوات", "مدار-الشرق", 3],
+    ["- Delta-West", "Delta-West", null],
+    ["4. RivalCo - tools", "RivalCo", 4],
+    ["5. Alpha-Beta– tools", "Alpha-Beta", 5],
+    ["6. Alpha-Beta", "Alpha-Beta", 6],
+    ["7. RivalCo: tools", "RivalCo", 7],
+  ] as const) {
+    const analysis = analyzeVisibilityResponse({
+      brand: "Northstar", sourceUrl: "", knownCompetitors: [], citations: [], responseText,
+    });
+    assert.deepEqual(analysis.competitorsMentioned, [name], responseText);
+    const evidence = analysis.evidence.find(item => item.type === "competitor_mention");
+    assert.equal(evidence?.entityName, name, responseText);
+    assert.equal(evidence?.position, rank, responseText);
+  }
+  const own = analyzeVisibilityResponse({
+    brand: "North-Star", sourceUrl: "", knownCompetitors: [], citations: [],
+    responseText: "1. North-Star — tools",
+  });
+  assert.deepEqual(own.competitorsMentioned, []);
+  assert.equal(own.recommendationPosition, 1);
+});
+
 test("competitor evidence does not attribute another entity's numbered entry to a comparison", () => {
   const analysis = analyzeVisibilityResponse({
     brand: "Northstar", responseText: "1. Northstar — comparable with RivalCo\n2. RivalCoPlus — analytics",
