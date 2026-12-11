@@ -105,7 +105,19 @@ export async function buildAnalysisInsights(input: {
     const runIds = unique(cited.filter((run) => run.urls.some((url) => displayed.has(url))).map((run) => run.id));
     return [{ promptId: prompt.id, question: prompt.question, urls: evidenceUrls, runIds }];
   });
-  if (citationOpportunities.length) actionPlan.push({ priority: "medium", title: { en: "Review cited sources for missing first-party evidence", ar: "راجع المصادر المستشهد بها وفرص إضافة أدلة أصلية" }, instruction: { en: "Compare the cited answers with your audited pages. Add relevant verifiable information where it is missing; this observation does not prove that content is absent from the whole site or guarantee a citation.", ar: "قارن الإجابات والمصادر بصفحاتك المفحوصة وأضف المعلومات الموثقة المناسبة عند نقصها؛ غياب الاستشهاد في العينة لا يثبت نقص الموقع كاملًا ولا يضمن الاستشهاد بعد التعديل." }, evidenceUrls: unique(citationOpportunities.flatMap((item) => item.urls)).slice(0, 12), runIds: unique(citationOpportunities.flatMap((item) => item.runIds)) });
+  if (citationOpportunities.length) {
+    const evidenceUrls = unique(citationOpportunities.flatMap((item) => item.urls)).slice(0, 12);
+    const displayed = new Set(evidenceUrls);
+    // The aggregate action has its own evidence cap across questions.
+    // Keep only runs that contributed a source still visible at this level.
+    const runIds = unique(citationOpportunities.flatMap((item) => {
+      const visible = new Set(item.urls.filter((url) => displayed.has(url)));
+      return item.runIds.filter((id) => measured.some((run) =>
+        run.id === id && run.promptId === item.promptId && citationUrls(run).some((url) => visible.has(url)),
+      ));
+    }));
+    actionPlan.push({ priority: "medium", title: { en: "Review cited sources for missing first-party evidence", ar: "راجع المصادر المستشهد بها وفرص إضافة أدلة أصلية" }, instruction: { en: "Compare the cited answers with your audited pages. Add relevant verifiable information where it is missing; this observation does not prove that content is absent from the whole site or guarantee a citation.", ar: "قارن الإجابات والمصادر بصفحاتك المفحوصة وأضف المعلومات الموثقة المناسبة عند نقصها؛ غياب الاستشهاد في العينة لا يثبت نقص الموقع كاملًا ولا يضمن الاستشهاد بعد التعديل." }, evidenceUrls, runIds });
+  }
   const unmentioned = measured.filter((run) => !run.analysis.brandVisible);
   if (!topic && unmentioned.length) actionPlan.push({ priority: "medium", title: { en: "Review questions where the brand was absent", ar: "راجع الأسئلة التي لم تظهر فيها العلامة" }, instruction: { en: "Review the actual answers and named alternatives, then compare your positioning and supporting evidence. Absence in this sample is not proof of a ranking penalty.", ar: "راجع الإجابات الفعلية والبدائل المذكورة ثم قارن تعريفك وأدلتك الداعمة. الغياب في هذه العينة لا يثبت وجود عقوبة ترتيب." }, evidenceUrls: unique(unmentioned.flatMap(citationUrls)).slice(0, 12), runIds: unmentioned.map((run) => run.id) });
   // A change in the matching identity or question metadata changes what
