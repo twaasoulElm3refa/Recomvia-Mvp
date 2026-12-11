@@ -505,8 +505,10 @@ function hasRelevantCrawlerPathDisallow(robotsText: string, path: string) {
     const key = directive[1].toLowerCase();
     const value = directive[2].trim();
     if (key === "user-agent") {
+      // An empty agent is not a new group; preserve the preceding valid policy.
+      if (!value) continue;
       if (hasRule) finishGroup();
-      if (value) group.agents.push(value.toLowerCase());
+      group.agents.push(value.toLowerCase());
       continue;
     }
     if (key !== "allow" && key !== "disallow") continue;
