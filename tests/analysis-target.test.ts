@@ -837,6 +837,51 @@ test("malformed redirect without Location also releases its unused body", async 
   }
 });
 
+test("redirect loops stop before repeating an HTTP destination, ignoring fragments", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://redirect-loop.example";
+  try {
+    for (const entry of [
+      { locations: ["/"], requested: ["/"] },
+      { locations: ["#section"], requested: ["/"] },
+      { locations: ["/next#one", "/#two"], requested: ["/", "/next"] },
+      { locations: ["/?step=1", "/?step=2", "/?step=1#again"], requested: ["/", "/?step=1", "/?step=2"] },
+    ]) {
+      const requested: string[] = [];
+      const usage = { requestCount: 0, bytesFetched: 0 };
+      globalThis.fetch = async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.hash, "");
+        requested.push(url.pathname + url.search);
+        assert.ok(requested.length <= entry.locations.length);
+        return new Response(null, { status: 302, headers: { Location: entry.locations[requested.length - 1] } });
+      };
+      await assert.rejects(runLiveReadinessScan(origin + "/", undefined, usage), /redirect loop/);
+      assert.deepEqual(requested, entry.requested);
+      assert.equal(usage.requestCount, entry.requested.length);
+      assert.equal(usage.bytesFetched, 0);
+    }
+
+    const requested: string[] = [];
+    globalThis.fetch = async (input) => {
+      const url = new URL(String(input));
+      assert.equal(url.hash, "");
+      requested.push(url.pathname + url.search);
+      if (url.pathname === "/") return new Response(null, { status: 302, headers: { Location: "/landing?step=1#top" } });
+      if (url.pathname === "/landing" && url.search === "?step=1") return new Response(null, { status: 302, headers: { Location: "?step=2#bottom" } });
+      if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+      if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
+      return new Response("<html><head><title>Landing page</title></head><body><h1>Landing</h1></body></html>", { headers: { "Content-Type": "text/html" } });
+    };
+    const result = await runLiveReadinessScan(origin + "/");
+    assert.equal(result.finalUrl, origin + "/landing?step=2");
+    assert.deepEqual(requested, ["/", "/landing?step=1", "/landing?step=2", "/robots.txt", "/sitemap.xml"]);
+    assert.equal(result.requestCount, 5);
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("malformed redirect locations are rejected before a second request", async () => {
   const originalFetch = globalThis.fetch;
   const origin = "https://redirected.example/";

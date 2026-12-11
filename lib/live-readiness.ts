@@ -101,9 +101,15 @@ export type CrawlUsage = { requestCount: number; bytesFetched: number };
 
 async function fetchText(startUrl: URL, maxBytes: number, accept: string, requiredOrigin?: string, usage?: CrawlUsage) {
   let current = new URL(startUrl);
+  const visited = new Set<string>();
   for (let redirects = 0; redirects <= 3; redirects += 1) {
     assertPublicUrl(current);
     if (requiredOrigin && current.origin !== requiredOrigin) throw new Error("Cross-origin page crawl blocked");
+    // Fragments are client-side only and cannot distinguish HTTP requests.
+    current.hash = "";
+    const requestUrl = current.toString();
+    if (visited.has(requestUrl)) throw new Error("The website returned a redirect loop.");
+    visited.add(requestUrl);
     const controller = new AbortController();
     const timer = setTimeout(() => controller.abort(), 12_000);
     let response: Response;
