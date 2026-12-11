@@ -2471,3 +2471,28 @@ test("website country inference uses only known country-code DNS suffixes", () =
     ], url);
   }
 });
+
+test("citation insights normalize DNS root dots without treating lookalike hosts as owned", async () => {
+  const prompt = { id: "p1", intent: "recommendation" as const, question: "Which analytics tools?", language: "en", country: "Global" };
+  const target: AnalysisTarget = { kind: "website", input: "https://northstar.example/", name: "Northstar", websiteUrl: "https://northstar.example/", aliases: [], category: "Analytics", language: "en", country: "Global", identityConfirmed: true };
+  const run = { id: "run", model: "test/model", promptId: prompt.id, intent: prompt.intent, prompt: prompt.question, language: prompt.language, country: prompt.country, error: null, responseText: "Northstar", surfaceType: "api_with_search", citations: [], estimatedCostMicros: 100, analysis: { brandVisible: true, recommendationStatus: "recommended", competitorsMentioned: [] } } as unknown as VisibilityEngineRun;
+  const analyze = (websiteUrl: string, urls: string[]) => buildAnalysisInsights({
+    target: { ...target, websiteUrl }, policy: analysisPolicy("growth"), models: [run.model], prompts: [prompt],
+    runs: [{ ...run, citations: urls.map((url) => ({ url })) as VisibilityEngineRun["citations"] }], pages: [],
+  });
+  const aliases = ["https://northstar.example/a", "https://WWW.NORTHSTAR.EXAMPLE./b"];
+  const grouped = await analyze(target.websiteUrl!, aliases);
+  assert.equal(grouped.sources.length, 1);
+  assert.equal(grouped.sources[0].domain, "northstar.example");
+  assert.equal(grouped.sources[0].owned, true);
+  assert.equal(grouped.sources[0].observedRuns, 1);
+  assert.deepEqual(grouped.sources[0].urls, aliases);
+  assert.deepEqual(grouped.advanced?.citationOpportunities, []);
+  const subdomain = await analyze("https://northstar.example./", ["https://docs.northstar.example./guide"]);
+  assert.equal(subdomain.sources[0].owned, true);
+  assert.deepEqual(subdomain.advanced?.citationOpportunities, []);
+  const external = await analyze("https://northstar.example./", ["https://northstar.example.evil.example./", "https://notnorthstar.example./"]);
+  assert.equal(external.sources.length, 2);
+  assert.ok(external.sources.every((source) => !source.owned));
+  assert.equal(external.advanced?.citationOpportunities.length, 1);
+});
