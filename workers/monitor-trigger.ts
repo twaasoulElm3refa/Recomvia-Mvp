@@ -36,7 +36,11 @@ async function readMonitorResponse(response: Response): Promise<unknown> {
 export async function triggerMonitoring(env: MonitorEnv, transport: typeof fetch = fetch) {
   let origin: URL;
   try {
-    origin = new URL(env.RECOMVIA_ORIGIN);
+    // Reject ambiguous raw syntax before URL normalizes it; this request carries a secret.
+    const configured = env.RECOMVIA_ORIGIN;
+    if (!/^https:\/\/[^/\\?#@%\s]+\/?$/i.test(configured) || /\s/.test(configured) || /:\/?$/.test(configured))
+      throw new Error("Invalid monitoring origin");
+    origin = new URL(configured);
   } catch {
     // URL parser errors can contain the supplied configuration.
     throw new Error("Monitoring configuration is incomplete");
