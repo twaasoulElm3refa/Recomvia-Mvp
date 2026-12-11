@@ -9,6 +9,10 @@ export function normalizedOrigin(...values: (string | undefined)[]) {
     // URL parsing repairs malformed schemes, slashes and embedded line breaks.
     // Do not let a repaired typo override a valid lower-priority canonical host.
     if (!/^https?:\/\/[^/?#\\\s]/i.test(candidate) || /[\\\t\r\n]/.test(value)) continue;
+    // Reject authority spellings that the URL parser silently rewrites, including
+    // percent-encoded hostnames and even empty user-info markers.
+    const authority = candidate.match(/^https?:\/\/([^/?#]+)/i)?.[1];
+    if (!authority || /[@%]/.test(authority)) continue;
     try {
       const url = new URL(candidate);
       // The URL parser also normalizes shortened, numeric and percent-encoded
