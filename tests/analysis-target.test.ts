@@ -283,6 +283,35 @@ test("resolution requires citations returned by the API, not invented links in m
   );
 });
 
+test("identity evidence requires explicit HTTP(S) URLs on both sides of the citation match", () => {
+  const url = "https://profiles.example/omar";
+  const bare = "profiles.example/omar";
+  const resolve = (sources: string[], citations: string[], websiteUrl: string | null = null) =>
+    parseTargetDiscovery(response(JSON.stringify({
+      status: "resolved", candidates: [{ ...candidate(), sources, websiteUrl }],
+    }), citations), input);
+
+  for (const invalid of [bare, "//profiles.example/omar", "javascript:alert(1)"]) {
+    assert.equal(resolve([url], [invalid]).status, "unresolved");
+    assert.equal(resolve([invalid], [url]).status, "unresolved");
+    assert.equal(resolve([invalid], [invalid]).status, "unresolved");
+  }
+  const valid = resolve([url], [url], url);
+  assert.equal(valid.status, "resolved");
+  assert.deepEqual(valid.candidates[0].sources, [url]);
+  assert.equal(valid.candidates[0].websiteUrl, url);
+  const inventedWebsite = resolve([url], [url], bare);
+  assert.equal(inventedWebsite.status, "resolved");
+  assert.equal(inventedWebsite.candidates[0].websiteUrl, null);
+  const http = "http://profiles.example/omar";
+  assert.equal(resolve([http], [http]).status, "resolved");
+  assert.equal(resolve([http], [url]).status, "unresolved");
+  // Normal URL canonicalization remains available for explicitly cited links.
+  const normalized = resolve(["https://PROFILES.example/omar"], [url], url);
+  assert.deepEqual(normalized.candidates[0].sources, [url]);
+  assert.equal(parseTargetInput({ input: bare }).websiteUrl, url);
+});
+
 test("identity descriptions are checked before truncation and preserve ordinary multilingual text", () => {
   for (const description of ["A".repeat(451) + "\u202e", "A".repeat(451) + "&#8238;"]) {
     const provider = response(JSON.stringify({ status: "resolved", candidates: [{ ...candidate(), description }] }));
