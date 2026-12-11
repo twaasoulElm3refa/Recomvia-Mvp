@@ -1088,6 +1088,33 @@ test("auxiliary discovery never fetches cross-origin robots or sitemap URLs", as
       robots: "User-agent: *\nAllow: /\nSitemap: /maps/index.xml",
       sitemapPath: "/maps/index.xml", robotsPass: true, sitemapPass: true,
     },
+    ...[
+      "https:///auxiliary-fixture.example/wrong.xml",
+      "https:/auxiliary-fixture.example/wrong.xml",
+      "https:wrong.xml",
+      "///auxiliary-fixture.example/wrong.xml",
+      "/\\wrong.xml",
+      "/wrong\u0000.xml",
+    ].map((hint) => ({
+      name: "malformed sitemap hint falls back: " + JSON.stringify(hint),
+      robots: "User-agent: *\nAllow: /\nSitemap: " + hint,
+      sitemapPath: "/sitemap.xml", robotsPass: true, sitemapPass: true,
+    })),
+    {
+      name: "malformed sitemap hint does not hide a later safe hint",
+      robots: "User-agent: *\nAllow: /\nSitemap: https:///auxiliary-fixture.example/wrong.xml\nSitemap: /maps/next.xml",
+      sitemapPath: "/maps/next.xml", robotsPass: true, sitemapPass: true,
+    },
+    {
+      name: "valid encoded same-origin sitemap hint is preserved",
+      robots: "User-agent: *\nAllow: /\nSitemap: HTTPS://auxiliary-fixture.example/maps/site%20index.xml",
+      sitemapPath: "/maps/site%20index.xml", robotsPass: true, sitemapPass: true,
+    },
+    {
+      name: "valid protocol-relative same-origin sitemap hint is preserved",
+      robots: "User-agent: *\nAllow: /\nSitemap: //auxiliary-fixture.example/maps/index.xml",
+      sitemapPath: "/maps/index.xml", robotsPass: true, sitemapPass: true,
+    },
     {
       name: "same-origin sitemap redirect cannot escape to an unrelated host",
       robots: "User-agent: *\nAllow: /\nSitemap: /redirect.xml",
