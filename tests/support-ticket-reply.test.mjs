@@ -478,3 +478,27 @@ test("staff replies reject raw boundary controls and C1 controls before persiste
   assert.equal(writes.length, before + 1);
   assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
 });
+
+
+test("staff replies reject escaped lone surrogates before persistence", async () => {
+  const before = writes.length;
+  for (const surrogate of ["\ud800", "\udfff"]) {
+    const reply = "Please review " + surrogate + " the report.";
+    const body = JSON.stringify({ reply });
+    assert.match(body, /\\ud(?:800|fff)/);
+    const response = await POST(request(body), context());
+    assert.equal(response.status, 400);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.equal(writes.length, before);
+  }
+});
+
+test("staff replies preserve valid supplementary characters in Arabic text", async () => {
+  const before = writes.length;
+  const reply = "شكرًا لتواصلك معنا.\nسنراجع التقرير \u{1f4ca} و\u{10400}.";
+  const response = await POST(request(JSON.stringify({ reply })), context());
+  assert.equal(response.status, 200);
+  assert.equal(writes.length, before + 1);
+  assert.deepEqual(writes.at(-1), [12, reply, "admin-123"]);
+});
