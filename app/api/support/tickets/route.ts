@@ -87,7 +87,9 @@ const unsafeQuestion = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u06
 
 // Validate before trimming so boundary controls cannot disappear.
 function hasUnsafeText(value: unknown, pattern: RegExp) {
-  return typeof value === "string" && pattern.test(value);
+  // JSON escapes can introduce lone surrogates even after fatal UTF-8 decoding.
+  // Unicode mode preserves valid supplementary characters.
+  return typeof value === "string" && (pattern.test(value) || /[\ud800-\udfff]/u.test(value));
 }
 
 function safePageUrl(value: string, origin: string) {

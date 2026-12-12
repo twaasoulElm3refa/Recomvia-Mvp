@@ -533,3 +533,40 @@ test("support validates raw controls before trimming and retains ordinary multil
   assert.equal(created.at(-1).requesterEmail, "sender@example.org");
   assert.equal(created.at(-1).question, valid.question.trim());
 });
+
+test("support rejects escaped lone surrogates in stored ticket text", async () => {
+  const before = created.length;
+  const valid = {
+    name: "Test Sender", email: "sender@example.org",
+    question: "Please clarify my report findings.",
+  };
+  for (const surrogate of ["\ud800", "\udfff"]) {
+    for (const [field, value] of [
+      ["name", "Test" + surrogate + " Sender"],
+      ["email", "sender" + surrogate + "@example.org"],
+      ["question", "Please clarify " + surrogate + " my report findings."],
+    ]) {
+      const body = JSON.stringify({ ...valid, [field]: value });
+      assert.match(body, /\\ud(?:800|fff)/);
+      const response = await POST(request(body));
+      assert.equal(response.status, 400, field);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.equal(created.length, before);
+    }
+  }
+});
+
+test("support preserves valid supplementary characters and multiline Arabic text", async () => {
+  const before = created.length;
+  const input = {
+    name: "عميل \u{10400}",
+    email: "arabic-unicode@example.org",
+    question: "أحتاج توضيح التقرير \u{1f4ca}\nPlease clarify these results.",
+  };
+  const response = await POST(request(JSON.stringify(input)));
+  assert.equal(response.status, 201);
+  assert.equal(created.length, before + 1);
+  assert.equal(created.at(-1).requesterName, input.name);
+  assert.equal(created.at(-1).question, input.question);
+});
