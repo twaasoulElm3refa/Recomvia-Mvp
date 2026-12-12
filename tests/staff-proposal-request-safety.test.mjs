@@ -409,3 +409,43 @@ test("staff proposal rejection remains private when cancellation fails", async (
     user = { userId: "staff-owner" };
   }
 });
+
+test("staff proposal fields reject malformed Unicode and hidden boundary controls before any writes", async () => {
+  const beforeWorkspaces = workspaces;
+  const beforeSaves = saves.length;
+  for (const field of ["scope", "proposedText", "rationale", "rollbackPlan"]) {
+    for (const invalid of ["\ud800", "\udfff", "\u0085", "\u009f", "\u2028", "\u2029", "\ufeff", "\u000b", "\u000c"]) {
+      for (const value of [invalid + draft[field], draft[field] + invalid, draft[field] + invalid + " extra"]) {
+        const response = await POST(request(JSON.stringify({ ...draft, [field]: value })));
+        assert.equal(response.status, 400, field + " " + JSON.stringify(value));
+        assertPrivate(response);
+        assert.deepEqual(await response.json(), { code: "invalid_request" });
+        assert.equal(workspaces, beforeWorkspaces);
+        assert.equal(saves.length, beforeSaves);
+      }
+    }
+  }
+});
+
+test("staff proposal fields preserve valid supplementary characters and ordinary whitespace", async () => {
+  const beforeWorkspaces = workspaces;
+  const beforeSaves = saves.length;
+  const scope = "مراجعة وصف الخدمة \u{1f4ca}";
+  const proposedText = "تحسين الوصف\nمع مراجعة\tالنص \u{10400}";
+  const rationale = "توضيح المحتوى للقارئ \u{1f4dd}";
+  const rollbackPlan = "استعادة النص الأصلي\r\nثم التحقق \u{1f50e}";
+  const response = await POST(request(JSON.stringify({
+    ...draft, scope: "  " + scope + "\n", proposedText, rationale, rollbackPlan,
+  })));
+  assert.equal(response.status, 201);
+  assertPrivate(response);
+  assert.deepEqual(await response.json(), {
+    proposal: { id: "proposal_1", version: 1 },
+    applied: false, approved: false, creditsCharged: 0,
+  });
+  assert.equal(workspaces, beforeWorkspaces + 1);
+  assert.equal(saves.length, beforeSaves + 1);
+  assert.deepEqual(saves.at(-1), [
+    "staff-owner", draft.fixId, { scope, proposedText, rationale, rollbackPlan },
+  ]);
+});

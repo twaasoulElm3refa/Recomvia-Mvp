@@ -12,8 +12,11 @@ function bounded(value: unknown, min: number, max: number): string | null {
   const text = value.trim();
   // Permit ordinary Arabic multiline drafting, but reject invisible controls and
   // bidi overrides that can disguise the approved scope, rationale or rollback plan.
+  // Inspect the original field: trimming can hide forbidden boundary controls.
+  // JSON escapes can also introduce lone UTF-16 surrogates after UTF-8 decoding.
   return text.length >= min && text.length <= max &&
-    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/.test(text) ? text : null;
+    !/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(value) &&
+    !/[\ud800-\udfff]/u.test(value) ? text : null;
 }
 
 // Cancel rejected drafts without reading bytes or delaying the private response.
