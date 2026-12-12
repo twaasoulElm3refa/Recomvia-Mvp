@@ -113,7 +113,9 @@ export async function POST(request: Request, context: { params: Promise<{ id: st
   // Keep normal tabs and line breaks for readable Arabic and English responses.
   const unsafeReply = /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
   const reply = rawReply.trim();
-  if (reply.length < 5 || reply.length > 4000 || unsafeReply.test(rawReply)) {
+  // Escaped lone surrogates survive strict UTF-8 decoding of the JSON body.
+  // Unicode mode rejects unpaired surrogates without rejecting valid supplementary characters.
+  if (reply.length < 5 || reply.length > 4000 || unsafeReply.test(rawReply) || /[\ud800-\udfff]/u.test(rawReply)) {
     return json({ error: "Reply must be between 5 and 4,000 characters." }, 400);
   }
 
