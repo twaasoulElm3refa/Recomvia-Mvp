@@ -443,3 +443,45 @@ test("ticket status rejects invalid timestamps and impossible lifecycle ordering
     storageResult = fixture;
   }
 });
+
+
+test("private ticket tracking rejects malformed or oversized stored replies without exposing their contents", async () => {
+  const valid = JSON.stringify({ reference: fixture.publicId, accessKey });
+  const before = databaseLookups;
+  const safe = "تمت مراجعة التقرير";
+  const malformed = ["x".repeat(4001)];
+  for (const invalid of ["\ud800", "\udfff", "\u0000", "\u0085", "\u009f", "\u061c", "\u2028", "\u202e", "\u2066", "\ufeff"]) {
+    malformed.push(invalid + safe, safe + invalid, safe + invalid + " extra");
+  }
+  try {
+    for (const humanReply of malformed) {
+      storageResult = { ...fixture, humanReply };
+      const response = await POST(request(valid));
+      assert.equal(response.status, 503);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), { error: "Support status is temporarily unavailable." });
+    }
+    assert.equal(databaseLookups, before + malformed.length);
+  } finally {
+    storageResult = fixture;
+  }
+});
+
+test("private ticket tracking preserves valid multilingual replies and the exact length boundary", async () => {
+  const valid = JSON.stringify({ reference: fixture.publicId, accessKey });
+  const before = databaseLookups;
+  try {
+    for (const humanReply of ["تمت مراجعة التقرير \u{1f4ca}\r\nالتفاصيل\tثم المتابعة \u{10400}", "ع".repeat(3998) + "\u{1f4ca}"]) {
+      storageResult = { ...fixture, humanReply };
+      const response = await POST(request(valid));
+      assert.equal(response.status, 200);
+      assert.equal(response.headers.get("Cache-Control"), "no-store");
+      assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+      assert.deepEqual(await response.json(), storageResult);
+    }
+    assert.equal(databaseLookups, before + 2);
+  } finally {
+    storageResult = fixture;
+  }
+});
