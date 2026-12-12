@@ -75,6 +75,8 @@ export function normalizeWebsiteInput(input: string) {
   // Do not let the WHATWG parser repair a malformed selector into a different
   // crawl destination (for example, backslashes or an empty authority).
   const authority = trimmed.replace(/^https?:\/\//i, "");
+  // WHATWG discards empty userinfo, so the parsed URL cannot detect it.
+  if (/^:?@/.test(authority)) throw new Error("Enter a valid public website address.");
   if (!trimmed || trimmed.length > 500 || /\s/.test(trimmed) ||
       /[\\\u0000-\u001f\u007f-\u009f]/.test(trimmed) || /^[/?#]/.test(authority)) {
     throw new Error("Enter a valid public website address.");
@@ -94,7 +96,8 @@ export function normalizeWebsiteInput(input: string) {
 function malformedWebReference(value: string) {
   return /[\\\s\u0000-\u001f\u007f-\u009f]/.test(value) ||
     (/^https?:/i.test(value) && !/^https?:\/\/[^/?#]/i.test(value)) ||
-    /^\/\/(?:[/?#]|$)/.test(value);
+    /^\/\/(?:[/?#]|$)/.test(value) ||
+    /^(?:https?:)?\/\/:?@/i.test(value);
 }
 
 export type CrawlUsage = { requestCount: number; bytesFetched: number };

@@ -926,6 +926,10 @@ test("malformed redirect locations are rejected before a second request", async 
   try {
     for (const location of [
       "https:///other.example/path",
+      "https://@other.example/path",
+      "https://:@other.example/path",
+      "//@other.example/path",
+      "//:@other.example/path",
       "https:other.example/path",
       "https:/other.example/path",
       "///other.example/path",
@@ -954,6 +958,7 @@ test("malformed redirect locations are rejected before a second request", async 
       ["//redirected.example/landing", "https://redirected.example/landing"],
       ["HTTPS://redirected.example/landing", "https://redirected.example/landing"],
       ["landing?x=1", "https://redirected.example/landing?x=1"],
+      ["/@landing?x=@", "https://redirected.example/@landing?x=@"],
     ]) {
       const requests: string[] = [];
       globalThis.fetch = async (input) => {
@@ -2256,6 +2261,10 @@ test("discarded crawler responses cannot stall the scan while cancellation is pe
 test("malformed website selectors fail before URL parser repair or network access", async () => {
   const malformed = [
     "https:///public.example/report",
+    "https://@public.example/report",
+    "https://:@public.example/report",
+    "@public.example/report",
+    ":@public.example/report",
     "https:////public.example/report",
     "//public.example/report",
     "https://public.example\\report",
@@ -2281,6 +2290,7 @@ test("malformed website selectors fail before URL parser repair or network acces
       ["HTTPS://PUBLIC.example/Case", "https://public.example/Case"],
       [" https://public.example/a%5Cb ", "https://public.example/a%5Cb"],
       ["https://public.example/a%00b", "https://public.example/a%00b"],
+      ["https://public.example/@report?user=@", "https://public.example/@report?user=@"],
     ]) {
       assert.equal(safeSourceUrl(value), expected);
     }
