@@ -105,10 +105,16 @@ export async function POST(request: Request) {
     if (!ticket || ticket.publicId !== reference) return json({ error: "Ticket not found." }, 404);
     // Fail closed on contradictory storage records instead of exposing a reply
     // that the ticket state does not authorize or confirming a nonexistent reply.
+    // Legacy or corrupted replies must also meet the current text safety bound.
     if (
       (ticket.status !== "open" && ticket.status !== "answered") ||
       (ticket.status === "open" && ticket.humanReply !== null) ||
-      (ticket.status === "answered" && (typeof ticket.humanReply !== "string" || !ticket.humanReply.trim()))
+      (ticket.status === "answered" && (
+        typeof ticket.humanReply !== "string" || !ticket.humanReply.trim() ||
+        ticket.humanReply.length > 4000 ||
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(ticket.humanReply) ||
+        /[\ud800-\udfff]/u.test(ticket.humanReply)
+      ))
     ) {
       return json({ error: "Support status is temporarily unavailable." }, 503);
     }
