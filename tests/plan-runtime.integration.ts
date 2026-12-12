@@ -634,6 +634,37 @@ test("monitor trigger sanitizes malformed JSON, invalid UTF-8, and read errors",
   }
 });
 
+test("monitor trigger bounds the entire acknowledgement read even when cancellation stalls", async (t) => {
+  t.mock.timers.enable({ apis: ["setTimeout"] });
+  const config = { RECOMVIA_ORIGIN: "https://recomvia.test", MONITORING_SECRET: secret };
+  for (const initial of ["", '{"processed":0}']) {
+    let cancelled = false;
+    let calls = 0;
+    const body = new ReadableStream<Uint8Array>({
+      start(controller) {
+        if (initial) controller.enqueue(new TextEncoder().encode(initial));
+      },
+      cancel() {
+        cancelled = true;
+        return new Promise<void>(() => {});
+      },
+    });
+    const outcome = triggerMonitoring(config, async () => {
+      calls++;
+      return new Response(body, { headers: { "Content-Type": "application/json" } });
+    });
+    const rejected = assert.rejects(outcome, { message: "Invalid monitoring response" });
+    // Allow the transport and the first read to resolve before advancing the clock.
+    await Promise.resolve();
+    await Promise.resolve();
+    t.mock.timers.tick(5_000);
+    await rejected;
+    assert.equal(cancelled, true);
+    assert.equal(body.locked, false);
+    assert.equal(calls, 1, "must not retry potentially leased work");
+  }
+});
+
 test("monitor trigger accepts valid chunked UTF-8 without requiring Content-Length", async () => {
   const config = { RECOMVIA_ORIGIN: "https://recomvia.test", MONITORING_SECRET: secret };
   const bytes = new TextEncoder().encode(JSON.stringify({ processed: 1, status: "completed", note: "عربي" }));
