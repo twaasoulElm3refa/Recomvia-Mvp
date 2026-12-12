@@ -14,9 +14,17 @@ async function readMonitorResponse(response: Response): Promise<unknown> {
   const reader = response.body.getReader();
   const decoder = new TextDecoder("utf-8", { fatal: true });
   let bytes = 0, text = "";
+  let timedOut = false;
+  // The scan may legitimately take minutes before headers arrive, but its
+  // tiny acknowledgement must finish promptly once the body is available.
+  const timer = setTimeout(() => {
+    timedOut = true;
+    void reader.cancel().catch(() => {});
+  }, 5_000);
   try {
     while (true) {
       const { done, value } = await reader.read();
+      if (timedOut) throw new Error("Monitoring response deadline exceeded");
       if (done) break;
       bytes += value.byteLength;
       if (bytes > MAX_RESPONSE_BYTES) throw new Error("Oversized response");
@@ -28,6 +36,7 @@ async function readMonitorResponse(response: Response): Promise<unknown> {
     void reader.cancel().catch(() => {});
     throw new Error("Invalid monitoring response");
   } finally {
+    clearTimeout(timer);
     reader.releaseLock();
   }
 }
