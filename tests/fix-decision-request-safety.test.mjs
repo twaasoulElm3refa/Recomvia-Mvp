@@ -372,3 +372,41 @@ test("client decision rejection stays private when upstream cancellation fails",
     authenticated = true;
   }
 });
+
+test("customer planning comments reject malformed Unicode and additional hidden controls before writes", async () => {
+  const before = writes.length;
+  const safe = "مراجعة نطاق التحسين المقترح";
+  for (const decision of ["accepted_for_planning", "changes_requested"]) {
+    for (const invalid of ["\ud800", "\udfff", "\u0085", "\u009f", "\u2028", "\u2029", "\ufeff"]) {
+      for (const comment of [invalid + safe, safe + invalid, safe + invalid + " extra"]) {
+        const response = await POST(request(JSON.stringify({ ...validData, decision, comment })));
+        assert.equal(response.status, 400, decision + " " + JSON.stringify(comment));
+        assert.deepEqual(await response.json(), { code: "invalid_request" });
+        assert.equal(response.headers.get("Cache-Control"), "no-store");
+        assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+        assert.equal(writes.length, before);
+      }
+    }
+  }
+});
+
+test("customer planning comments preserve supplementary characters and normal multiline text", async () => {
+  const before = writes.length;
+  const comment = "مراجعة نطاق التحسين \u{1f4ca}\nوتوضيح السبب\tثم المتابعة \u{10400}";
+  for (const decision of ["accepted_for_planning", "changes_requested"]) {
+    const response = await POST(request(JSON.stringify({
+      ...validData, decision, comment: "  " + comment + "\r\n",
+    })));
+    assert.equal(response.status, 201);
+    assert.deepEqual(await response.json(), {
+      proposalId: validData.proposalId, alreadyRecorded: false,
+      applied: false, approvedForExecution: false, creditsCharged: 0,
+    });
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(writes.at(-1), [
+      "owner", validData.scanId, validData.proposalId, decision, comment,
+    ]);
+  }
+  assert.equal(writes.length, before + 2);
+});
