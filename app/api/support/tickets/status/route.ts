@@ -94,11 +94,14 @@ export async function POST(request: Request) {
     return json({ error: "Invalid request body." }, 400);
   }
 
-  const reference = typeof payload.reference === "string" ? payload.reference.trim().toUpperCase() : "";
+  const rawReference = typeof payload.reference === "string" ? payload.reference.trim() : "";
   const accessKey = typeof payload.accessKey === "string" ? payload.accessKey.trim() : "";
-  if (!/^RCV-[A-Z0-9]+-[A-F0-9]{6}$/.test(reference) || !/^[a-f0-9]{36}$/.test(accessKey)) {
+  // Validate the ASCII credential before case normalization: Unicode characters
+  // such as sharp S and dotless i must not alias a server-issued reference.
+  if (!/^[Rr][Cc][Vv]-[A-Za-z0-9]+-[A-Fa-f0-9]{6}$/.test(rawReference) || !/^[a-f0-9]{36}$/.test(accessKey)) {
     return json({ error: "Ticket not found." }, 404);
   }
+  const reference = rawReference.toUpperCase();
 
   try {
     const ticket = await findTicketForRequester(reference, await hash(accessKey));

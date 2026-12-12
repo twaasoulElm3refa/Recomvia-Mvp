@@ -485,3 +485,30 @@ test("private ticket tracking preserves valid multilingual replies and the exact
     storageResult = fixture;
   }
 });
+
+
+test("ticket status rejects Unicode case aliases before any private lookup", async () => {
+  const before = databaseLookups;
+  // Each would become a syntactically valid ASCII reference after uppercasing.
+  for (const reference of [
+    "RCV-TE\u017fT123-ABCDEF",
+    "RCV-TE\u00dfT123-ABCDEF",
+    "RCV-T\u0131ST123-ABCDEF",
+    "RCV-\ufb00TEST-ABCDEF",
+  ]) {
+    const response = await POST(request(JSON.stringify({ reference, accessKey })));
+    assert.equal(response.status, 404);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(await response.json(), { error: "Ticket not found." });
+  }
+  assert.equal(databaseLookups, before);
+});
+
+test("ticket status preserves ASCII mixed-case and surrounding whitespace", async () => {
+  const before = databaseLookups;
+  const response = await POST(request(JSON.stringify({ reference: "  rCv-tEsT123-aBcDeF  ", accessKey })));
+  assert.equal(response.status, 200);
+  assert.deepEqual(await response.json(), fixture);
+  assert.equal(databaseLookups, before + 1);
+});
