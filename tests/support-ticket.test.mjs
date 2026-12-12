@@ -570,3 +570,51 @@ test("support preserves valid supplementary characters and multiline Arabic text
   assert.equal(created.at(-1).requesterName, input.name);
   assert.equal(created.at(-1).question, input.question);
 });
+
+
+test("support drops oversized serialized source paths without losing the ticket", async () => {
+  const before = created.length;
+  const input = {
+    name: "عميل عربي", email: "source@example.org",
+    question: "أرجو توضيح نتائج التقرير",
+  };
+  const atLimit = "/" + "a".repeat(499);
+  const shortArabic = "/ar/" + "ع".repeat(20);
+  const longArabic = "/" + "ع".repeat(84);
+  assert.ok(longArabic.length < 500);
+  assert.ok(new URL(longArabic, "https://recomvia.test").pathname.length > 500);
+  for (const [pageUrl, expected] of [
+    [atLimit, atLimit],
+    [shortArabic, new URL(shortArabic, "https://recomvia.test").pathname],
+    [longArabic, ""],
+    ["https://recomvia.test" + longArabic, ""],
+  ]) {
+    const response = await POST(request(JSON.stringify({ ...input, pageUrl })));
+    assert.equal(response.status, 201, pageUrl);
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(created.at(-1).pageUrl, expected);
+    assert.equal(created.at(-1).question, input.question);
+  }
+  assert.equal(created.length, before + 4);
+});
+
+test("support drops unsafe raw source characters before URL normalization", async () => {
+  const before = created.length;
+  const input = {
+    name: "عميل عربي", email: "source@example.org",
+    question: "أرجو توضيح نتائج التقرير",
+  };
+  for (const pageUrl of [
+    "\t/ar/contact", "/ar/contact\n", "/ar/\u202econtact",
+    "/ar/\ufeffcontact", "/ar/\ud800contact",
+  ]) {
+    const response = await POST(request(JSON.stringify({ ...input, pageUrl })));
+    assert.equal(response.status, 201, JSON.stringify(pageUrl));
+    assert.equal(created.at(-1).pageUrl, "");
+    assert.equal(created.at(-1).question, input.question);
+  }
+  const response = await POST(request(JSON.stringify({ ...input, pageUrl: "  /ar/contact?token=private#secret  " })));
+  assert.equal(response.status, 201);
+  assert.equal(created.at(-1).pageUrl, "/ar/contact");
+  assert.equal(created.length, before + 6);
+});
