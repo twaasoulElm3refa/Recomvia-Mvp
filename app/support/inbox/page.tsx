@@ -17,11 +17,15 @@ export const metadata: Metadata = {
 
 // Remove historical URL parameters before crossing the server/client boundary.
 function sourcePathForClient(value: string): string {
-  if (!/^\/(?!\/)/.test(value) || /[\\\u0000-\u001f\u007f]/.test(value)) return "";
+  // Legacy records bypass current submission validation. Bound the canonical
+  // pathname and reject unsafe raw Unicode before URL normalization or serialization.
+  if (!/^\/(?!\/)/.test(value) ||
+      /[\\\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(value) ||
+      /[\ud800-\udfff]/u.test(value)) return "";
   try {
     const origin = "https://recomvia.invalid";
     const url = new URL(value, origin);
-    return url.origin === origin && !url.pathname.startsWith("//") ? url.pathname : "";
+    return url.origin === origin && !url.pathname.startsWith("//") && url.pathname.length <= 500 ? url.pathname : "";
   } catch {
     return "";
   }

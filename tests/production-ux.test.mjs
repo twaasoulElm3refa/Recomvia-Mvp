@@ -3908,6 +3908,16 @@ test("staff source links strip legacy private URL parameters and reject normaliz
 
 test("staff inbox strips legacy URL secrets before serializing client props", async () => {
   const inputs = [
+    ["/" + "a".repeat(499), "/" + "a".repeat(499)],
+    ["/" + "a".repeat(500), ""],
+    ["/ar/" + "ع".repeat(20), new URL("/ar/" + "ع".repeat(20), "https://recomvia.test").pathname],
+    ["/" + "ع".repeat(84), ""],
+    ["/ar/contact\u009f", ""],
+    ["/ar/\u202econtact", ""],
+    ["/ar/contact\ufeff", ""],
+    ["/ar/\ud800contact", ""],
+    ["/ar/\udfffcontact", ""],
+    ["/ar/📊?token=private-token", "/ar/%F0%9F%93%8A"],
     ["/ar/contact?token=private-token#private-fragment", "/ar/contact"],
     ["/old/../ar/faq?email=private-email", "/ar/faq"],
     ["/dashboard", "/dashboard"],
