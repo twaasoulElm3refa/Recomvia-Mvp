@@ -93,6 +93,11 @@ export async function POST(request: Request) {
   if (question.length < 2 || question.length > 600) {
     return json({ error: "Question must be between 2 and 600 characters." }, 400);
   }
+  // JSON escapes can introduce lone UTF-16 surrogates even after strict UTF-8 decoding.
+  // Unicode mode rejects only unpaired surrogates, preserving supplementary characters.
+  if (/[\ud800-\udfff]/u.test(question)) {
+    return json({ error: "Invalid request body." }, 400);
+  }
   try {
     return json(searchKnowledge(question));
   } catch {
