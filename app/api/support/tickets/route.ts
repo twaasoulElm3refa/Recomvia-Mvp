@@ -102,7 +102,9 @@ function safePageUrl(value: string, origin: string) {
     if (url.origin !== origin || !["http:", "https:"].includes(url.protocol)) return "";
     // A same-origin absolute URL can normalize to a network-path reference.
     // Reject it before stripping the origin so the stored href remains local.
-    if (url.pathname.startsWith("//")) return "";
+    // URL serialization can expand a short Unicode path into a much longer
+    // percent-encoded path. Apply the same bound to the actual stored value.
+    if (url.pathname.startsWith("//") || url.pathname.length > 500) return "";
     // Query strings may carry private report parameters or authentication tokens.
     // Only the source pathname is needed by support staff.
     return url.pathname;
@@ -161,7 +163,9 @@ export async function POST(request: Request) {
   const name = clean(payload.name);
   const email = clean(payload.email).toLowerCase();
   const question = clean(payload.question);
-  const pageUrl = safePageUrl(clean(payload.pageUrl), new URL(request.url).origin);
+  const pageUrl = hasUnsafeText(payload.pageUrl, unsafeSingleLine)
+    ? ""
+    : safePageUrl(clean(payload.pageUrl), new URL(request.url).origin);
 
   if (name.length < 2 || name.length > 80 || hasUnsafeText(payload.name, unsafeSingleLine)) {
     return json({ error: "Please enter a valid name." }, 400);
