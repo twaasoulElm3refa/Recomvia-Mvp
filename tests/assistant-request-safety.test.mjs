@@ -349,3 +349,22 @@ test("assistant returns a generic non-cacheable failure and recovers after a loc
     "ما هي باقات Recomvia؟", "ما هي باقات Recomvia؟",
   ]);
 });
+
+
+test("assistant rejects unpaired Unicode surrogates introduced by JSON escapes", async () => {
+  searched = [];
+  for (const question of ["What \ud800 is included?", "ما هي \udfff الباقات؟", "\ud800\ud800", "\udc00\ud800"]) {
+    const response = await POST(request(JSON.stringify({ question })));
+    assert.equal(response.status, 400, JSON.stringify(question));
+    assert.equal(response.headers.get("Cache-Control"), "no-store");
+    assert.equal(response.headers.get("X-Content-Type-Options"), "nosniff");
+    assert.deepEqual(await response.json(), { error: "Invalid request body." });
+    assert.deepEqual(searched, []);
+  }
+  for (const question of ["What does Recomvia include? \u{1f50d}", "ما هي باقات Recomvia؟ \u{1f50d}", "ماذا عن الحرف \u{20000}؟"]) {
+    const response = await POST(request(JSON.stringify({ question })));
+    assert.equal(response.status, 200);
+    assert.equal(searched.at(-1), question);
+  }
+  assert.equal(searched.length, 3);
+});
