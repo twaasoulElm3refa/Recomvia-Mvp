@@ -112,6 +112,19 @@ test("scan selectors reject hidden controls while preserving ordinary multilingu
   }
 });
 
+test("scan selectors reject unpaired surrogates but preserve supplementary characters", () => {
+  for (const invalid of ["\ud800", "\udfff", "\ud800A", "\udfff\ud800"]) {
+    assert.throws(() => parseTargetInput({ input: "Entity " + invalid }), /invalid_input/);
+    assert.throws(() => parseTargetInput({ input: "Entity", context: invalid }), /invalid_context/);
+    assert.throws(() => parseTargetInput({ url: "https://example.com/" + invalid }), /invalid_input/);
+  }
+  const name = "علامة 𐐷 🚀";
+  const context = "Research 🧪";
+  const parsed = parseTargetInput({ input: name, context, kind: "brand" });
+  assert.equal(parsed.input, name);
+  assert.equal(parsed.context, context);
+});
+
 test("target kind must be an actual allowed string, not a coercible JSON value", () => {
   for (const kind of [["auto"], ["website"], ["person"], ["brand"], ["topic"], [["topic"]], [], {}, true, 1]) {
     assert.throws(() => parseTargetInput({ input: "Valid example", kind }), /invalid_kind/);
@@ -329,7 +342,7 @@ test("identity descriptions are checked before truncation and preserve ordinary 
 });
 
 test("provider identity selectors reject raw and escaped controls before measurement", () => {
-  for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;"]) {
+  for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;", "\ud800", "\udfff"]) {
     for (const field of ["name", "description", "category", "country", "aliases"]) {
       const value = "Ada" + control + " Example";
       const malformed = { ...candidate(), [field]: field === "aliases" ? ["Valid alias", value] : value };
@@ -353,6 +366,31 @@ test("provider identity selectors reject raw and escaped controls before measure
   assert.equal(mixed.status, "ambiguous");
   assert.equal(mixed.candidates.length, 1);
   assert.equal(mixed.candidates[0].name, valid.name);
+});
+
+test("provider identity text never truncates inside a valid supplementary character", () => {
+  const original = {
+    ...candidate(),
+    name: "N".repeat(159) + "🚀",
+    description: "D".repeat(449) + "🚀",
+    category: "C".repeat(99) + "🚀",
+    country: "G".repeat(79) + "🚀",
+    aliases: ["A".repeat(159) + "🚀", "Valid 🚀 alias"],
+  };
+  const result = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [original] })), input,
+  );
+  assert.equal(result.status, "resolved");
+  const selected = result.candidates[0];
+  assert.equal(selected.name, "N".repeat(159));
+  assert.equal(selected.description, "D".repeat(449));
+  assert.equal(selected.category, "C".repeat(99));
+  assert.equal(selected.country, "G".repeat(79));
+  assert.deepEqual(selected.aliases, ["A".repeat(159), "Valid 🚀 alias"]);
+  const complete = parseTargetDiscovery(
+    response(JSON.stringify({ status: "resolved", candidates: [{ ...candidate("N".repeat(158) + "🚀") }] })), input,
+  );
+  assert.equal(complete.candidates[0].name, "N".repeat(158) + "🚀");
 });
 
 test("entity discovery rejects leftover candidates when provider status is unresolved or invalid", () => {

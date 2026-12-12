@@ -55,7 +55,8 @@ export function safeSourceUrl(value: unknown): string | null {
 
 // Scan selectors appear in private reports and model prompts. Reject hidden
 // controls and direction overrides without stripping ordinary Arabic letters.
-const UNSAFE_TARGET_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069]/;
+// Unicode mode matches lone UTF-16 surrogates, not valid supplementary characters.
+const UNSAFE_TARGET_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u;
 
 export function parseTargetInput(
   payload: Record<string, unknown>,
@@ -122,9 +123,14 @@ Use topic only for a general subject, never to conceal uncertainty about a reque
 INPUT_DATA: ${JSON.stringify({ input: input.input, requestedKind: input.kind, clarification: input.context })}`;
 }
 
+// Keep the existing UTF-16 length limits without cutting a valid surrogate pair.
+function truncateIdentityText(value: string, max: number) {
+  return value.slice(0, max).replace(/[\ud800-\udbff]$/u, "");
+}
+
 function short(value: unknown, max: number) {
   return typeof value === "string"
-    ? decodeHtmlEntities(value).trim().slice(0, max)
+    ? truncateIdentityText(decodeHtmlEntities(value).trim(), max)
     : "";
 }
 
@@ -225,7 +231,7 @@ export function parseTargetDiscovery(
             .filter(
               (s: unknown) => typeof s === "string" && s.trim().length >= 4,
             )
-            .map((s: string) => s.trim().slice(0, 160)),
+            .map((s: string) => truncateIdentityText(s.trim(), 160)),
         ),
       ].slice(0, 3),
       country: short(raw.country, 80) || "Global",
