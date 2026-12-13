@@ -50,6 +50,9 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
       // Never silently choose the first of conflicting enquiry selectors.
       // Leave the ordinary contact form available without attaching an ambiguous report.
       if (["plan", "product", "scan"].some((key) => query.getAll(key).length > 1)) return;
+      // A plan enquiry and a product enquiry are mutually exclusive.
+      // Do not let a crafted link silently select one or bypass the message minimum.
+      if (query.has("plan") && query.has("product")) return;
       const plan = planById(query.get("plan"));
       const scan = query.get("scan");
       if ((plan && plan.billing !== "free") || query.get("product") === "fix-credits") {

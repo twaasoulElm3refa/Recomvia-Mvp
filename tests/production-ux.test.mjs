@@ -1017,6 +1017,34 @@ test("contact enquiries never attach an ambiguous plan, product or report select
 });
 
 
+test("contact mixed plan and product selectors remain ordinary enquiries", async () => {
+  for (const locale of ["ar", "en"]) {
+    for (const search of [
+      "?plan=starter&product=fix-credits&scan=report-one",
+      "?product=fix-credits&plan=growth",
+      "?plan=free&product=fix-credits",
+      "?plan=starter&product=",
+    ]) {
+      const h = contactHarness({ locale, search });
+      const event = { preventDefault() {} };
+      h.editMessage("");
+      await h.render().props.onSubmit(event);
+      assert.equal(h.pending.length, 0);
+      assert.equal(h.stored.length, 0);
+      assert.match(findAssistantElement(h.render(), (node) => node.props.role === "alert").props.children,
+        locale === "ar" ? /10 أحرف/ : /at least 10 characters/);
+      const draft = "A valid support message";
+      h.editMessage(draft);
+      const sent = h.render().props.onSubmit(event);
+      assert.equal(h.pending.length, 1);
+      assert.equal(h.pending[0].body.question, "[Product & sales] " + draft);
+      h.pending[0].finish({ reference: "RCV-VALID-ABCDEF", accessKey: "a".repeat(36), status: "open" });
+      await sent;
+      assert.equal(h.stored.length, 1);
+    }
+  }
+});
+
 test("contact submission deadline covers headers and body without retrying or accepting late credentials", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   try {
