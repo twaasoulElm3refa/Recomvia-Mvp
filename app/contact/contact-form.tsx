@@ -11,6 +11,23 @@ import type { SiteLocale } from "@/lib/site-locale";
 
 const ticketStorageKey = "recomvia-support-ticket";
 
+// Match the server mailbox shape; the server still authoritatively validates every ticket.
+function validEmail(value: string) {
+  // A syntactically plausible address must be deliverable as a single mailbox,
+  // not a comma-separated header value or a malformed DNS name.
+  if (value.length > 254 || /[\s,;<>()[\]:"\\]/u.test(value)) return false;
+  const at = value.indexOf("@");
+  if (at < 1 || at !== value.lastIndexOf("@")) return false;
+  const local = value.slice(0, at);
+  const labels = value.slice(at + 1).split(".");
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") ||
+      local.includes("..") || labels.length < 2) return false;
+  return labels.every((label) =>
+    label.length <= 63 &&
+    /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u.test(label),
+  );
+}
+
 const copy = {
   en: {
     failed: "Your message could not be sent.", invalidName: "Please enter a valid name.", invalidEmail: "Please enter a valid email address.", invalidQuestion: "Please check your message length and characters.", rateLimited: "Too many support requests. Please wait before trying again.", shortMessage: "Please enter at least 10 characters in your message.", successTitle: "Your message is with our team", successText: "A customer service ticket has been created. You can follow the human reply through the Recomvia assistant in this browser.", again: "Send another message",
@@ -77,11 +94,11 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     // Keep valid supplementary characters and ordinary multiline messages intact.
     const unsafeSingleLine = /[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
     const malformedUnicode = /[\ud800-\udfff]/u;
-    if (unsafeSingleLine.test(name) || malformedUnicode.test(name)) {
+    if (name.trim().length < 2 || name.trim().length > 80 || unsafeSingleLine.test(name) || malformedUnicode.test(name)) {
       setError(t.invalidName);
       return;
     }
-    if (unsafeSingleLine.test(email) || malformedUnicode.test(email)) {
+    if (!validEmail(email.trim().toLowerCase()) || unsafeSingleLine.test(email) || malformedUnicode.test(email)) {
       setError(t.invalidEmail);
       return;
     }
