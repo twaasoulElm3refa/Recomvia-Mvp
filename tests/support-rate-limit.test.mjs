@@ -29,8 +29,12 @@ assert.ok(indexes.some(row => row.name === "idx_support_tickets_email_created"))
 const env = {
   DB: {
     prepare(query) {
-      return { bind(...values) {
+      // D1 supports execution both directly and after binding parameters.
+      function statement(values = []) {
         return {
+          bind(...bound) {
+            return statement(bound);
+          },
           async all() {
             return { results: sqlite.prepare(query).all(...values) };
           },
@@ -39,7 +43,8 @@ const env = {
             return { meta: { changes: Number(result.changes) } };
           }
         };
-      } };
+      }
+      return statement();
     }
   }
 };
