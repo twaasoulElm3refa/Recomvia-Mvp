@@ -70,10 +70,20 @@ export function ContactForm({ locale }: { locale: SiteLocale }) {
     // or a short draft must not become a ticket solely because of that prefix.
     const cleanMessage = message.trim();
     const question = `[${category}] ${interestText ? `[Plan enquiry: ${interestText}] ` : ""}${cleanMessage}`;
-    // Match the support endpoint's control-character policy before trimming.
-    // Keep ordinary multiline Arabic and English text intact.
+    // Match the support endpoint's unsafe-text policy before trimming.
+    // Keep valid supplementary characters and ordinary multiline messages intact.
+    const unsafeSingleLine = /[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/;
+    const malformedUnicode = /[\ud800-\udfff]/u;
+    if (unsafeSingleLine.test(name) || malformedUnicode.test(name)) {
+      setError(t.invalidName);
+      return;
+    }
+    if (unsafeSingleLine.test(email) || malformedUnicode.test(email)) {
+      setError(t.invalidEmail);
+      return;
+    }
     if (message.length > 1800 || question.length > 2000 ||
-        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(message)) {
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(message) || malformedUnicode.test(message)) {
       setError(t.invalidQuestion);
       return;
     }
