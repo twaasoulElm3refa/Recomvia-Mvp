@@ -83,6 +83,15 @@ function validateReply(reply: string): string | null {
   return null;
 }
 
+// Keep local state in the same order as the server's bounded queue after a reply.
+function compareInboxTickets(a: SupportTicket, b: SupportTicket) {
+  const aOpen = a.status === "open";
+  const bOpen = b.status === "open";
+  if (aOpen !== bOpen) return aOpen ? -1 : 1;
+  const chronological = a.createdAt < b.createdAt ? -1 : a.createdAt > b.createdAt ? 1 : a.id - b.id;
+  return aOpen ? chronological : -chronological;
+}
+
 const uncertainReplyMessage = "Reply could not be confirmed. Your draft has been retained. It may already have been saved; verify the ticket in another tab before retrying.";
 
 // Use only controlled messages: a proxy or transport error may contain private diagnostics.
@@ -178,7 +187,7 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
         return;
       }
       const updated: SupportTicket = { ...selected, humanReply: reply.trim(), status: "answered", answeredAt: new Date().toISOString(), updatedAt: new Date().toISOString() };
-      setTickets((current) => current.map((ticket) => ticket.id === selected.id ? updated : ticket));
+      setTickets((current) => current.map((ticket) => ticket.id === selected.id ? updated : ticket).sort(compareInboxTickets));
       retainedDrafts.current.delete(selected.id);
       activeReply.current = null;
       currentDraft.current = "";
@@ -209,6 +218,7 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
           <div role="group" aria-label="Filter support tickets" className="flex rounded-xl bg-slate-100 p-1">{(["open", "answered", "all"] as const).map((item) => <Button key={item} type="button" variant="ghost" aria-pressed={filter === item} onClick={() => setFilter(item)} className={`h-9 rounded-lg px-4 text-xs font-bold capitalize ${filter === item ? "bg-white text-blue-700 shadow-sm" : "text-slate-500"}`}>{item}</Button>)}</div>
         </div>
 
+        {tickets.length >= 100 && <p className="border-b border-slate-200 px-5 py-3 text-sm text-slate-600">This is a limited batch, not a total. Save any drafts before reloading to check for more tickets.</p>}
         {visible.length ? (
           <Table>
             <TableHeader><TableRow className="bg-slate-50"><TableHead className="px-5">Ticket</TableHead><TableHead>Customer</TableHead><TableHead className="min-w-[320px]">Question</TableHead><TableHead>Status</TableHead><TableHead className="pr-5 text-right">Action</TableHead></TableRow></TableHeader>
@@ -220,7 +230,7 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
               <TableCell className="pr-5 text-right align-top"><Button type="button" variant={ticket.status === "open" ? "default" : "outline"} onClick={() => startReply(ticket)} disabled={saving} className={`rounded-xl font-bold ${ticket.status === "open" ? "bg-blue-600" : ""}`}><MessageSquareReply className="size-4" />{ticket.status === "open" ? "Reply" : "Edit reply"}</Button></TableCell>
             </TableRow>)}</TableBody>
           </Table>
-        ) : <div className="py-20 text-center"><Inbox className="mx-auto size-8 text-slate-300" /><p className="mt-4 font-extrabold text-slate-900">No {filter === "all" ? "" : filter} tickets</p><p className="mt-1 text-sm text-slate-500">New assistant escalations will appear here.</p></div>}
+        ) : <div className="py-20 text-center"><Inbox className="mx-auto size-8 text-slate-300" /><p className="mt-4 font-extrabold text-slate-900">{`No ${filter === "all" ? "" : filter + " "}tickets${tickets.length >= 100 ? " in the loaded batch" : ""}`}</p><p className="mt-1 text-sm text-slate-500">{tickets.length >= 100 ? "More tickets may be available after reloading." : "New assistant escalations will appear here."}</p></div>}
       </div>
 
       <Dialog open={Boolean(selected)} onOpenChange={(value) => { if (!value) dismissReply(); }}>
