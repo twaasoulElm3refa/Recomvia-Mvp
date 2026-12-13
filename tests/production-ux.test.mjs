@@ -3857,11 +3857,19 @@ test("staff inbox treats mailbox characters as address data and never mailto hea
     ["test?bcc=other&subject=x#tag@example.org", "test%3Fbcc%3Dother%26subject%3Dx%23tag@example.org"],
     ["test%0d%0a@example.org", "test%250d%250a@example.org"],
     ["عميل@example.org", "%D8%B9%D9%85%D9%8A%D9%84@example.org"],
+    ["test@مثال.السعودية", "test@%D9%85%D8%AB%D8%A7%D9%84.%D8%A7%D9%84%D8%B3%D8%B9%D9%88%D8%AF%D9%8A%D8%A9"],
+    ["a".repeat(64) + "@example.org", "a".repeat(64) + "@example.org"],
   ]) {
     assert.ok(render(email).includes('href="mailto:' + encoded + '"'), email);
   }
   for (const email of ["test@example.org,other@example.org", "test\r\n@example.org",
-    "test\u202e@example.org", "test", "@example.org", "test@", "test\ud800@example.org"]) {
+    "test\u202e@example.org", "test", "@example.org", "test@", "test\ud800@example.org",
+    "test\u0080@example.org", "test\u009f@example.org", "test\ufeff@example.org",
+    ".test@example.org", "test.@example.org", "te..st@example.org",
+    "a".repeat(65) + "@example.org", "test@localhost", "test@example..org",
+    "test@-example.org", "test@example-.org", "test@exa_mple.org",
+    "test@" + "a".repeat(64) + ".org",
+    "test@" + Array(4).fill("a".repeat(63)).join(".")]) {
     assert.doesNotMatch(render(email), /href="mailto:/, email);
   }
 });
