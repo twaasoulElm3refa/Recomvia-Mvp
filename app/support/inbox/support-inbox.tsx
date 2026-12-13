@@ -65,6 +65,10 @@ function validateReply(reply: string): string | null {
   if (/[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(reply)) {
     return "Remove invisible control or direction characters from the reply.";
   }
+  // JSON can carry escaped lone surrogates even when its UTF-8 bytes are valid.
+  if (/[\ud800-\udfff]/u.test(reply)) {
+    return "Remove malformed characters from the reply.";
+  }
   if (new TextEncoder().encode(JSON.stringify({ reply: value })).byteLength > 16_384) {
     return "Reply is too large to send. Please shorten it.";
   }
