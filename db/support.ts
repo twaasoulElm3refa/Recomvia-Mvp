@@ -74,7 +74,12 @@ export async function listSupportTickets() {
       status, human_reply AS humanReply, created_at AS createdAt,
       updated_at AS updatedAt, answered_at AS answeredAt
     FROM support_tickets
-    ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END, created_at DESC
+    -- A newest-first open queue can hide older unanswered tickets forever
+    -- when the 100-row window fills. Use a stable FIFO order for open tickets.
+    ORDER BY CASE status WHEN 'open' THEN 0 ELSE 1 END,
+      CASE WHEN status = 'open' THEN created_at END ASC,
+      CASE WHEN status = 'open' THEN id END ASC,
+      created_at DESC, id DESC
     LIMIT 100
   `).all<SupportTicket>();
   return result.results;
