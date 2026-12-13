@@ -13,6 +13,7 @@ import type { ProjectSlotSummary } from "@/db/project-slots";
 function isValidProjectLabel(value: string) {
   const normalized = value.trim().normalize("NFC");
   return normalized.length >= 2 && normalized.length <= 80 &&
+    !/[\uD800-\uDFFF]/u.test(value) &&
     !/[\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069]/.test(value);
 }
 
