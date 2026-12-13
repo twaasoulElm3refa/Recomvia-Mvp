@@ -90,23 +90,28 @@ export async function renameProjectSlot(
   if (row.displayName !== expectedName) throw new ProjectSlotError("conflict");
   if (displayName === expectedName) return { projectId, displayName, changed: false };
 
-  const result = await db.prepare(`
-    UPDATE subscription_projects SET display_name=?
-    WHERE id=? AND organization_id=? AND display_name=?
-      AND EXISTS (SELECT 1 FROM organization_members member
-        JOIN organizations o ON o.id=member.organization_id
-        WHERE member.organization_id=subscription_projects.organization_id
-          AND member.user_id=? AND member.role='owner' AND o.owner_user_id=member.user_id)
-  `).bind(displayName, projectId, workspace.organizationId, expectedName, user.userId).run();
+  // Commit the guarded label change and its audit event together. A failed
+  // audit insert rolls back the rename; a lost update must not log a change.
+  const [result] = await db.batch([
+    db.prepare(`
+      UPDATE subscription_projects SET display_name=?
+      WHERE id=? AND organization_id=? AND display_name=?
+        AND EXISTS (SELECT 1 FROM organization_members member
+          JOIN organizations o ON o.id=member.organization_id
+          WHERE member.organization_id=subscription_projects.organization_id
+            AND member.user_id=? AND member.role='owner' AND o.owner_user_id=member.user_id)
+    `).bind(displayName, projectId, workspace.organizationId, expectedName, user.userId),
+    db.prepare(`
+      INSERT INTO audit_logs
+        (id, organization_id, actor_user_id, action, target_type, target_id, metadata_json)
+      SELECT ?, ?, ?, 'project_label_renamed', 'subscription_project', ?, ?
+      WHERE changes() = 1
+    `).bind(
+      createId("audit"), workspace.organizationId, user.userId, projectId,
+      JSON.stringify({ oldName: expectedName, newName: displayName, projectKeyUnchanged: true, quotasReset: false }),
+    ),
+  ]);
   if (result.meta.changes !== 1) throw new ProjectSlotError("conflict");
 
-  await db.prepare(`
-    INSERT INTO audit_logs
-      (id, organization_id, actor_user_id, action, target_type, target_id, metadata_json)
-    VALUES (?, ?, ?, 'project_label_renamed', 'subscription_project', ?, ?)
-  `).bind(
-    createId("audit"), workspace.organizationId, user.userId, projectId,
-    JSON.stringify({ oldName: expectedName, newName: displayName, projectKeyUnchanged: true, quotasReset: false }),
-  ).run();
   return { projectId, displayName, changed: true };
 }
