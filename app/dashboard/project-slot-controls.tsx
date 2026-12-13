@@ -177,13 +177,15 @@ export function ProjectSlotControls({
                 <div className="flex flex-wrap items-center gap-2">
                   {project.latestScanId && (
                     <Button asChild variant="outline" size="sm">
-                      <Link href={`/report?scan=${encodeURIComponent(project.latestScanId)}`}>
+                      <Link href={`/report?scan=${encodeURIComponent(project.latestScanId)}`}
+                        aria-label={`${ar ? "آخر تقرير" : "Latest report"}: ${project.displayName}`}>
                         {ar ? "آخر تقرير" : "Latest report"}
                       </Link>
                     </Button>
                   )}
                   {project.canRename && editing?.id !== project.id && (
-                    <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => begin(project)}>
+                    <Button type="button" variant="outline" size="sm" disabled={saving} onClick={() => begin(project)}
+                      aria-label={`${ar ? "تعديل الاسم" : "Rename"}: ${project.displayName}`}>
                       {ar ? "تعديل الاسم" : "Rename"}
                     </Button>
                   )}
