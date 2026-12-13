@@ -212,6 +212,12 @@ export function ProjectSlotControls({
                       {ar ? "إلغاء" : "Cancel"}
                     </Button>
                   </div>
+                  {!project.canRename && (
+                    <p className="w-full text-xs text-amber-800" role="status">
+                      {ar ? "لم يعد تعديل اسم هذا المشروع متاحًا بصلاحياتك الحالية. يمكنك نسخ مسودتك قبل إلغاء التعديل."
+                        : "Your current permissions no longer allow renaming this project. You can copy your draft before cancelling."}
+                    </p>
+                  )}
                   {project.displayName !== editing.expectedName && (
                     <p className="w-full text-xs text-amber-800" role="status">
                       {ar ? "تغيّر اسم المشروع منذ بدء التعديل. احتفظ بمسودتك إن لزم، ثم ألغِ التعديل وافتحه مجددًا لمراجعة الاسم الحالي."
