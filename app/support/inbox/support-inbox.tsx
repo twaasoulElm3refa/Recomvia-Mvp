@@ -12,8 +12,16 @@ import type { SupportTicket } from "@/db/support";
 // Treat the stored mailbox as data, never as mailto query parameters or recipients.
 function mailboxHref(email: string): string | null {
   const at = email.indexOf("@");
-  if (at < 1 || at !== email.lastIndexOf("@") || at === email.length - 1 ||
-      /[\s,;<>()[\]:"\\\u0000-\u001f\u007f\u061c\u200e-\u200f\u202a-\u202e\u2066-\u2069]/u.test(email)) return null;
+  // Legacy rows may predate the current submission checks. Keep invalid
+  // addresses visible as text, but never hand them to an external mail client.
+  if (email.length > 254 || at < 1 || at !== email.lastIndexOf("@") ||
+      /[\s,;<>()[\]:"\\\u0000-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/u.test(email)) return null;
+  const local = email.slice(0, at);
+  const labels = email.slice(at + 1).split(".");
+  if (local.length > 64 || local.startsWith(".") || local.endsWith(".") ||
+      local.includes("..") || labels.length < 2 ||
+      !labels.every((label) => label.length <= 63 &&
+        /^[\p{L}\p{N}](?:[\p{L}\p{N}-]*[\p{L}\p{N}])?$/u.test(label))) return null;
   try {
     return "mailto:" + encodeURIComponent(email.slice(0, at)) + "@" + encodeURIComponent(email.slice(at + 1));
   } catch {
