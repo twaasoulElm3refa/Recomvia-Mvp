@@ -1773,7 +1773,7 @@ test("completed escalation does not dismiss a newer unanswered question", async 
 });
 
 
-function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
+function staffReplyHarness(questionForTicket = (id) => "Question " + id, ticketRows = [{ id: 1 }, { id: 2 }]) {
   const state = [];
   const refs = [];
   const pending = [];
@@ -1813,10 +1813,11 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
   };
   new Function("require", "module", "exports", "fetch", js)((id) =>
     inboxMocks[id] ?? require(id), loadedModule, loadedModule.exports, fakeFetch);
-  const initialTickets = [1, 2].map((id) => ({
-    id, publicId: "RCV-" + id, requesterName: "Test", requesterEmail: "test@example.org",
-    question: questionForTicket(id), status: "open", pageUrl: "/contact",
+  const initialTickets = ticketRows.map((row) => ({
+    id: row.id, publicId: "RCV-" + row.id, requesterName: "Test", requesterEmail: "test@example.org",
+    question: questionForTicket(row.id), status: "open", pageUrl: "/contact",
     createdAt: "2026-11-25T00:00:00Z",
+    ...row,
   }));
   const render = () => {
     stateIndex = 0;
@@ -1846,7 +1847,17 @@ function staffReplyHarness(questionForTicket = (id) => "Question " + id) {
   const cancel = () => element((node) => node.type === Button && node.props.children === "Cancel");
   const filterButton = (value) => element((node) => node.type === Button && node.props.children === value);
   const summary = () => element((node) => node.props.role === "status");
-  return { pending, ticketButton, editor, dialog, publish, cancel, filterButton, summary, element };
+  const ticketOrder = () => {
+    const ids = [];
+    function walk(node) {
+      if (!React.isValidElement(node)) return;
+      if (node.type === "p" && node.props.className === "font-mono text-xs font-bold text-blue-700") ids.push(node.props.children);
+      React.Children.toArray(node.props.children).forEach(walk);
+    }
+    walk(render());
+    return ids;
+  };
+  return { pending, ticketButton, editor, dialog, publish, cancel, filterButton, summary, element, ticketOrder };
 }
 
 test("staff reply saves only once and keeps the selected draft while the request is pending", async () => {
@@ -3989,6 +4000,47 @@ test("staff inbox exposes filter selection, loaded counts and a named reply edit
   assert.equal(count(), "Showing 1 of 2 loaded tickets");
   h.filterButton("answered").onClick();
   assert.equal(count(), "Showing 1 of 2 loaded tickets");
+});
+
+test("staff inbox preserves server queue ordering after local reply confirmations", async () => {
+  const h = staffReplyHarness(undefined, [
+    { id: 1, createdAt: "2026-12-10 06:00:00" },
+    { id: 2, createdAt: "2026-12-11 06:00:00" },
+    { id: 3, createdAt: "2026-12-11 06:00:00" },
+    { id: 4, createdAt: "2026-12-12 06:00:00", status: "answered" },
+  ]);
+  const order = (...ids) => assert.deepEqual(h.ticketOrder(), ids.map(id => "RCV-" + id));
+  const answer = async (index, id) => {
+    h.ticketButton(index).onClick();
+    h.editor().onChange({ target: { value: "A helpful response." } });
+    h.publish().onClick();
+    assert.equal(h.pending.at(-1).url, "/api/support/tickets/" + id + "/reply");
+    h.pending.at(-1).finish({ ok: true, status: "answered", ticketId: id });
+    await settleAssistantFetch();
+  };
+  h.filterButton("all").onClick();
+  order(1, 2, 3, 4);
+  await answer(1, 2);
+  order(1, 3, 4, 2);
+  await answer(1, 3);
+  order(1, 4, 3, 2);
+  await answer(0, 1);
+  order(4, 3, 2, 1);
+  h.filterButton("answered").onClick();
+  order(4, 3, 2, 1);
+  h.filterButton("open").onClick();
+  order();
+});
+
+test("a full staff queue does not claim that a filtered empty batch is the entire inbox", () => {
+  const h = staffReplyHarness(undefined, Array.from({ length: 100 }, (_, i) => ({ id: i + 1 })));
+  assert.ok(h.element(node => node.props.children === "This is a limited batch, not a total. Save any drafts before reloading to check for more tickets."));
+  h.filterButton("answered").onClick();
+  assert.ok(h.element(node => node.props.children === "No answered tickets in the loaded batch"));
+  assert.ok(h.element(node => node.props.children === "More tickets may be available after reloading."));
+  const small = staffReplyHarness();
+  small.filterButton("answered").onClick();
+  assert.ok(small.element(node => node.props.children === "No answered tickets"));
 });
 
 test("staff reply dialog keeps long mixed-direction questions and the editor usable in a short viewport", () => {
