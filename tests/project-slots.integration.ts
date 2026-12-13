@@ -80,6 +80,62 @@ test("owner can rename project display label without changing project identity o
   }
 });
 
+test("project rename rolls back the label if the audit insert fails", async () => {
+  const db = createFixture();
+  try {
+    seedProjects(db);
+    db.exec(`
+      CREATE TRIGGER reject_rename_audit BEFORE INSERT ON audit_logs
+      WHEN NEW.action = 'project_label_renamed'
+      BEGIN SELECT RAISE(ABORT, 'audit unavailable'); END;
+    `);
+    const body = { projectId: "project-one", expectedName: "First topic", displayName: "مشروع جديد" };
+    const failed = await rename(request(body));
+    assert.equal(failed.status, 503);
+    assert.deepEqual(await failed.json(), { code: "temporarily_unavailable" });
+    assert.equal(db.prepare("SELECT display_name FROM subscription_projects WHERE id='project-one'").get()?.display_name, "First topic");
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 0);
+    db.exec("DROP TRIGGER reject_rename_audit");
+    const recovered = await rename(request(body));
+    assert.equal(recovered.status, 200);
+    assert.equal(db.prepare("SELECT display_name FROM subscription_projects WHERE id='project-one'").get()?.display_name, body.displayName);
+    const audit = db.prepare("SELECT organization_id, actor_user_id, target_id, metadata_json FROM audit_logs WHERE action='project_label_renamed'").get();
+    assert.equal(audit?.organization_id, "org-target-test-a");
+    assert.equal(audit?.actor_user_id, userA.userId);
+    assert.equal(audit?.target_id, body.projectId);
+    assert.deepEqual(JSON.parse(String(audit?.metadata_json)), {
+      oldName: body.expectedName, newName: body.displayName, projectKeyUnchanged: true, quotasReset: false,
+    });
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 1);
+    assert.equal(db.prepare("SELECT project_key FROM scans WHERE id='slot-scan-one'").get()?.project_key, "topic:first-topic");
+  } finally {
+    db.close();
+  }
+});
+
+test("a project rename that loses the guarded update never appends an audit event", async () => {
+  const db = createFixture();
+  const runtime = state.env.DB as { batch: (statements: unknown[]) => Promise<unknown> };
+  const originalBatch = runtime.batch.bind(runtime);
+  try {
+    seedProjects(db);
+    runtime.batch = async (statements) => {
+      db.exec("UPDATE subscription_projects SET display_name='Concurrent label' WHERE id='project-one'");
+      return originalBatch(statements);
+    };
+    await assert.rejects(renameProjectSlot(userA, "project-one", "First topic", "Stale label"), /conflict/);
+    assert.equal(db.prepare("SELECT display_name FROM subscription_projects WHERE id='project-one'").get()?.display_name, "Concurrent label");
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 0);
+    runtime.batch = originalBatch;
+    assert.equal((await renameProjectSlot(userA, "project-one", "Concurrent label", "Confirmed label")).changed, true);
+    assert.equal(db.prepare("SELECT COUNT(*) AS total FROM audit_logs").get()?.total, 1);
+    assert.equal(db.prepare("SELECT display_name FROM subscription_projects WHERE id='project-one'").get()?.display_name, "Confirmed label");
+  } finally {
+    runtime.batch = originalBatch;
+    db.close();
+  }
+});
+
 test("viewer may see authorized organization slots but cannot rename them", async () => {
   const db = createFixture();
   try {
