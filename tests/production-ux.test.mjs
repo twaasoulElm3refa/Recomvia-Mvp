@@ -2193,6 +2193,32 @@ function projectRenameHarness(language = "ar") {
   };
 }
 
+test("project action accessible names identify the current project in both languages", () => {
+  for (const language of ["ar", "en"]) {
+    const h = projectRenameHarness(language);
+    const rename = language === "ar" ? "تعديل الاسم" : "Rename";
+    const report = language === "ar" ? "آخر تقرير" : "Latest report";
+    const names = ["مشروع أول", "Second project"];
+    h.refreshProjects((project) => ({
+      ...project, displayName: names[project.id === "one" ? 0 : 1], latestScanId: project.id + "/report",
+    }));
+    const reportLink = (id) => findAssistantElement(h.render(), (node) =>
+      node.props.href === "/report?scan=" + encodeURIComponent(id + "/report"))?.props;
+    for (const [index, id] of ["one", "two"].entries()) {
+      assert.equal(h.rename(index)["aria-label"], rename + ": " + names[index]);
+      assert.equal(h.rename(index).children, rename);
+      assert.equal(reportLink(id)["aria-label"], report + ": " + names[index]);
+      assert.equal(reportLink(id).children, report);
+    }
+    h.refreshProjects((project) => project.id === "one"
+      ? { ...project, displayName: "Updated مشروع", canRename: false } : project);
+    assert.equal(reportLink("one")["aria-label"], report + ": Updated مشروع");
+    assert.equal(h.rename()["aria-label"], rename + ": " + names[1]);
+    assert.equal(h.pending.length, 0);
+    assert.equal(h.refreshes(), 0);
+  }
+});
+
 test("project slot usage describes occupied rather than available slots in both languages", () => {
   for (const language of ["ar", "en"]) {
     const h = projectRenameHarness(language);
