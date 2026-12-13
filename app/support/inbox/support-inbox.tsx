@@ -205,7 +205,7 @@ export function SupportInbox({ initialTickets }: { initialTickets: SupportTicket
 
       <div className="mt-6 overflow-hidden rounded-[24px] border border-slate-200 bg-white shadow-sm">
         <div className="flex flex-col gap-4 border-b border-slate-200 p-5 sm:flex-row sm:items-center sm:justify-between">
-          <div><h2 className="font-extrabold">Customer questions</h2><p role="status" className="mt-1 text-xs text-slate-500">Showing {visible.length} of {tickets.length} loaded tickets</p><p className="mt-1 text-xs text-slate-500">Up to 100 tickets, open first · times shown in UTC</p></div>
+          <div><h2 className="font-extrabold">Customer questions</h2><p role="status" className="mt-1 text-xs text-slate-500">Showing {visible.length} of {tickets.length} loaded tickets</p><p className="mt-1 text-xs text-slate-500">Up to 100 tickets, oldest open first · times shown in UTC</p></div>
           <div role="group" aria-label="Filter support tickets" className="flex rounded-xl bg-slate-100 p-1">{(["open", "answered", "all"] as const).map((item) => <Button key={item} type="button" variant="ghost" aria-pressed={filter === item} onClick={() => setFilter(item)} className={`h-9 rounded-lg px-4 text-xs font-bold capitalize ${filter === item ? "bg-white text-blue-700 shadow-sm" : "text-slate-500"}`}>{item}</Button>)}</div>
         </div>
 
