@@ -2607,6 +2607,38 @@ test("project rename visibly disables save while refreshed permissions are revok
   assert.equal(h.pending.length, 0);
 });
 
+test("project rename explains revoked permission without losing the draft in either language", async () => {
+  for (const language of ["ar", "en"]) {
+    const h = projectRenameHarness(language);
+    h.rename().onClick();
+    const draft = "Retained مسودة";
+    h.editor().onChange({ target: { value: draft } });
+    const message = language === "ar"
+      ? "لم يعد تعديل اسم هذا المشروع متاحًا بصلاحياتك الحالية. يمكنك نسخ مسودتك قبل إلغاء التعديل."
+      : "Your current permissions no longer allow renaming this project. You can copy your draft before cancelling.";
+    const notice = () => findAssistantElement(h.render(), (node) =>
+      node.props.role === "status" && node.props.children === message);
+    const save = () => findAssistantElement(h.render(), (node) =>
+      node.type === Button && node.props.type === "submit").props;
+    assert.ok(!notice());
+    h.refreshProjects((project) => project.id === "two" ? { ...project, canRename: false } : project);
+    assert.ok(!notice());
+    h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: false } : project);
+    assert.ok(notice());
+    assert.equal(save().disabled, true);
+    assert.equal(h.editor().disabled, false);
+    assert.equal(h.editor().value, draft);
+    await h.form().onSubmit({ preventDefault() {} });
+    assert.equal(h.pending.length, 0);
+    h.refreshProjects((project) => project.id === "one" ? { ...project, canRename: true } : project);
+    assert.ok(!notice());
+    assert.equal(save().disabled, false);
+    assert.equal(h.editor().value, draft);
+    h.cancel().onClick();
+    assert.equal(h.pending.length, 0);
+  }
+});
+
 function monitoringControlHarness(canMonitor = true, language = "ar") {
   const state = [];
   const refs = [];
