@@ -2543,14 +2543,14 @@ test("project rename rejects hidden controls and invalid normalized lengths befo
     assert.ok(node);
     return node.props;
   };
-  for (const draft of [" ", "a", "e\u0301", "a".repeat(81), "Project\u202e", "\nProject", "A\u0000B", "اسم\u2067"]) {
+  for (const draft of [" ", "a", "e\u0301", "a".repeat(81), "Project\u202e", "\nProject", "A\u0000B", "اسم\u2067", "Name\uD800", "\uDC00اسم", "New\uDFFF name"]) {
     h.editor().onChange({ target: { value: draft } });
     assert.equal(save().disabled, true);
     assert.equal(h.editor().value, draft);
     await h.form().onSubmit(event);
     assert.equal(h.pending.length, 0);
   }
-  const draft = "مشروع Cafe\u0301";
+  const draft = "مشروع 🌐 Cafe\u0301";
   h.editor().onChange({ target: { value: draft } });
   assert.equal(save().disabled, false);
   const submit = h.form().onSubmit(event);
