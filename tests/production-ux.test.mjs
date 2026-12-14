@@ -15,7 +15,7 @@ const Link = ({ href, children }) => React.createElement("a", { href }, children
 const Button = ({ asChild, children, disabled }) => asChild ? children : React.createElement("button", { disabled }, children);
 const icons = new Proxy({}, { get: () => () => null });
 function load(path, mocks = {}) {
-  const js = ts.transpileModule(source(path), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const js = ts.transpileModule(source(path), { fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loadedModule = { exports: {} };
   new Function("require", "module", "exports", js)((id) => mocks[id] ?? require(id), loadedModule, loadedModule.exports);
   return loadedModule.exports;
