@@ -160,6 +160,44 @@ test("workspace mobile menu exposes a localized name, description and portal dir
   }
 });
 
+test("workspace account menu retains locale across its portal and preserves sign-out navigation", () => {
+  let language = "en";
+  const dropdown = Object.fromEntries(
+    ["DropdownMenu", "DropdownMenuContent", "DropdownMenuItem", "DropdownMenuTrigger"].map((key) => [key, (props) => wrap(props)]),
+  );
+  const { AppShell } = load("app/components/app-shell.tsx", {
+    ...mocks,
+    "next/navigation": { usePathname: () => "/dashboard" },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
+    "@/app/scan-experience": { BrandMark: () => null },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
+    "@/components/ui/dropdown-menu": dropdown,
+    "@/components/ui/sheet": Object.fromEntries(["Sheet", "SheetContent", "SheetDescription", "SheetHeader", "SheetTitle", "SheetTrigger"].map((key) => [key, wrap])),
+  });
+  for (const [lang, dir, label, signOut] of [
+    ["en", "ltr", "Open account menu", "Sign out"],
+    ["ar", "rtl", "فتح قائمة الحساب", "تسجيل الخروج"],
+  ]) {
+    language = lang;
+    const tree = AppShell({ title: "Workspace", description: "Test" });
+    const root = findAssistantElement(tree, (node) => node.type === dropdown.DropdownMenu);
+    assert.equal(root.props.dir, dir);
+    const trigger = findAssistantElement(root, (node) => node.type === dropdown.DropdownMenuTrigger);
+    assert.equal(trigger.props.children.props["aria-label"], label);
+    assert.equal(trigger.props.children.props.children[1].props["aria-hidden"], "true");
+    const content = findAssistantElement(root, (node) => node.type === dropdown.DropdownMenuContent);
+    assert.equal(content.props.dir, dir);
+    assert.equal(content.props.lang, lang);
+    assert.equal(content.props.align, "end");
+    const item = findAssistantElement(content, (node) => node.type === dropdown.DropdownMenuItem);
+    assert.equal(item.props.asChild, true);
+    assert.equal(item.props.children.type, "a");
+    assert.equal(item.props.children.props.href, "/auth/signout");
+    assert.equal(item.props.children.props.children[0].props["aria-hidden"], "true");
+    assert.equal(item.props.children.props.children[1], signOut);
+  }
+});
+
 test("Fix Center shows report-owned evidence, not fabricated brands or credit prices", () => {
   const page = source("app/fix-center/page.tsx");
   const ui = source("app/fix-center/fix-center-experience.tsx");
