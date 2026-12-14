@@ -797,6 +797,50 @@ test("manual assistant submits once before rerender and permits deliberate retry
   }
 });
 
+test("invalid manual assistant drafts show accessible bilingual feedback without replacing an answer", async () => {
+  for (const [question, language, expected] of [
+    ["Please explain the report", "en", "Please enter a question of 2 to 600 characters with valid text."],
+    ["أحتاج إلى شرح التقرير", "ar", "يرجى كتابة سؤال من 2 إلى 600 حرف والتأكد من سلامة الأحرف."],
+  ]) {
+    const h = assistantHarness();
+    const previous = h.ask(question);
+    const answer = { answered: true, answer: "Approved answer", confidence: 90, language,
+      sourceUrl: language === "ar" ? "/ar/faq#what-is-recomvia" : "/faq#what-is-recomvia" };
+    h.pending[0].finish(answer);
+    assert.deepEqual(await previous, answer);
+    const input = () => findAssistantElement(h.render(), (node) => node.props.maxLength === 600);
+    const form = () => findAssistantElement(h.render(), (node) =>
+      node.type === "form" && node.props.className.includes("border-t border-slate-200 bg-white p-4"));
+    const alert = () => findAssistantElement(h.render(), (node) => node.props.id === "assistant-question-validation-error");
+    const event = { preventDefault() {} };
+    for (const invalid of [question + "\ud800", question.padEnd(601, "x")]) {
+      input().props.onChange({ target: { value: invalid } });
+      await form().props.onSubmit(event);
+      assert.equal(h.pending.length, 1);
+      assert.equal(input().props.value, invalid);
+      assert.equal(input().props["aria-invalid"], true);
+      assert.equal(input().props["aria-describedby"], alert().props.id);
+      assert.equal(alert().props.role, "alert");
+      assert.equal(alert().props.children, expected);
+      assert.ok(findAssistantElement(h.render(), (node) => node.props.children === answer.answer));
+      assert.equal(form().props["aria-busy"], false);
+      const count = h.writes.length;
+      assert.equal(await h.ask(invalid), null);
+      assert.equal(h.writes.length, count, "invalid tool calls must not modify the manual draft or feedback");
+    }
+    const corrected = question + " 📊";
+    input().props.onChange({ target: { value: corrected } });
+    assert.equal(alert(), undefined);
+    assert.equal(input().props["aria-invalid"], undefined);
+    const retry = form().props.onSubmit(event);
+    assert.equal(h.pending.length, 2);
+    assert.equal(h.pending[1].question, corrected);
+    h.pending[1].finish(answer);
+    await retry;
+    assert.equal(alert(), undefined);
+  }
+});
+
 test("initial assistant suggestions cannot submit twice or replace a newer conversation", async () => {
   const h = assistantHarness();
   const firstQuestion = "What does the free score include?";
