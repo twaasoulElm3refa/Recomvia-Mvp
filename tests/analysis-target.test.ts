@@ -1938,6 +1938,11 @@ test("HTTP 200 HTML placeholders cannot earn readiness points or trigger auxilia
     { label: "empty HTML body", html: "", valid: false },
     { label: "whitespace HTML body", html: " \n\t ", valid: false },
     { label: "plain text mislabeled HTML", html: "Service is temporarily unavailable", valid: false },
+    { label: "JSON object mislabeled HTML", html: JSON.stringify({ html: validPage }), valid: false },
+    { label: "JSON array mislabeled HTML", html: JSON.stringify([validPage]), valid: false },
+    { label: "JSON string mislabeled HTML", html: JSON.stringify(validPage), valid: false },
+    { label: "JSON object with application/json MIME", html: JSON.stringify({ html: validPage }), valid: false, contentType: "application/json" },
+    { label: "real HTML after non-JSON text", html: "[notice] " + validPage, valid: true },
     { label: "doctype without a document", html: "<!doctype html>", valid: false },
     { label: "commented-out fake document", html: "<!-- " + validPage + " -->", valid: false },
     { label: "inert script containing fake document", html: "<script>const demo = " + JSON.stringify(validPage) + ";</script>", valid: false },
@@ -1964,7 +1969,7 @@ test("HTTP 200 HTML placeholders cannot earn readiness points or trigger auxilia
         if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
         if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
         assert.equal(url.pathname, "/", entry.label);
-        return new Response(entry.html, { status: 200, headers: { "Content-Type": "text/html" } });
+        return new Response(entry.html, { status: 200, headers: { "Content-Type": entry.contentType ?? "text/html" } });
       };
       const usage = { requestCount: 0, bytesFetched: 0 };
       if (entry.valid) {
