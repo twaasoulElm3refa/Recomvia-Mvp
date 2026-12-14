@@ -15,7 +15,7 @@ const Link = ({ href, children }) => React.createElement("a", { href }, children
 const Button = ({ asChild, children, disabled }) => asChild ? children : React.createElement("button", { disabled }, children);
 const icons = new Proxy({}, { get: () => () => null });
 function load(path, mocks = {}) {
-  const js = ts.transpileModule(source(path), { compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
+  const js = ts.transpileModule(source(path), { fileName: path, compilerOptions: { module: ts.ModuleKind.CommonJS, jsx: ts.JsxEmit.ReactJSX, target: ts.ScriptTarget.ES2022 } }).outputText;
   const loadedModule = { exports: {} };
   new Function("require", "module", "exports", js)((id) => mocks[id] ?? require(id), loadedModule, loadedModule.exports);
   return loadedModule.exports;
@@ -6227,4 +6227,45 @@ test("select item reserves logical end space for its indicator", () => {
   const select = source("components/ui/select.tsx");
   assert.match(select, /py-1\.5 pe-8 ps-2 text-sm/);
   assert.match(select, /data-slot="select-item-indicator"\s+className="absolute end-2 /);
+});
+
+test("report markdown does not manufacture external source links from non-URL text", () => {
+  const answerText = load("lib/answer-text.ts");
+  const readiness = load("lib/live-readiness.ts", {
+    "./ai-visibility": {},
+    "./answer-text": answerText,
+  });
+  const analysisTarget = load("lib/analysis-target.ts", {
+    "./live-readiness": readiness,
+    "./ai-visibility": {},
+    "./answer-text": answerText,
+  });
+  const { SafeMarkdown } = load("app/components/safe-markdown.tsx", {
+    "@/lib/analysis-target": analysisTarget,
+    "@/lib/answer-text": answerText,
+  });
+  const render = (text) => renderToStaticMarkup(React.createElement(SafeMarkdown, { text }));
+  for (const [label, destination] of [
+    ["Bare hostname", "example.org/article"],
+    ["مصدر نسبي", "/article"],
+    ["Network path", "//example.org/article"],
+    ["Local source", "http://127.0.0.1/private"],
+    ["Unsafe credentials", "https://user:pass@example.org/"],
+    ["Broken scheme", "https:///example.org"],
+    ["Other scheme", "javascript:alert"],
+  ]) {
+    const html = render("[" + label + "](" + destination + ")");
+    assert.ok(html.includes(label), destination);
+    assert.doesNotMatch(html, /<a\b|href=/, destination);
+  }
+  for (const [label, destination, expected] of [
+    ["Verified source", "https://example.org/article?a=1&b=2", "https://example.org/article?a=1&amp;b=2"],
+    ["المصدر", "HTTP://example.org/research", "http://example.org/research"],
+  ]) {
+    const html = render("[" + label + "](" + destination + ")");
+    assert.ok(html.includes('href="' + expected + '"'));
+    assert.ok(html.includes(label));
+    assert.match(html, /target="_blank"/);
+    assert.match(html, /rel="noopener noreferrer"/);
+  }
 });
