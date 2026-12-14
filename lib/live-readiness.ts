@@ -71,6 +71,11 @@ function assertPublicUrl(url: URL) {
 }
 
 export function normalizeWebsiteInput(input: string) {
+  // Reject raw controls before trimming can silently repair the URL.
+  // Ordinary surrounding spaces remain supported; encoded path bytes are unchanged.
+  if (/[\u0000-\u001f\u007f-\u009f]/.test(input)) {
+    throw new Error("Enter a valid public website address.");
+  }
   const trimmed = input.trim();
   // Do not let the WHATWG parser repair a malformed selector into a different
   // crawl destination (for example, backslashes or an empty authority).
