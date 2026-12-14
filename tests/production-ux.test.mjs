@@ -103,7 +103,7 @@ test("workspace navigation preserves canonical public locale and private active 
     "@/app/scan-experience": { BrandMark: () => null },
     "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
     "@/components/ui/dropdown-menu": Object.fromEntries(["DropdownMenu", "DropdownMenuContent", "DropdownMenuItem", "DropdownMenuTrigger"].map((key) => [key, wrap])),
-    "@/components/ui/sheet": Object.fromEntries(["Sheet", "SheetContent", "SheetHeader", "SheetTitle", "SheetTrigger"].map((key) => [key, wrap])),
+    "@/components/ui/sheet": Object.fromEntries(["Sheet", "SheetContent", "SheetDescription", "SheetHeader", "SheetTitle", "SheetTrigger"].map((key) => [key, wrap])),
   });
   for (language of ["ar", "en"]) {
     for (pathname of ["/dashboard", "/report", "/fix-center", "/subscriptions"]) {
@@ -122,6 +122,41 @@ test("workspace navigation preserves canonical public locale and private active 
       }
       assert.ok(html.includes(`aria-label="${language === "ar" ? "مساحة العمل" : "Workspace"}"`));
     }
+  }
+});
+
+test("workspace mobile menu exposes a localized name, description and portal direction", () => {
+  let language = "en";
+  const sheet = Object.fromEntries(
+    ["Sheet", "SheetContent", "SheetDescription", "SheetHeader", "SheetTitle", "SheetTrigger"].map((key) => [key, (props) => wrap(props)]),
+  );
+  const { AppShell } = load("app/components/app-shell.tsx", {
+    ...mocks,
+    "next/navigation": { usePathname: () => "/dashboard" },
+    "@/hooks/use-site-locale": { useSiteLocale: () => language },
+    "@/app/scan-experience": { BrandMark: () => null },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
+    "@/components/ui/dropdown-menu": Object.fromEntries(["DropdownMenu", "DropdownMenuContent", "DropdownMenuItem", "DropdownMenuTrigger"].map((key) => [key, wrap])),
+    "@/components/ui/sheet": sheet,
+  });
+  for (const [lang, dir, side, open, close, title, description] of [
+    ["en", "ltr", "left", "Open workspace menu", "Close menu", "Workspace navigation", "Navigate between workspace and help pages."],
+    ["ar", "rtl", "right", "فتح قائمة مساحة العمل", "إغلاق القائمة", "قائمة مساحة العمل", "انتقل بين صفحات مساحة العمل والمساعدة."],
+  ]) {
+    language = lang;
+    const tree = AppShell({ title: "Workspace", description: "Test" });
+    const trigger = findAssistantElement(tree, (node) => node.type === sheet.SheetTrigger);
+    assert.equal(trigger.props.children.props["aria-label"], open);
+    assert.equal(trigger.props.children.props.children.props["aria-hidden"], "true");
+    const content = findAssistantElement(tree, (node) => node.type === sheet.SheetContent);
+    assert.equal(content.props.lang, lang);
+    assert.equal(content.props.dir, dir);
+    assert.equal(content.props.side, side);
+    assert.equal(content.props.closeLabel, close);
+    assert.match(content.props.className, /\boverflow-y-auto\b/);
+    assert.match(content.props.className, /\bmax-w-full\b/);
+    assert.equal(findAssistantElement(content, (node) => node.type === sheet.SheetTitle).props.children, title);
+    assert.equal(findAssistantElement(content, (node) => node.type === sheet.SheetDescription).props.children, description);
   }
 });
 
