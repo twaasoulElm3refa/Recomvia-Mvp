@@ -629,7 +629,7 @@ function assistantHarness(savedTicket, modelContext, { storageFails = () => fals
     listeners.get("recomvia-support-ticket-created")?.();
   };
   const storageTicket = (value, { key = "recomvia-support-ticket", notify = true, local = true } = {}) => {
-    if (key === "recomvia-support-ticket" && local) savedTicket = value;
+    if ((key === "recomvia-support-ticket" || key === null) && local) savedTicket = value;
     if (notify) listeners.get("storage")?.({ key, storageArea: local ? localStorage : {} });
   };
   return { ask, writes, pending, stored, render, restoreTicket, contactTicket, storageTicket, registerTool: () => effects[2]() };
@@ -4407,6 +4407,38 @@ test("assistant follows new tickets from another tab without saving obsolete rep
     const after = h.writes.length;
     h.storageTicket(JSON.stringify({ ...contact, reference: "RCV-OTHER-CCCCCC" }));
     assert.equal(h.writes.length, after, "storage listener must be removed on unmount");
+  }
+});
+
+test("assistant respects cross-tab removal of private tickets even before the storage event", async () => {
+  for (const key of ["recomvia-support-ticket", null]) {
+    for (const notify of [true, false]) {
+      const reference = "RCV-SHARED-ABCDEF";
+      const ticket = { reference, accessKey: "a".repeat(36), question: "Private support question",
+        status: "answered", humanReply: "Private reply", updatedAt: "2026-12-01 03:00:00" };
+      const h = assistantHarness(JSON.stringify(ticket));
+      const cleanup = h.restoreTicket();
+      const find = (predicate) => findAssistantElement(h.render(), predicate);
+      const current = startAssistantTicketCheck(h, reference);
+      const staleClick = find((node) => node.props.variant === "outline" && typeof node.props.onClick === "function").props.onClick;
+      h.storageTicket(null, { key, local: false });
+      assert.ok(find((node) => node.props.children === ticket.humanReply));
+      h.storageTicket(null, { key, notify });
+      if (notify) assert.equal(find((node) => node.props.children === ticket.humanReply), undefined);
+      current.finish({ publicId: reference, status: "answered", humanReply: "Late private reply", updatedAt: "2026-12-01 04:00:00" });
+      await settleAssistantFetch();
+      assert.equal(h.stored.length, 0, "a late lookup must not recreate removed credentials");
+      assert.equal(find((node) => node.props.children === reference), undefined);
+      assert.equal(find((node) => node.props.children === ticket.humanReply), undefined);
+      assert.equal(find((node) => node.props.children === "Late private reply"), undefined);
+      const count = h.pending.length;
+      staleClick();
+      assert.equal(h.pending.length, count);
+      const replacement = { ...ticket, reference: "RCV-NEW-ABCDEF", accessKey: "b".repeat(36), humanReply: "New reply" };
+      h.storageTicket(JSON.stringify(replacement));
+      assert.ok(find((node) => node.props.children === replacement.humanReply));
+      cleanup();
+    }
   }
 });
 
