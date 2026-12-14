@@ -2260,6 +2260,13 @@ test("discarded crawler responses cannot stall the scan while cancellation is pe
 
 test("malformed website selectors fail before URL parser repair or network access", async () => {
   const malformed = [
+    "\thttps://public.example/report",
+    "https://public.example/report\n",
+    "\r\npublic.example/report",
+    "https://public.example/report\t ",
+    " \vhttps://public.example/report",
+    "https://public.example/report\f",
+    "https://public.example/re\tport",
     "https:///public.example/report",
     "https://@public.example/report",
     "https://:@public.example/report",
