@@ -84,3 +84,71 @@ test("every public Arabic page has its own route and reciprocal metadata", () =>
   assert.match(source("app/page.tsx"), /languages:/);
   assert.match(source("app/faq/page.tsx"), /FaqPageContent/);
 });
+
+test("blog navigation and breadcrumb links preserve canonical locale and identify each guide", () => {
+  const base = "https://recomvia.test";
+  const element = (type, props) => ({ type, props });
+  const stub = () => null;
+  const Link = () => null;
+  const PublicShell = () => null;
+  const articles = Array.from({ length: 8 }, (_, index) => ({
+    slug: "guide-" + index, category: "Technical", title: "Guide " + index,
+    seoTitle: "Guide " + index, description: "Description", excerpt: "Excerpt",
+    readingTime: "5 min", published: "2026-09-13", modified: "2026-09-13",
+    keywords: [], directAnswer: "Answer", keyPoints: [], sections: [], faqs: [], sources: [],
+  }));
+  const localized = (locale) => articles.map((article, index) => ({
+    ...article, title: locale === "ar" ? "الدليل " + index : article.title,
+  }));
+  const dependencies = {
+    "react/jsx-runtime": { jsx: element, jsxs: element, Fragment: Symbol.for("react.fragment") },
+    "lucide-react": Object.fromEntries(["ArrowLeft", "ArrowRight", "BookOpen", "CalendarDays", "Check", "Clock3", "ExternalLink", "Radar", "RefreshCw"].map((name) => [name, stub])),
+    "@/app/components/navigation-link": { NavigationLink: Link },
+    "@/app/components/public-shell": { PublicShell },
+    "@/app/components/app-shell": { StatusPill: stub },
+    "@/components/ui/card": { Card: stub, CardContent: stub },
+    "@/lib/articles": { SITE_URL: base, articles },
+    "@/lib/articles-ar": { getLocalizedArticles: localized, getLocalizedArticle: (slug, locale) => localized(locale).find((article) => article.slug === slug) },
+  };
+  function load(path) {
+    const js = ts.transpileModule(source(path), {
+      compilerOptions: { module: ts.ModuleKind.CommonJS, target: ts.ScriptTarget.ES2022, jsx: ts.JsxEmit.ReactJSX },
+    }).outputText;
+    const mod = { exports: {} };
+    new Function("require", "module", "exports", js)((name) => {
+      if (Object.hasOwn(dependencies, name)) return dependencies[name];
+      throw new Error("Unexpected dependency: " + name);
+    }, mod, mod.exports);
+    return mod.exports;
+  }
+  function nodes(node) {
+    if (Array.isArray(node)) return node.flatMap(nodes);
+    if (!node || typeof node !== "object" || !node.props) return [];
+    return [node, ...nodes(node.props.children)];
+  }
+  const { BlogContent } = load("app/blog/blog-content.tsx");
+  const { ArticleContent } = load("app/blog/[slug]/article-content.tsx");
+  for (const locale of ["en", "ar"]) {
+    const prefix = locale === "ar" ? "/ar" : "";
+    const root = prefix + "/blog";
+    const home = prefix || "/";
+    const guides = localized(locale);
+    const listNodes = nodes(BlogContent({ initialLocale: locale }).props.children(locale));
+    const links = listNodes.filter((node) => node.type === Link).map((node) => node.props);
+    assert.deepEqual(links.map((link) => link.href), [...guides.map((guide) => root + "/" + guide.slug), home]);
+    for (const guide of guides.slice(1)) {
+      const link = links.find((item) => item.href === root + "/" + guide.slug);
+      assert.equal(link["aria-label"], (locale === "ar" ? "اقرأ: " : "Read: ") + guide.title);
+    }
+    const articleNodes = nodes(ArticleContent({ slug: "guide-0", initialLocale: locale }).props.children(locale));
+    const schema = JSON.parse(articleNodes.find((node) => node.type === "script").props.dangerouslySetInnerHTML.__html);
+    const breadcrumbs = schema.find((item) => item["@type"] === "BreadcrumbList");
+    assert.deepEqual(breadcrumbs.itemListElement.map((item) => item.item), [base + prefix, base + root, base + root + "/guide-0"]);
+    const relatedLinks = articleNodes.filter((node) => node.type === Link && node.props.href.startsWith(root + "/")).map((node) => node.props);
+    assert.equal(relatedLinks.length, 3);
+    for (const [link, index] of relatedLinks.map((link, index) => [link, [1, 4, 7][index]])) {
+      assert.equal(link.href, root + "/" + guides[index].slug);
+      assert.equal(link["aria-label"], (locale === "ar" ? "اقرأ الدليل: " : "Read guide: ") + guides[index].title);
+    }
+  }
+});
