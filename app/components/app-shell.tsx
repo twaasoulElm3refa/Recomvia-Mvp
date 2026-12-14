@@ -210,7 +210,7 @@ export function AppShell({
                     <ChevronDown className="size-4" aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" dir={ar ? "rtl" : "ltr"} lang={ar ? "ar" : "en"} className="w-44">
+                <DropdownMenuContent align="end" lang={ar ? "ar" : "en"} className="w-44">
                   <DropdownMenuItem asChild>
                     <a href="/auth/signout" className="cursor-pointer">
                       <LogOut className="size-4" aria-hidden="true" />
