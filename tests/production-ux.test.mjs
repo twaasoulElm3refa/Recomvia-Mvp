@@ -841,6 +841,30 @@ test("assistant rejects oversized tool questions before fetch or UI changes", as
 });
 
 
+test("assistant rejects malformed Unicode before fetch but preserves valid supplementary characters", async () => {
+  for (const [language, question] of [
+    ["en", "What is Recomvia?"],
+    ["ar", "ما هي Recomvia؟"],
+  ]) {
+    const h = assistantHarness();
+    const active = h.ask(question);
+    const count = h.writes.length;
+    for (const invalid of ["\ud800" + question, question + "\udfff", question + "\ud800x"]) {
+      assert.equal(await h.ask(invalid), null);
+      assert.equal(h.pending.length, 1);
+      assert.equal(h.writes.length, count);
+    }
+    const answer = { answered: false, confidence: 0, language };
+    h.pending[0].finish(answer);
+    assert.deepEqual(await active, answer);
+    const valid = question + " 📊 𐐀";
+    const next = h.ask(valid);
+    assert.equal(h.pending[1].body.question, valid);
+    h.pending[1].finish(answer);
+    assert.deepEqual(await next, answer);
+  }
+});
+
 test("assistant deadline releases a stalled question and ignores late headers", async (t) => {
   t.mock.timers.enable({ apis: ["setTimeout"] });
   const h = assistantHarness();
@@ -1773,7 +1797,7 @@ test("assistant escalation rejects invalid drafts locally and permits bilingual 
     const draft = () => find((node) => node.props.maxLength === 2000);
     const expected = language === "ar" ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters.";
     const event = { preventDefault() {} };
-    for (const invalid of [" ".repeat(20), "  123456789  ", "x".repeat(2001), "\ufeff" + question, question + "\u202e", question + "\u0000", "\u061c" + question]) {
+    for (const invalid of [" ".repeat(20), "  123456789  ", "x".repeat(2001), "\ufeff" + question, question + "\u202e", question + "\u0000", "\u061c" + question, "\ud800" + question, question + "\udfff", question + "\ud800x"]) {
       draft().props.onChange({ target: { value: invalid } });
       await form().props.onSubmit(event);
       assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 0);
@@ -1782,7 +1806,7 @@ test("assistant escalation rejects invalid drafts locally and permits bilingual 
       assert.equal(draft().props.value, invalid);
       assert.equal(find((node) => node.props.role === "alert").props.children, expected);
     }
-    const valid = (question + "\n").padEnd(2000, language === "ar" ? "ع" : "x");
+    const valid = (question + " 📊 𐐀\n").padEnd(2000, language === "ar" ? "ع" : "x");
     draft().props.onChange({ target: { value: valid } });
     const send = form().props.onSubmit(event);
     assert.equal(h.pending.filter((entry) => entry.url === "/api/support/tickets").length, 1);

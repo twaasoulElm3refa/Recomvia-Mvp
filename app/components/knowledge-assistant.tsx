@@ -222,7 +222,8 @@ export function KnowledgeAssistant() {
 
   const ask = useCallback(async (value: string) => {
     const cleanQuestion = value.trim();
-    if (cleanQuestion.length < 2 || cleanQuestion.length > 600) return null;
+    // Match the API's Unicode policy: reject lone surrogates, not valid emoji.
+    if (cleanQuestion.length < 2 || cleanQuestion.length > 600 || /[\ud800-\udfff]/u.test(cleanQuestion)) return null;
     // Concurrent tool calls still get their own answers, but only the newest
     // question may update the visible conversation and escalation state.
     const requestId = ++latestQuestionRequest.current;
@@ -364,7 +365,8 @@ export function KnowledgeAssistant() {
     // Match the support endpoint's question limits and control policy before
     // starting a request; keep the raw draft available for correction.
     if (supportQuestion.trim().length < 10 || supportQuestion.trim().length > 2000 ||
-        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(supportQuestion)) {
+        /[\u0000-\u0008\u000b\u000c\u000e-\u001f\u007f-\u009f\u061c\u200e-\u200f\u2028-\u202e\u2066-\u2069\ufeff]/.test(supportQuestion) ||
+        /[\ud800-\udfff]/u.test(supportQuestion)) {
       setError(arabicRequest ? "يرجى التحقق من طول السؤال والأحرف المستخدمة." : "Please check your question length and characters.");
       return;
     }
