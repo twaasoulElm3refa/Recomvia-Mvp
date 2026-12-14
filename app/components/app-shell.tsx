@@ -197,7 +197,7 @@ export function AppShell({
               >
                 {ar ? "EN" : "العربية"}
               </Button>
-              <DropdownMenu>
+              <DropdownMenu dir={ar ? "rtl" : "ltr"}>
                 <DropdownMenuTrigger asChild>
                   <Button
                     variant="ghost"
@@ -207,13 +207,13 @@ export function AppShell({
                     <span className="grid size-8 place-items-center rounded-full bg-[#07111f] text-xs font-bold text-white">
                       {userInitial.slice(0, 1).toUpperCase()}
                     </span>
-                    <ChevronDown className="size-4" />
+                    <ChevronDown className="size-4" aria-hidden="true" />
                   </Button>
                 </DropdownMenuTrigger>
-                <DropdownMenuContent align="end" className="w-44">
+                <DropdownMenuContent align="end" lang={ar ? "ar" : "en"} className="w-44">
                   <DropdownMenuItem asChild>
                     <a href="/auth/signout" className="cursor-pointer">
-                      <LogOut className="size-4" />
+                      <LogOut className="size-4" aria-hidden="true" />
                       {ar ? "تسجيل الخروج" : "Sign out"}
                     </a>
                   </DropdownMenuItem>
