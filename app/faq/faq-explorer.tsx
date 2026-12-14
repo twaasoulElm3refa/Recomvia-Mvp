@@ -26,6 +26,15 @@ const categoryLabels: Record<string, string> = {
   Trust: "الثقة",
 };
 
+// Search should not depend on optional Arabic vowel marks, tatweel or alef spelling.
+function normalizeFaqSearch(value: string): string {
+  return value.normalize("NFC").toLowerCase()
+    .replace(/[\u0640\u064b-\u065f\u0670]/gu, "")
+    .replace(/[أإآٱ]/gu, "ا")
+    .replace(/\s+/gu, " ")
+    .trim();
+}
+
 export function FaqExplorer({ entries, initialLocale = "en" }: { entries: PublicFaq[]; initialLocale?: SiteLocale }) {
   const [language, setLanguage] = useState<SiteLocale>(initialLocale);
   const [category, setCategory] = useState("All");
@@ -74,11 +83,14 @@ export function FaqExplorer({ entries, initialLocale = "en" }: { entries: Public
   }
 
   const filtered = useMemo(() => {
-    const needle = query.trim().toLocaleLowerCase();
+    const rawQuery = query.trim();
+    const needle = normalizeFaqSearch(rawQuery);
     return entries.filter((entry) => {
       if (category !== "All" && entry.category !== category) return false;
-      if (!needle) return true;
-      return [entry.question, entry.answer, entry.questionAr, entry.answerAr].join(" ").toLocaleLowerCase().includes(needle);
+      if (!rawQuery) return true;
+      if (!needle) return false;
+      return [entry.question, entry.answer, entry.questionAr, entry.answerAr]
+        .some((field) => normalizeFaqSearch(field).includes(needle));
     });
   }, [category, entries, query]);
 

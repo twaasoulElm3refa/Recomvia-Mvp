@@ -6047,6 +6047,27 @@ test("FAQ citation anchors reveal only known answers and preserve ordinary filte
       assert.deepEqual(accordion().props.value, ["report-access"]);
       changeHash("#what-is-recomvia");
       assert.deepEqual(accordion().props.value, ["report-access", "what-is-recomvia"]);
+      // Arabic spelling and optional marks should not hide a documented answer,
+      // regardless of the currently displayed language. English remains case-insensitive.
+      const search = (value) => findAssistantElement(render(), (node) => node.type === Input)
+        .props.onChange({ target: { value } });
+      const hasEntry = (id) => Boolean(findAssistantElement(render(), (node) => node.props.id === id));
+      for (const query of ["اتاحة التقرير", "إِتَاحَةُ   التَّقْرِير", "إتـاحة التقرير", "ا\u0655تاحة التقرير", "PRIVATE REPORTS"]) {
+        search(query);
+        assert.equal(hasEntry("report-access"), true, query);
+        assert.equal(hasEntry("what-is-recomvia"), false, query);
+      }
+      for (const query of ["\u064b\u0640", "غير موجود", "reports private"]) {
+        search(query);
+        assert.equal(hasEntry("report-access"), false, query);
+        assert.equal(hasEntry("what-is-recomvia"), false, query);
+      }
+      search("اتاحة التقرير");
+      findAssistantElement(render(), (node) => node.type === "button" && node.props.children === (language === "ar" ? "المنصة" : "Platform")).props.onClick();
+      assert.equal(hasEntry("report-access"), false, "category still constrains normalized matches");
+      changeHash("#report-access");
+      assert.equal(state[2], "");
+      assert.equal(hasEntry("report-access"), true, "citation clears normalized search");
       for (const cleanup of cleanups) cleanup();
       assert.equal(listeners.size, 0);
       assert.equal(timers.size, 0);
