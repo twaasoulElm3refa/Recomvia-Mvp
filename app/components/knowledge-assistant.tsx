@@ -107,6 +107,11 @@ const suggestionsAr = [
 
 const ticketStorageKey = "recomvia-support-ticket";
 
+function isValidKnowledgeQuestion(trimmed: string) {
+  // Match the API: preserve valid supplementary characters, reject lone surrogates.
+  return trimmed.length >= 2 && trimmed.length <= 600 && !/[\ud800-\udfff]/u.test(trimmed);
+}
+
 // Browser storage is not a trusted source of typed data. Ignore damaged or
 // obsolete records instead of rendering objects or sending invalid credentials.
 function parseStoredTicket(saved: string): StoredTicket | null {
@@ -147,6 +152,7 @@ export function KnowledgeAssistant() {
   const [ticketError, setTicketError] = useState<"" | "unavailable" | "not-found">("");
   const [ticketStorageFailed, setTicketStorageFailed] = useState(false);
   const [pageArabic, setPageArabic] = useState(false);
+  const [questionError, setQuestionError] = useState(false);
   const latestQuestionRequest = useRef(0);
   const manualQuestionInFlight = useRef(false);
   const escalationInFlight = useRef(false);
@@ -222,8 +228,7 @@ export function KnowledgeAssistant() {
 
   const ask = useCallback(async (value: string) => {
     const cleanQuestion = value.trim();
-    // Match the API's Unicode policy: reject lone surrogates, not valid emoji.
-    if (cleanQuestion.length < 2 || cleanQuestion.length > 600 || /[\ud800-\udfff]/u.test(cleanQuestion)) return null;
+    if (!isValidKnowledgeQuestion(cleanQuestion)) return null;
     // Concurrent tool calls still get their own answers, but only the newest
     // question may update the visible conversation and escalation state.
     const requestId = ++latestQuestionRequest.current;
@@ -336,6 +341,13 @@ export function KnowledgeAssistant() {
     // must not change the draft or replace the current answer.
     if (asking || manualQuestionInFlight.current ||
         (suggested && latestQuestionRequest.current !== 0)) return;
+    // Unlike a browser-tool call, a rejected manual draft needs visible feedback.
+    // Keep this separate from conversation and support errors.
+    if (!isValidKnowledgeQuestion(value.trim())) {
+      setQuestionError(true);
+      return;
+    }
+    if (questionError) setQuestionError(false);
     manualQuestionInFlight.current = true;
     try {
       if (suggested) setQuestion(value);
@@ -681,9 +693,10 @@ export function KnowledgeAssistant() {
 
         <form onSubmit={submitQuestion} aria-busy={asking} className="border-t border-slate-200 bg-white p-4">
           <div className="flex gap-2">
-            <Input aria-label={pageArabic ? "اكتب سؤالك" : "Ask a question"} dir="auto" value={question} onChange={(event) => setQuestion(event.target.value)} placeholder="Ask a question / اكتب سؤالك" maxLength={600} className="h-11 rounded-xl" />
+            <Input aria-label={pageArabic ? "اكتب سؤالك" : "Ask a question"} dir="auto" value={question} aria-invalid={questionError || undefined} aria-describedby={questionError ? "assistant-question-validation-error" : undefined} onChange={(event) => { setQuestion(event.target.value); if (questionError) setQuestionError(false); }} placeholder="Ask a question / اكتب سؤالك" maxLength={600} className="h-11 rounded-xl" />
             <Button type="submit" size="icon" disabled={asking || question.trim().length < 2} className="size-11 shrink-0 rounded-xl bg-blue-600" aria-label={pageArabic ? "أرسل السؤال" : "Send question"}><Send className="size-4" /></Button>
           </div>
+          {questionError && <p id="assistant-question-validation-error" role="alert" className="mt-2 text-xs font-semibold text-red-700">{pageArabic || /[\u0600-\u06ff]/.test(question) ? "يرجى كتابة سؤال من 2 إلى 600 حرف والتأكد من سلامة الأحرف." : "Please enter a question of 2 to 600 characters with valid text."}</p>}
           <p className="mt-2 text-center text-[11px] text-slate-400">{pageArabic ? "تعتمد الإجابات على محتوى Recomvia، وتُحال الأسئلة غير المدعومة إلى إنسان." : "Answers cite Recomvia content. Unsupported questions go to a human."}</p>
         </form>
       </SheetContent>
