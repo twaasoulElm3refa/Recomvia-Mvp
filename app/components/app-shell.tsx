@@ -32,6 +32,7 @@ import {
 import {
   Sheet,
   SheetContent,
+  SheetDescription,
   SheetHeader,
   SheetTitle,
   SheetTrigger,
@@ -161,16 +162,21 @@ export function AppShell({
                     variant="outline"
                     size="icon"
                     className="rounded-xl lg:hidden"
+                    aria-label={ar ? "فتح قائمة مساحة العمل" : "Open workspace menu"}
                   >
-                    <Menu className="size-5" />
+                    <Menu className="size-5" aria-hidden="true" />
                   </Button>
                 </SheetTrigger>
                 <SheetContent
                   side={ar ? "right" : "left"}
-                  className="w-[280px] border-0 bg-[#07111f] p-0"
+                  className="w-[280px] max-w-full overflow-y-auto overscroll-contain border-0 bg-[#07111f] p-0"
+                  dir={ar ? "rtl" : "ltr"}
+                  lang={ar ? "ar" : "en"}
+                  closeLabel={ar ? "إغلاق القائمة" : "Close menu"}
                 >
                   <SheetHeader className="sr-only">
-                    <SheetTitle>{ar ? "القائمة" : "Navigation"}</SheetTitle>
+                    <SheetTitle>{ar ? "قائمة مساحة العمل" : "Workspace navigation"}</SheetTitle>
+                    <SheetDescription>{ar ? "انتقل بين صفحات مساحة العمل والمساعدة." : "Navigate between workspace and help pages."}</SheetDescription>
                   </SheetHeader>
                   <Sidebar />
                 </SheetContent>
