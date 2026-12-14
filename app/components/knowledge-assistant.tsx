@@ -183,10 +183,27 @@ export function KnowledgeAssistant() {
     };
   }, []);
 
+  const clearActiveTicket = useCallback(() => {
+    if (!activeTicket.current) return;
+    ++latestTicketStatusRequest.current;
+    ticketStatusInFlight.current = false;
+    activeTicket.current = null;
+    setChecking(false);
+    setTicketError("");
+    setTicket(null);
+    setTicketStorageFailed(false);
+  }, []);
+
   useEffect(() => {
-    const restore = (replaceActive: boolean) => {
+    const restore = (replaceActive: boolean, respectRemoval = false) => {
       try {
         const saved = window.localStorage.getItem(ticketStorageKey);
+        // Explicit removal in another tab must not leave private replies visible.
+        // Read current storage, not the event snapshot, in case a new ticket won the race.
+        if (saved === null && respectRemoval) {
+          clearActiveTicket();
+          return;
+        }
         if (!saved || (!replaceActive && activeTicket.current)) return;
         const restored = parseStoredTicket(saved);
         if (!restored) return;
@@ -209,9 +226,9 @@ export function KnowledgeAssistant() {
     const onContactTicket = () => restore(true);
     const onStorageTicket = (event: StorageEvent) => {
       // A newly confirmed ticket in another tab supersedes the previous card.
-      if (event.key !== ticketStorageKey) return;
+      if (event.key !== ticketStorageKey && event.key !== null) return;
       try {
-        if (event.storageArea === window.localStorage) restore(true);
+        if (event.storageArea === window.localStorage) restore(true, true);
       } catch {
         // Storage may be unavailable; keep the active session usable.
       }
@@ -224,7 +241,7 @@ export function KnowledgeAssistant() {
       window.removeEventListener("recomvia-support-ticket-created", onContactTicket);
       window.removeEventListener("storage", onStorageTicket);
     };
-  }, []);
+  }, [clearActiveTicket]);
 
   const ask = useCallback(async (value: string) => {
     const cleanQuestion = value.trim();
@@ -563,6 +580,12 @@ export function KnowledgeAssistant() {
       // even when its storage event has not yet been delivered.
       try {
         const saved = window.localStorage.getItem(ticketStorageKey);
+        // A removed saved ticket must not be recreated by an in-flight lookup
+        // even when the browser has not delivered the storage event yet.
+        if (typeof savedAtStart === "string" && saved === null) {
+          clearActiveTicket();
+          return;
+        }
         if (savedAtStart !== undefined && saved && saved !== savedAtStart) {
           const newer = parseStoredTicket(saved);
           if (newer && (newer.reference !== currentTicket.reference || newer.accessKey !== currentTicket.accessKey ||
