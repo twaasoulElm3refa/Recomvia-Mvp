@@ -186,7 +186,8 @@ test("workspace account menu retains locale across its portal and preserves sign
     assert.equal(trigger.props.children.props["aria-label"], label);
     assert.equal(trigger.props.children.props.children[1].props["aria-hidden"], "true");
     const content = findAssistantElement(root, (node) => node.type === dropdown.DropdownMenuContent);
-    assert.equal(content.props.dir, dir);
+    // Radix supplies the portal direction from the root; Content does not accept dir.
+    assert.equal(content.props.dir, undefined);
     assert.equal(content.props.lang, lang);
     assert.equal(content.props.align, "end");
     const item = findAssistantElement(content, (node) => node.type === dropdown.DropdownMenuItem);
