@@ -523,6 +523,12 @@ export function KnowledgeAssistant() {
     let savedAtStart: string | null | undefined;
     try {
       savedAtStart = window.localStorage.getItem(ticketStorageKey);
+      // A queued click can precede delivery of another tab's removal event.
+      // Only session-only tickets may be checked without a saved record.
+      if (savedAtStart === null && !ticketStorageFailed) {
+        clearActiveTicket();
+        return;
+      }
     } catch {
       // Keep tracking available in this session.
     }
@@ -611,6 +617,15 @@ export function KnowledgeAssistant() {
       }
     } catch {
       if (requestId === latestTicketStatusRequest.current) {
+        // A failed lookup must also respect removal before the storage event.
+        try {
+          if (typeof savedAtStart === "string" && window.localStorage.getItem(ticketStorageKey) === null) {
+            clearActiveTicket();
+            return;
+          }
+        } catch {
+          // A blocked read cannot invalidate the active session.
+        }
         setTicketError(failure);
       }
     } finally {

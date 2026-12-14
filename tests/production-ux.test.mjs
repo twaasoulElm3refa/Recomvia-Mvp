@@ -4442,6 +4442,37 @@ test("assistant respects cross-tab removal of private tickets even before the st
   }
 });
 
+test("assistant does not fetch or retain removed private tickets before delayed storage events", async () => {
+  const reference = "RCV-SHARED-ABCDEF";
+  const ticket = { reference, accessKey: "a".repeat(36), question: "Private support question",
+    status: "answered", humanReply: "Private reply", updatedAt: "2026-12-01 03:00:00" };
+  for (const mode of ["before-click", "rejected", "network", "invalid-response"]) {
+    const h = assistantHarness(JSON.stringify(ticket));
+    const cleanup = h.restoreTicket();
+    const find = (predicate) => findAssistantElement(h.render(), predicate);
+    const click = find((node) => node.props.variant === "outline" && typeof node.props.onClick === "function").props.onClick;
+    if (mode !== "before-click") click();
+    h.storageTicket(null, { notify: false });
+    if (mode === "before-click") {
+      click();
+      assert.equal(h.pending.length, 0, "removed credentials must not be sent");
+    } else {
+      const request = h.pending.at(-1);
+      if (mode === "network") request.fail(new Error("Network unavailable"));
+      else if (mode === "rejected") request.finish({ error: "Unavailable" }, 503);
+      else request.finish({ publicId: "unrelated", status: "open", humanReply: null });
+      await settleAssistantFetch();
+    }
+    assert.equal(h.stored.length, 0);
+    assert.equal(find((node) => node.props.children === reference), undefined);
+    assert.equal(find((node) => node.props.children === ticket.humanReply), undefined);
+    const count = h.pending.length;
+    click();
+    assert.equal(h.pending.length, count);
+    cleanup();
+  }
+});
+
 test("assistant preserves newer same-ticket replies across tabs even before storage notification", async () => {
   for (const notify of [true, false]) {
     const h = assistantHarness();
