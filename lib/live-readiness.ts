@@ -604,6 +604,15 @@ function hasSitemapRootDocument(text: string) {
 // Preserve support for explicit head/body markup without an html root and
 // for genuine documents served under an incorrect MIME type.
 function hasActiveDocumentMarkup(html: string, htmlMime: boolean) {
+  // A JSON API/error envelope may contain literal HTML as data, even when
+  // the server mislabels it as HTML. Do not treat that data as a webpage.
+  const trimmed = html.trim();
+  if (/^[{\["]/.test(trimmed)) {
+    try {
+      JSON.parse(trimmed);
+      return false;
+    } catch { /* Not JSON: retain support for real, mislabeled HTML. */ }
+  }
   const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|(<!doctype\s+html(?=[\s>])[^>]*>)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   let templateDepth = 0;
   let hasDocumentTag = false;
