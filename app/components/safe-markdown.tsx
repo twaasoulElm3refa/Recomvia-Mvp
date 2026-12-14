@@ -18,7 +18,9 @@ function inline(value: string): ReactNode[] {
         </code>,
       );
     else if (match[4]) {
-      const url = safeSourceUrl(match[5]);
+      // A model's relative label or bare hostname is not an explicit source.
+      // Do not let the website-input normalizer invent a clickable destination.
+      const url = /^https?:\/\//i.test(match[5]) ? safeSourceUrl(match[5]) : null;
       nodes.push(
         url ? (
           <a
