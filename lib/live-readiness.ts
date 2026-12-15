@@ -582,22 +582,31 @@ function hasSitemapRootDocument(text: string) {
   // XML element names are case-sensitive; uppercase HTML-like tags are not sitemap roots.
   const root = document.match(/^<(urlset|sitemapindex)(?=[\s/>])(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>/);
   if (!root) return false;
-  // Ignore root-like text in comments, CDATA and processing instructions.
-  // An unfinished opaque section consumes the rest of the response and cannot
-  // supply a closing root. Preserve CDATA as non-whitespace outside the root.
-  const remainder = document.slice(root[0].length).replace(
-    /<!--[\s\S]*?(?:-->|$)|<!\[CDATA\[[\s\S]*?(?:\]\]>|$)|<\?[\s\S]*?(?:\?>|$)/g,
-    (token) => (token.startsWith("<!--") && token.endsWith("-->")) ||
-      (token.startsWith("<?") && token.endsWith("?>")) ? " " : "\uFFFD",
-  );
-  if (root[0].endsWith("/>")) return !remainder.trim();
-  // The first real closing root must terminate the document. Looking only
-  // for a matching suffix would accept multiple concatenated sitemap documents.
-  const closing = root[1] === "urlset"
-    ? /<\/urlset\s*>/
-    : /<\/sitemapindex\s*>/;
-  const end = closing.exec(remainder);
-  return Boolean(end && !remainder.slice(end.index + end[0].length).trim());
+  // Check nesting without a recursive parser, DTD resolution, or extra requests.
+  // Opaque XML sections may contain tag-shaped text; only actual closing
+  // elements can balance the stack. This remains a structural check, not XSD validation.
+  const stack = root[0].endsWith("/>") ? [] : [root[1]];
+  const tokens = /<!--[\s\S]*?-->|<!\[CDATA\[[\s\S]*?\]\]>|<\?[\s\S]*?\?>|<\/([\w:.\-\u0080-\uFFFF]+)\s*>|<([\w:.\-\u0080-\uFFFF]+)(?=[\s/>])(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>/y;
+  let cursor = root[0].length;
+  while (cursor < document.length) {
+    const next = document.indexOf("<", cursor);
+    if (next < 0) return stack.length === 0 && !document.slice(cursor).trim();
+    if (!stack.length && document.slice(cursor, next).trim()) return false;
+    tokens.lastIndex = next;
+    const token = tokens.exec(document);
+    if (!token) return false;
+    if (token[1]) {
+      if (stack.pop() !== token[1]) return false;
+    } else if (token[2]) {
+      // A second or nested sitemap root is not a single sitemap document.
+      if (!stack.length || token[2] === "urlset" || token[2] === "sitemapindex") return false;
+      if (!token[0].endsWith("/>")) stack.push(token[2]);
+    } else if (!stack.length && token[0].startsWith("<![CDATA[")) {
+      return false;
+    }
+    cursor = tokens.lastIndex;
+  }
+  return stack.length === 0;
 }
 
 // Reject tag-shaped examples before spending auxiliary crawl requests.
