@@ -411,32 +411,45 @@ function linkHref(html: string, rel: string) {
   return singleHref || "";
 }
 
-// A non-empty canonical href is not necessarily an indexable web URL.
-// Resolve legitimate relative canonicals against the final crawl URL, but do
-// not award SEO readiness points for fragments, unsafe schemes or local hosts.
-function validatedCanonicalUrl(html: string, pageUrl: string) {
-  const href = decodeHtmlEntities(linkHref(html, "canonical")).trim();
-  if (!href || href.startsWith("#") || malformedWebReference(href)) return "";
+// Resolve the first active base href once for both head metadata and body
+// navigation. An ambiguous base cannot establish positive relative-link
+// evidence. This is only URL resolution; the base itself is never fetched.
+function documentLinkBase(html: string, pageUrl: string): string | null {
   try {
-    // Relative URLs use the first active base element with an href, not
-    // necessarily the fetched page's origin or directory. Never fetch the base.
-    let documentBase = pageUrl;
-    if (!/^https?:\/\//i.test(href)) {
-      for (const tag of activeHeadTags(html, "base")) {
-        const attrs = attributes(tag);
-        if (!Object.hasOwn(attrs, "href")) continue;
-        const baseHref = decodeHtmlEntities(attrs.href).trim();
-        // An ambiguous base must not create positive canonical evidence.
-        if (malformedWebReference(baseHref)) return "";
-        const baseUrl = new URL(baseHref, pageUrl);
-        if (!["http:", "https:"].includes(baseUrl.protocol)) return "";
-        documentBase = baseUrl.toString();
-        break;
-      }
+    for (const tag of activeHeadTags(html, "base")) {
+      const attrs = attributes(tag);
+      if (!Object.hasOwn(attrs, "href")) continue;
+      const href = decodeHtmlEntities(attrs.href).trim();
+      if (malformedWebReference(href)) return null;
+      const base = new URL(href, pageUrl);
+      return ["http:", "https:"].includes(base.protocol) ? base.toString() : null;
     }
-    const url = new URL(href, documentBase);
-    if (url.href.includes("#")) return "";
+    return pageUrl;
+  } catch {
+    return null;
+  }
+}
+
+function resolveDocumentLink(href: string, pageUrl: string, documentBase: string | null): URL | null {
+  if (!href || href.startsWith("#") || malformedWebReference(href)) return null;
+  try {
+    const base = /^https?:\/\//i.test(href) ? pageUrl : documentBase;
+    if (base === null) return null;
+    const url = new URL(href, base);
     assertPublicUrl(url);
+    return url;
+  } catch {
+    return null;
+  }
+}
+
+// Canonical evidence must be a public, same-origin URL without a fragment.
+function validatedCanonicalUrl(html: string, pageUrl: string, documentBase: string | null) {
+  const href = decodeHtmlEntities(linkHref(html, "canonical")).trim();
+  try {
+    const url = resolveDocumentLink(href, pageUrl, documentBase);
+    if (!url) return "";
+    if (url.href.includes("#")) return "";
     // An off-origin canonical credits another site's URL for indexing. It is
     // a valid syndication hint, but not a positive readiness signal for this site.
     if (url.origin !== new URL(pageUrl).origin) return "";
@@ -784,7 +797,8 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
     ? decodeHtmlEntities(titleTags[0]).replace(/\s+/g, " ").trim()
     : "";
   const description = metaContent(html, "description");
-  const canonical = validatedCanonicalUrl(html, page.url);
+  const documentBase = documentLinkBase(html, page.url);
+  const canonical = validatedCanonicalUrl(html, page.url, documentBase);
   const htmlLang = activeDocumentLanguage(html);
   const visibleBody = activeBodyHtml(html);
   // Consume complete body tokens: a heading in an attribute or a custom
@@ -873,11 +887,10 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
     .map((match) => match[0]);
   const hasIdentityLink = bodyAnchors.some((tag) => {
     const href = decodeHtmlEntities(attributes(tag).href || "").trim();
-    if (!href || malformedWebReference(href)) return false;
     try {
-      const target = new URL(href, page.url);
+      const target = resolveDocumentLink(href, page.url, documentBase);
       // An external company's About page does not identify this website.
-      if (target.origin !== origin || target.username || target.password) return false;
+      if (!target || target.origin !== origin) return false;
       if (/(?:\/about(?:[-_/]|$)|\/contact(?:[-_/]|$)|\/company(?:[-_/]|$))/i.test(target.pathname)) return true;
       // URL.pathname percent-encodes Arabic slugs. Decode each segment
       // independently so an encoded slash cannot manufacture a new path.
@@ -957,9 +970,10 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   for (const tag of bodyAnchors) {
     try {
       const href = decodeHtmlEntities(attributes(tag).href || "").trim();
-      // Do not spend page-audit requests on anchors the URL parser silently repairs.
-      if (!href || malformedWebReference(href) || /^(?:mailto|tel|javascript|data):/i.test(href)) continue;
-      const link = normalizeWebsiteInput(new URL(href, page.url).toString());
+      // Resolve as the document does, and never queue ambiguous or off-origin links.
+      const target = resolveDocumentLink(href, page.url, documentBase);
+      if (!target || target.origin !== finalUrl.origin) continue;
+      const link = normalizeWebsiteInput(target.toString());
       if (link.origin !== finalUrl.origin || link.search || link.toString() === page.url || /\.(?:pdf|zip|png|jpe?g|gif|svg|mp4)$/i.test(link.pathname)) continue;
       if (!internalLinks.includes(link.toString())) internalLinks.push(link.toString());
       if (internalLinks.length >= 40) break;
