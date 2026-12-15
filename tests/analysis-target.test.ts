@@ -101,7 +101,7 @@ test("classifies URL inputs without forcing personal names or topics into domain
 });
 
 test("scan selectors reject hidden controls while preserving ordinary multilingual names", () => {
-  for (const control of ["\u0000", "\u0009", "\u007f", "\u009f", "\u061c", "\u200e", "\u200f", "\u2029", "\u202e", "\u2067", "\u2069"]) {
+  for (const control of ["\u0000", "\u0009", "\u007f", "\u009f", "\u061c", "\u200e", "\u200f", "\u2029", "\u202e", "\u2067", "\u2069", "\ufeff"]) {
     assert.throws(() => parseTargetInput({ input: "Ada" + control + " Example" }), /invalid_input/);
     assert.throws(() => parseTargetInput({ input: "Ada Example", context: "Research" + control }), /invalid_context/);
   }
@@ -109,6 +109,16 @@ test("scan selectors reject hidden controls while preserving ordinary multilingu
     const parsed = parseTargetInput({ input: name, context: "اللغة العربية", language: "ar" });
     assert.equal(parsed.input, name.normalize("NFC"));
     assert.equal(parsed.context, "اللغة العربية");
+  }
+});
+
+test("scan selectors reject embedded or boundary BOM before trimming", () => {
+  for (const invalid of ["\ufeffAda Example", "Ada\ufeffExample", "Ada Example\ufeff"]) {
+    assert.throws(() => parseTargetInput({ input: invalid }), /invalid_input/);
+    assert.throws(() => parseTargetInput({ input: "Ada Example", context: invalid }), /invalid_context/);
+  }
+  for (const url of ["\ufeffhttps://example.com", "https://example.com/\ufeff"]) {
+    assert.throws(() => parseTargetInput({ url }), /invalid_input/);
   }
 });
 
@@ -342,7 +352,7 @@ test("identity descriptions are checked before truncation and preserve ordinary 
 });
 
 test("provider identity selectors reject raw and escaped controls before measurement", () => {
-  for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;", "\ud800", "\udfff"]) {
+  for (const control of ["\u202e", "\u2067", "\u009f", "\u0009", "&#8238;", "&#x2067;", "\ufeff", "&#65279;", "&#xFEFF;", "\ud800", "\udfff"]) {
     for (const field of ["name", "description", "category", "country", "aliases"]) {
       const value = "Ada" + control + " Example";
       const malformed = { ...candidate(), [field]: field === "aliases" ? ["Valid alias", value] : value };
