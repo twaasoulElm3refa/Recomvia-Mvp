@@ -572,6 +572,25 @@ function makeFinding(input: Omit<ReadinessFinding, "sortOrder">, sortOrder: numb
   return { ...input, sortOrder };
 }
 
+// XML does not permit HTML-style boolean, unquoted or duplicate attributes.
+// Check complete start tags without resolving entities or requiring an XML schema.
+function hasSitemapTagAttributes(tag: string, name: string) {
+  const attribute = /[ \t\r\n]+([A-Za-z_:\u0080-\uFFFF][\w:.\-\u0080-\uFFFF]*)[ \t\r\n]*=[ \t\r\n]*(?:"[^"<]*"|'[^'<]*')/y;
+  const end = /[ \t\r\n]*\/?>/y;
+  const seen = new Set<string>();
+  let cursor = 1 + name.length;
+  while (cursor < tag.length) {
+    end.lastIndex = cursor;
+    if (end.test(tag)) return end.lastIndex === tag.length;
+    attribute.lastIndex = cursor;
+    const match = attribute.exec(tag);
+    if (!match || seen.has(match[1])) return false;
+    seen.add(match[1]);
+    cursor = attribute.lastIndex;
+  }
+  return false;
+}
+
 // XML sitemap readiness needs a sitemap document root, not a substring in an
 // HTML error page, a comment, or a truncated response. This is a bounded
 // structural check, not a full XML schema validator.
@@ -581,7 +600,7 @@ function hasSitemapRootDocument(text: string) {
   const document = clean.slice(prolog.length);
   // XML element names are case-sensitive; uppercase HTML-like tags are not sitemap roots.
   const root = document.match(/^<(urlset|sitemapindex)(?=[\s/>])(?:[^"'<>]|"[^"<]*"|'[^'<]*')*>/);
-  if (!root) return false;
+  if (!root || !hasSitemapTagAttributes(root[0], root[1])) return false;
   // Check nesting without a recursive parser, DTD resolution, or extra requests.
   // Opaque XML sections may contain tag-shaped text; only actual closing
   // elements can balance the stack. This remains a structural check, not XSD validation.
@@ -600,6 +619,7 @@ function hasSitemapRootDocument(text: string) {
     } else if (token[2]) {
       // A second or nested sitemap root is not a single sitemap document.
       if (!stack.length || token[2] === "urlset" || token[2] === "sitemapindex") return false;
+      if (!hasSitemapTagAttributes(token[0], token[2])) return false;
       if (!token[0].endsWith("/>")) stack.push(token[2]);
     } else if (!stack.length && token[0].startsWith("<![CDATA[")) {
       return false;
