@@ -2305,7 +2305,7 @@ test("body anchor evidence and audit candidates respect the active document base
         const url = new URL(String(input));
         assert.equal(url.origin, origin, entry.label);
         requested.push(url.pathname);
-        if (url.pathname === "/robots.txt") return new Response("User-agent: *\\nAllow: /");
+        if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
         if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
         return new Response(html, { headers: { "Content-Type": "text/html" } });
       };
