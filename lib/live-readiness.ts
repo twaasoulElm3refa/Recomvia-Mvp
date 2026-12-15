@@ -335,7 +335,7 @@ function activeDocumentLanguage(html: string) {
 // and tag-like text inside another element's attribute or title is not metadata.
 // Canonical links use the same token boundaries as robots and description tags.
 // This is deliberately a bounded lexical check, not a complete HTML parser.
-function activeHeadTags(html: string, tagName: "meta" | "link" | "title") {
+function activeHeadTags(html: string, tagName: "meta" | "link" | "title" | "base") {
   const head = activeHeadHtml(html);
   const tokens = /<(title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>([\s\S]*?)<\/title\s*>|<([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   return Array.from(head.matchAll(tokens))
@@ -418,7 +418,23 @@ function validatedCanonicalUrl(html: string, pageUrl: string) {
   const href = decodeHtmlEntities(linkHref(html, "canonical")).trim();
   if (!href || href.startsWith("#") || malformedWebReference(href)) return "";
   try {
-    const url = new URL(href, pageUrl);
+    // Relative URLs use the first active base element with an href, not
+    // necessarily the fetched page's origin or directory. Never fetch the base.
+    let documentBase = pageUrl;
+    if (!/^https?:\/\//i.test(href)) {
+      for (const tag of activeHeadTags(html, "base")) {
+        const attrs = attributes(tag);
+        if (!Object.hasOwn(attrs, "href")) continue;
+        const baseHref = decodeHtmlEntities(attrs.href).trim();
+        // An ambiguous base must not create positive canonical evidence.
+        if (malformedWebReference(baseHref)) return "";
+        const baseUrl = new URL(baseHref, pageUrl);
+        if (!["http:", "https:"].includes(baseUrl.protocol)) return "";
+        documentBase = baseUrl.toString();
+        break;
+      }
+    }
+    const url = new URL(href, documentBase);
     if (url.href.includes("#")) return "";
     assertPublicUrl(url);
     // An off-origin canonical credits another site's URL for indexing. It is
