@@ -6171,6 +6171,11 @@ test("mobile navigation close control is localized and positioned at the logical
     const items = Array.from({ length: 8 }, (_, index) => ({ href: `/page-${index}`, label: `Page ${index}` }));
     const tree = MobileSiteMenu({ items, direction, ctaLabel: "Start", ctaHref: "/dashboard" });
     const content = findAssistantElement(tree, (node) => node.type === sheet.SheetContent);
+    const language = direction === "rtl" ? "ar" : "en";
+    const trigger = findAssistantElement(tree, (node) => node.type === sheet.SheetTrigger);
+    assert.equal(trigger.props.children.props["aria-label"], language === "ar" ? "فتح القائمة الرئيسية" : "Open menu");
+    assert.equal(trigger.props.children.props.children.props["aria-hidden"], "true");
+    assert.equal(content.props.lang, language);
     assert.equal(content.props.dir, direction);
     assert.equal(content.props.side, side);
     assert.equal(content.props.closeLabel, closeLabel);
@@ -6181,11 +6186,21 @@ test("mobile navigation close control is localized and positioned at the logical
     assert.match(content.props.className, /\boverscroll-contain\b/);
     const nav = findAssistantElement(content, (node) => node.type === "nav");
     assert.match(nav.props.className, /\bshrink-0\b/);
+    assert.equal(nav.props["aria-label"], language === "ar" ? "القائمة الرئيسية" : "Main navigation");
     assert.equal(nav.props.children.length, items.length);
+    for (const item of items) {
+      const link = findAssistantElement(nav, (node) => node.props.href === item.href);
+      assert.ok(link);
+      assert.ok(findAssistantElement(link, (node) => node.props["aria-hidden"] === "true"));
+    }
     assert.ok(findAssistantElement(nav, (node) => node.props.href === items.at(-1).href));
     const footer = findAssistantElement(content, (node) => node.type === "div" && node.props.className?.includes("border-t"));
     assert.match(footer.props.className, /\bshrink-0\b/);
-    assert.ok(findAssistantElement(footer, (node) => node.props.href === "/dashboard"));
+    const cta = findAssistantElement(footer, (node) => node.props.href === "/dashboard");
+    assert.ok(cta);
+    assert.ok(findAssistantElement(cta, (node) => node.props["aria-hidden"] === "true"));
+    const custom = MobileSiteMenu({ items, direction, menuLabel: "Custom trigger" });
+    assert.equal(findAssistantElement(custom, (node) => node.type === sheet.SheetTrigger).props.children.props["aria-label"], "Custom trigger");
     const header = findAssistantElement(content, (node) => node.type === sheet.SheetHeader);
     assert.match(header.props.className, /\bshrink-0\b/);
     const rendered = sheet.SheetContent(content.props);
