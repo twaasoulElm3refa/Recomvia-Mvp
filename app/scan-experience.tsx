@@ -1461,7 +1461,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
             <p className="text-sm font-extrabold text-slate-900">
               {t.platformGroup}
             </p>
-            <nav className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
+            <nav aria-label={t.platformGroup} className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
               <Link href="/dashboard">{t.overview}</Link>
               {signedIn && <Link href="/report">{t.sampleReport}</Link>}
               <Link href="/fix-center">{t.fixCenter}</Link>
@@ -1471,7 +1471,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
             <p className="text-sm font-extrabold text-slate-900">
               {t.resourcesGroup}
             </p>
-            <nav className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
+            <nav aria-label={t.resourcesGroup} className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
               <Link href={blogRoot}>{t.blog}</Link>
               <Link href={publicHref("/methodology")}>{t.methodology}</Link>
               <Link href={publicHref("/faq")}>{t.faq}</Link>
@@ -1481,7 +1481,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
             <p className="text-sm font-extrabold text-slate-900">
               {t.companyGroup}
             </p>
-            <nav className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
+            <nav aria-label={t.companyGroup} className="mt-4 flex flex-col gap-3 text-sm font-semibold text-slate-500">
               <Link href={publicHref("/pricing")}>{t.subscriptions}</Link>
               <Link href={publicHref("/contact")}>{t.contact}</Link>
               <Link href={publicHref("/privacy")}>{t.privacy}</Link>

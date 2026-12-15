@@ -6269,3 +6269,28 @@ test("report markdown does not manufacture external source links from non-URL te
     assert.match(html, /rel="noopener noreferrer"/);
   }
 });
+
+test("public footer navigation exposes three distinct localized landmarks on both page shells", () => {
+  const { PublicShell } = load("app/components/public-shell.tsx", {
+    ...mocks,
+    "next/navigation": { useRouter: () => ({ push() {} }) },
+    "@/hooks/use-account-entry": { useAccountEntry: () => false },
+    "@/app/scan-experience": { BrandMark: () => null },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
+    "@/app/components/mobile-site-menu": { MobileSiteMenu: () => null },
+  });
+  for (const language of ["en", "ar"]) {
+    const labels = language === "ar" ? ["المنصة", "المصادر", "الشركة"] : ["Platform", "Resources", "Company"];
+    const html = renderToStaticMarkup(React.createElement(PublicShell, { initialLocale: language }, "Test"));
+    const footer = html.match(/<footer\b[\s\S]*?<\/footer>/)?.[0];
+    assert.ok(footer);
+    assert.deepEqual(Array.from(footer.matchAll(/<nav aria-label="([^"]+)"/g), (match) => match[1]), labels);
+    assert.equal((footer.match(/<nav\b/g) || []).length, labels.length);
+    const tree = scanRegistrationHarness(undefined, language, undefined, "").render();
+    const homeFooter = findAssistantElement(tree, (node) => node.type === "footer");
+    assert.ok(homeFooter);
+    for (const label of labels) {
+      assert.ok(findAssistantElement(homeFooter, (node) => node.type === "nav" && node.props["aria-label"] === label), label);
+    }
+  }
+});
