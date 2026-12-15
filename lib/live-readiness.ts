@@ -572,6 +572,28 @@ function makeFinding(input: Omit<ReadinessFinding, "sortOrder">, sortOrder: numb
   return { ...input, sortOrder };
 }
 
+// Without DTD resolution, only predefined XML entities and legal numeric
+// character references are valid. Check text and attribute values, not CDATA,
+// comments or processing instructions.
+function hasValidSitemapReferences(value: string) {
+  const reference = /&(?:amp|lt|gt|apos|quot|#([0-9]+)|#x([0-9a-fA-F]+));/y;
+  let cursor = value.indexOf("&");
+  while (cursor !== -1) {
+    reference.lastIndex = cursor;
+    const match = reference.exec(value);
+    if (!match) return false;
+    if (match[1] || match[2]) {
+      const code = match[1] ? Number(match[1]) : Number.parseInt(match[2], 16);
+      if (!(code === 9 || code === 10 || code === 13 ||
+        (code >= 0x20 && code <= 0xD7FF) ||
+        (code >= 0xE000 && code <= 0xFFFD) ||
+        (code >= 0x10000 && code <= 0x10FFFF))) return false;
+    }
+    cursor = value.indexOf("&", reference.lastIndex);
+  }
+  return true;
+}
+
 // XML does not permit HTML-style boolean, unquoted or duplicate attributes.
 // Check complete start tags without resolving entities or requiring an XML schema.
 function hasSitemapTagAttributes(tag: string, name: string) {
@@ -584,7 +606,7 @@ function hasSitemapTagAttributes(tag: string, name: string) {
     if (end.test(tag)) return end.lastIndex === tag.length;
     attribute.lastIndex = cursor;
     const match = attribute.exec(tag);
-    if (!match || seen.has(match[1])) return false;
+    if (!match || seen.has(match[1]) || !hasValidSitemapReferences(match[0])) return false;
     seen.add(match[1]);
     cursor = attribute.lastIndex;
   }
@@ -610,7 +632,9 @@ function hasSitemapRootDocument(text: string) {
   while (cursor < document.length) {
     const next = document.indexOf("<", cursor);
     if (next < 0) return stack.length === 0 && !document.slice(cursor).trim();
-    if (!stack.length && document.slice(cursor, next).trim()) return false;
+    const between = document.slice(cursor, next);
+    if (!stack.length && between.trim()) return false;
+    if (!hasValidSitemapReferences(between)) return false;
     tokens.lastIndex = next;
     const token = tokens.exec(document);
     if (!token) return false;
