@@ -6309,3 +6309,41 @@ test("public footer navigation exposes three distinct localized landmarks on bot
     }
   }
 });
+
+
+test("public language switches identify the destination language and hide the decorative globe", () => {
+  const { PublicShell } = load("app/components/public-shell.tsx", {
+    ...mocks,
+    "next/navigation": { useRouter: () => ({ push() {} }) },
+    "@/hooks/use-account-entry": { useAccountEntry: () => false },
+    "@/app/scan-experience": { BrandMark: () => null },
+    "@/app/components/knowledge-assistant": { KnowledgeAssistant: () => null },
+    "@/app/components/mobile-site-menu": { MobileSiteMenu: () => null },
+    "@/components/ui/button": {
+      Button: ({ asChild, variant, size, children, ...props }) => asChild ? children : React.createElement("button", props, children),
+    },
+    "lucide-react": { Globe2: (props) => React.createElement("svg", props) },
+  });
+  for (const [language, destination, label, visible] of [["ar", "en", "English", "EN"], ["en", "ar", "العربية", "العربية"]]) {
+    const html = renderToStaticMarkup(React.createElement(PublicShell, { initialLocale: language }, "Test"));
+    const buttons = Array.from(html.matchAll(/<button\b[^>]*>[\s\S]*?<\/button>/g), (match) => match[0]);
+    const button = buttons.find((markup) => markup.includes('aria-label="' + label + '"'));
+    assert.ok(button, label);
+    assert.ok(button.includes('lang="' + destination + '"'));
+    assert.ok(button.includes('type="button"'));
+    assert.match(button, /<svg\b[^>]*aria-hidden="true"/);
+    assert.ok(button.endsWith(visible + "</button>"));
+    const home = scanRegistrationHarness(undefined, language, undefined, "");
+    const toggle = findAssistantElement(home.render(), (node) => typeof node.props.onClick === "function" &&
+      React.Children.toArray(node.props.children).includes(visible));
+    assert.ok(toggle);
+    assert.equal(toggle.props.lang, destination);
+    assert.equal(toggle.props["aria-label"], label);
+    assert.equal(toggle.props.type, "button");
+    const globe = React.Children.toArray(toggle.props.children).find((child) => React.isValidElement(child));
+    assert.equal(globe?.props["aria-hidden"], "true");
+    toggle.props.onClick();
+    assert.deepEqual(home.navigations, [destination === "ar" ? "/ar" : "/"]);
+    assert.deepEqual(home.requests, []);
+  }
+});
