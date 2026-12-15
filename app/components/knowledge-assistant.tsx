@@ -337,7 +337,13 @@ export function KnowledgeAssistant() {
           execute: async (input: unknown) => {
             // Hosts may retain callbacks after cleanup or failed registration.
             if (lifecycle.signal.aborted) throw new Error("Knowledge assistant tool is no longer active.");
-            const value = input && typeof input === "object" ? (input as { question?: unknown }).question : "";
+            // Hosts can invoke callbacks directly without enforcing inputSchema.
+            // Match the question-only API contract before changing UI or fetching.
+            if (!input || typeof input !== "object" || Array.isArray(input) ||
+                Object.keys(input).length !== 1 || !Object.prototype.hasOwnProperty.call(input, "question")) {
+              throw new Error("Only a question is accepted.");
+            }
+            const value = (input as { question?: unknown }).question;
             if (typeof value !== "string") throw new Error("question is required.");
             const answer = await ask(value);
             return answer ?? { answered: false, error: "Knowledge assistant unavailable." };
