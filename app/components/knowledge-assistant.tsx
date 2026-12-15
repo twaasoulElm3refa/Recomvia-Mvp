@@ -535,6 +535,21 @@ export function KnowledgeAssistant() {
         clearActiveTicket();
         return;
       }
+      // A replacement may already be saved while its storage event is queued.
+      // Do not send obsolete private credentials or overwrite the replacement.
+      if (savedAtStart) {
+        const replacement = parseStoredTicket(savedAtStart);
+        if (replacement && (replacement.reference !== currentTicket.reference ||
+            replacement.accessKey !== currentTicket.accessKey)) {
+          activeTicket.current = replacement;
+          ticketStatusInFlight.current = false;
+          setChecking(false);
+          setTicketError("");
+          setTicket(replacement);
+          setTicketStorageFailed(false);
+          return;
+        }
+      }
     } catch {
       // Keep tracking available in this session.
     }

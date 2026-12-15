@@ -4513,6 +4513,36 @@ test("assistant follows new tickets from another tab without saving obsolete rep
   }
 });
 
+test("assistant adopts a replacement private ticket before a delayed storage event and never sends obsolete credentials", async () => {
+  for (const sameReference of [false, true]) {
+    const ticket = { reference: "RCV-OLD-ABCDEF", accessKey: "a".repeat(36), question: "Old private question",
+      status: "answered", humanReply: "Old private reply", updatedAt: "2026-12-01 03:00:00" };
+    const replacement = { reference: sameReference ? ticket.reference : "RCV-NEW-ABCDEF",
+      accessKey: "b".repeat(36), question: "New private question", status: "open" };
+    const h = assistantHarness(JSON.stringify(ticket));
+    const cleanup = h.restoreTicket();
+    try {
+      const oldClick = findAssistantElement(h.render(), (node) =>
+        node.props.variant === "outline" && typeof node.props.onClick === "function").props.onClick;
+      h.storageTicket(JSON.stringify(replacement), { notify: false });
+      oldClick();
+      oldClick();
+      assert.equal(h.pending.length, 0, "obsolete credentials must not be sent");
+      assert.equal(h.stored.length, 0, "the replacement must not be overwritten");
+      assert.equal(findAssistantElement(h.render(), (node) => node.props.children === ticket.humanReply), undefined);
+      const current = startAssistantTicketCheck(h, replacement.reference, replacement.accessKey);
+      current.finish({ publicId: replacement.reference, status: "answered", humanReply: "New verified reply",
+        updatedAt: "2026-12-01 04:00:00" });
+      await settleAssistantFetch();
+      assert.equal(h.stored.length, 1);
+      assert.equal(h.stored[0][1].accessKey, replacement.accessKey);
+      assert.equal(h.stored[0][1].humanReply, "New verified reply");
+    } finally {
+      cleanup();
+    }
+  }
+});
+
 test("assistant respects cross-tab removal of private tickets even before the storage event", async () => {
   for (const key of ["recomvia-support-ticket", null]) {
     for (const notify of [true, false]) {
