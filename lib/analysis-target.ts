@@ -56,7 +56,7 @@ export function safeSourceUrl(value: unknown): string | null {
 // Scan selectors appear in private reports and model prompts. Reject hidden
 // controls and direction overrides without stripping ordinary Arabic letters.
 // Unicode mode matches lone UTF-16 surrogates, not valid supplementary characters.
-const UNSAFE_TARGET_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ud800-\udfff]/u;
+const UNSAFE_TARGET_TEXT = /[\u0000-\u001f\u007f-\u009f\u061c\u200e\u200f\u2028-\u202e\u2066-\u2069\ufeff\ud800-\udfff]/u;
 
 export function parseTargetInput(
   payload: Record<string, unknown>,
