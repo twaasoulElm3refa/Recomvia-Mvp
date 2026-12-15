@@ -779,6 +779,35 @@ test("retired knowledge tools cannot start requests after cleanup or failed regi
   }
 });
 
+test("knowledge browser tool enforces its question-only schema before network or UI changes", async () => {
+  let tool;
+  const h = assistantHarness(undefined, { registerTool: (registered) => { tool = registered; } });
+  const cleanup = h.registerTool();
+  try {
+    const count = h.writes.length;
+    for (const input of [
+      null, undefined, "question", [], {}, { question: 123 },
+      { question: "Valid question", model: "unexpected" },
+      { question: "Valid question", privateMetadata: "not allowed" },
+      Object.create({ question: "Inherited question" }),
+      Object.assign([], { question: "Array question" }),
+    ]) {
+      await assert.rejects(tool.execute(input), /Only a question is accepted|question is required/);
+      assert.equal(h.pending.length, 0);
+      assert.equal(h.writes.length, count);
+    }
+    const question = "ما هو Recomvia؟";
+    const active = tool.execute({ question });
+    assert.equal(h.pending.length, 1);
+    assert.deepEqual(h.pending[0].body, { question });
+    const reply = { answered: false, confidence: 0, language: "ar" };
+    h.pending[0].finish(reply);
+    assert.deepEqual(await active, reply);
+  } finally {
+    cleanup();
+  }
+});
+
 test("assistant ignores an older unsupported answer after a newer supported Arabic answer", async () => {
   const { ask, writes, pending } = assistantHarness();
   const older = ask("An older question");
