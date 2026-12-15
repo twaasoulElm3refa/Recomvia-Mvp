@@ -137,7 +137,7 @@ export function PublicShell({ children, pageMetadata, initialLocale = "en" }: {
             {navigation.map((item) => <Link key={item.href} href={item.href} className="transition hover:text-blue-700">{item.label}</Link>)}
           </nav>
           <div className="flex items-center gap-2">
-            <Button type="button" variant="ghost" size="sm" className="rounded-xl" onClick={toggleLocale}><Globe2 className="size-4" />{rtl ? "EN" : "العربية"}</Button>
+            <Button type="button" variant="ghost" size="sm" className="rounded-xl" onClick={toggleLocale} lang={rtl ? "en" : "ar"} aria-label={rtl ? "English" : "العربية"}><Globe2 className="size-4" aria-hidden="true" />{rtl ? "EN" : "العربية"}</Button>
             <Link href={accountHref} className="hidden text-sm font-bold text-slate-700 lg:inline-flex">{accountLabel}</Link>
             <Button asChild className="hidden rounded-xl bg-[#07111f] font-bold sm:inline-flex"><Link href={localizedHref("/")}>{t.score}</Link></Button>
             <MobileSiteMenu items={navigation} menuLabel={t.menu} ctaLabel={accountLabel} ctaHref={accountHref} direction={rtl ? "rtl" : "ltr"} />
