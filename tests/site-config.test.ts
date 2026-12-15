@@ -85,3 +85,15 @@ test("ambiguous authority syntax cannot override the canonical deployment origin
   assert.equal(normalizedOrigin("https://[2001:db8::1]:8443/path", fallback), "https://[2001:db8::1]:8443");
   assert.equal(normalizedOrigin("https://مثال.example/path", fallback), "https://xn--mgbh0fb.example");
 });
+
+test("raw control characters cannot silently select a malformed canonical origin", () => {
+  const fallback = "https://correct.example";
+  for (const control of ["\u0000", "\u0001", "\u000b", "\u000c", "\u001f", "\u007f", "\u0085", "\u009f"]) {
+    for (const invalid of [control + "https://wrong.example", "https://wrong.example" + control, "https://wrong.example/path" + control]) {
+      assert.equal(normalizedOrigin(invalid, fallback), fallback, JSON.stringify(invalid));
+      assert.equal(normalizedOrigin(invalid), normalizedOrigin(undefined), JSON.stringify(invalid));
+    }
+  }
+  assert.equal(normalizedOrigin(" https://example.com/path%20name ", fallback), "https://example.com");
+  assert.equal(normalizedOrigin("https://مثال.example/مسار", fallback), "https://xn--mgbh0fb.example");
+});

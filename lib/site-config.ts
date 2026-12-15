@@ -8,7 +8,12 @@ export function normalizedOrigin(...values: (string | undefined)[]) {
     const candidate = value.trim();
     // URL parsing repairs malformed schemes, slashes and embedded line breaks.
     // Do not let a repaired typo override a valid lower-priority canonical host.
-    if (!/^https?:\/\/[^/?#\\\s]/i.test(candidate) || /[\\\t\r\n]/.test(value)) continue;
+    // Inspect the original value before trim or URL parsing can hide controls.
+    const hasControl = Array.from(value).some((character) => {
+      const code = character.charCodeAt(0);
+      return code < 32 || (code >= 127 && code <= 159);
+    });
+    if (hasControl || !/^https?:\/\/[^/?#\\\s]/i.test(candidate) || value.includes("\\")) continue;
     // Reject authority spellings that the URL parser silently rewrites, including
     // percent-encoded hostnames and even empty user-info markers.
     const authority = candidate.match(/^https?:\/\/([^/?#]+)/i)?.[1];
