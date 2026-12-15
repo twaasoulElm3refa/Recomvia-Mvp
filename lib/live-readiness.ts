@@ -672,10 +672,12 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   // bounded body rather than trusting its MIME type; a genuinely empty
   // robots.txt or a mislabeled text policy remains valid.
   let robotsIsJson = false;
-  if (robots && /^\s*[\[{]/.test(robots.text)) {
+  const robotsBody = robots?.text.trim() ?? "";
+  if (robotsBody && ('[{"-0123456789'.includes(robotsBody[0]) || /^(?:true|false|null)$/.test(robotsBody))) {
     try {
-      const parsed: unknown = JSON.parse(robots.text);
-      robotsIsJson = parsed !== null && typeof parsed === "object";
+      // JSON strings and primitive error responses are not text policies either.
+      JSON.parse(robotsBody);
+      robotsIsJson = true;
     } catch { /* Malformed non-directive lines alone do not invalidate a text policy. */ }
   }
   const robotsReadable = Boolean(robots && robots.status === 200 && !robotsIsHtml && !robotsIsJson);
