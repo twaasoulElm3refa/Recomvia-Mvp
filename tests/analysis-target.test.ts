@@ -1363,6 +1363,25 @@ test("robots readiness rejects HTML fallbacks and ignores hints from failed poli
       robotsPass: true, sitemapPath: "/sitemap.xml",
     },
     {
+      label: "JSON string containing a robots policy",
+      robots: JSON.stringify("User-agent: *\nAllow: /\nSitemap: /spoof.xml"),
+      robotsPass: false, sitemapPath: "/sitemap.xml",
+    },
+    {
+      label: "JSON error string with BOM and misleading MIME",
+      robots: "\uFEFF " + JSON.stringify("Missing robots.txt") + "\n",
+      robotsPass: false, sitemapPath: "/sitemap.xml", contentType: "text/plain",
+    },
+    ...["null", "false", "true", "404", "-1.5e2"].map(robots => ({
+      label: "JSON primitive fallback: " + robots,
+      robots, robotsPass: false, sitemapPath: "/sitemap.xml",
+    })),
+    {
+      label: "JSON-looking malformed line does not invalidate real robots directives",
+      robots: "\"not JSON\nUser-agent: *\nAllow: /\nSitemap: /custom.xml",
+      robotsPass: true, sitemapPath: "/custom.xml",
+    },
+    {
       label: "SPA HTML fallback with spoofed sitemap hint",
       robots: "<!doctype html>\n<html><body>not robots\nSitemap: /spoof.xml\n</body></html>",
       robotsPass: false, sitemapPath: "/sitemap.xml",
