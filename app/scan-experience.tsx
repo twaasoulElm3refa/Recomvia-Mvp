@@ -826,6 +826,9 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
               variant="ghost"
               size="sm"
               className="rounded-xl"
+              type="button"
+              lang={rtl ? "en" : "ar"}
+              aria-label={rtl ? "English" : "العربية"}
               onClick={() => {
                 const nextLocale = rtl ? "en" : "ar";
                 storeSiteLocale(nextLocale);
@@ -834,7 +837,7 @@ export function ScanExperience({ paymentsEnabled, initialLocale = "en" }: { paym
                 window.location.assign(`${nextPath}${window.location.search}${window.location.hash}`);
               }}
             >
-              <Globe2 className="size-4" />
+              <Globe2 className="size-4" aria-hidden="true" />
               {rtl ? "EN" : "العربية"}
             </Button>
             <a
