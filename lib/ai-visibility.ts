@@ -113,6 +113,8 @@ type WebsiteContextInput = {
   htmlLang: string;
   html: string;
   visibleText: string;
+  // The crawler supplies its validated document-base resolver for navigation evidence.
+  resolveNavigationUrl?: (href: string) => URL | null;
 };
 
 export type WebsiteIdentityCandidate = {
@@ -625,7 +627,7 @@ export function discoverWebsiteIdentityCandidates(
   return [...merged.values()];
 }
 
-function anchorOfferings(html: string, baseUrl: string) {
+function anchorOfferings(html: string, baseUrl: string, resolveNavigationUrl?: WebsiteContextInput["resolveNavigationUrl"]) {
   const values: string[] = [];
   const base = new URL(baseUrl);
   // Inspect complete active anchor tokens. A data-href, external service link,
@@ -663,8 +665,8 @@ function anchorOfferings(html: string, baseUrl: string) {
     const href = decodeHtmlEntities(attrs.get("href") || "").trim();
     if (!href || /^[#?]/.test(href)) continue;
     try {
-      const url = new URL(href, base);
-      if (url.origin === base.origin && !url.username && !url.password &&
+      const url = resolveNavigationUrl ? resolveNavigationUrl(href) : new URL(href, base);
+      if (url && url.origin === base.origin && !url.username && !url.password &&
           /\/(?:products?|services?|solutions?|platform|features?)(?:\/|$)/i.test(url.pathname)) {
         label = [];
       }
@@ -857,7 +859,7 @@ export function discoverWebsiteContext(
     hostnameBrand(input.finalUrl);
   const businessMarkup = activeBusinessMarkup(input.html);
   const visibleCandidates = visibleBusinessCandidates(businessMarkup, brand);
-  const navigationOfferings = anchorOfferings(input.html, input.finalUrl);
+  const navigationOfferings = anchorOfferings(input.html, input.finalUrl, input.resolveNavigationUrl);
   const cardOfferings = serviceCardOfferings(businessMarkup);
   const visibleOfferings = unique([
     ...navigationOfferings,
