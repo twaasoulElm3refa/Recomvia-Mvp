@@ -2277,6 +2277,51 @@ test("malformed body anchors cannot earn identity points or enter the page audit
   }
 });
 
+test("body anchor evidence and audit candidates respect the active document base", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://anchor-base.example";
+  const cases = [
+    { label: "external base with relative link", head: '<base href="https://other.example/">', href: "about", path: "" },
+    { label: "external base with root-relative link", head: '<base href="//other.example/">', href: "/contact", path: "" },
+    { label: "local base changes directory", head: '<base href="/docs/">', href: "about", path: "/docs/about" },
+    { label: "local base with Arabic contact slug", head: '<base href="/ar/">', href: "اتصل-بنا", path: "/ar/" + encodeURIComponent("اتصل-بنا") },
+    { label: "absolute same-origin link ignores external base", head: '<base href="https://other.example/">', href: origin + "/about", path: "/about" },
+    { label: "protocol-relative link uses base scheme", head: '<base href="http://other.example/">', href: "//anchor-base.example/about", path: "" },
+    { label: "first base with href wins", head: '<base target="_blank"><base href="/docs/"><base href="https://other.example/">', href: "contact", path: "/docs/contact" },
+    { label: "empty base still wins", head: '<base href=""><base href="https://other.example/">', href: "about", path: "/about" },
+    { label: "inert base ignored", head: '<template><base href="https://other.example/"></template><!-- <base href="https://other.example/"> -->', href: "about", path: "/about" },
+    { label: "malformed base fails closed", head: '<base href="https:///other.example/">', href: "/about", path: "" },
+    { label: "unsafe base fails closed", head: '<base href="javascript:alert(1)">', href: "/about", path: "" },
+    { label: "absolute link survives unusable base", head: '<base href="javascript:alert(1)">', href: origin + "/contact", path: "/contact" },
+    { label: "credentials in base cannot establish identity", head: '<base href="https://user@anchor-base.example/">', href: "about", path: "" },
+    { label: "fragment is not an independent audit candidate", head: '<base href="/about">', href: "#team", path: "" },
+  ];
+  try {
+    for (const entry of cases) {
+      const html = '<!doctype html><html><head><title>Anchor base fixture</title>' + entry.head +
+        '</head><body><h1>Welcome</h1><a href="' + entry.href + '">About</a></body></html>';
+      const requested: string[] = [];
+      globalThis.fetch = async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, origin, entry.label);
+        requested.push(url.pathname);
+        if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+        if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
+        return new Response(html, { headers: { "Content-Type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan(origin + "/");
+      const finding = result.findings.find((row) => row.code === "identity_paths");
+      assert.equal(finding?.status, entry.path ? "pass" : "fail", entry.label);
+      assert.equal(finding?.awardedPoints, entry.path ? 6 : 0, entry.label);
+      assert.deepEqual(result.internalLinks, entry.path ? [origin + entry.path] : [], entry.label);
+      assert.deepEqual(requested, ["/", "/robots.txt", "/sitemap.xml"], entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
+
 test("discarded crawler responses cannot stall the scan while cancellation is pending", async () => {
   const originalFetch = globalThis.fetch;
   try {
