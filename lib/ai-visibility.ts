@@ -144,7 +144,11 @@ function primaryWebsiteLanguage(value: string): string {
 }
 
 // Only actual alternate links with usable web destinations establish a language.
-function alternateWebsiteLanguages(html: string, baseUrl: string): string[] {
+function alternateWebsiteLanguages(
+  html: string,
+  baseUrl: string,
+  resolveNavigationUrl?: WebsiteContextInput["resolveNavigationUrl"],
+): string[] {
   const tokens = /<!--[\s\S]*?(?:-->|$)|<(script|style|noscript|textarea|title)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>[\s\S]*?(?:<\/\1\s*>|$)|<(\/?)([a-z][\w:-]*)(?=[\s/>])(?:[^"'<>]|"[^"]*"|'[^']*')*>/gi;
   const languages: string[] = [];
   let templateDepth = 0;
@@ -174,8 +178,11 @@ function alternateWebsiteLanguages(html: string, baseUrl: string): string[] {
     const href = attrs.get("href")?.trim();
     if (!language || !href || href.startsWith("#")) continue;
     try {
-      const url = new URL(href, baseUrl);
-      if (["http:", "https:"].includes(url.protocol) && !url.username && !url.password)
+      // The crawler already validates document-base resolution and public URL
+      // syntax. A rejected reference must not fall back to a different base.
+      // Cross-domain public language alternatives remain valid evidence.
+      const url = resolveNavigationUrl ? resolveNavigationUrl(href) : new URL(href, baseUrl);
+      if (url && ["http:", "https:"].includes(url.protocol) && !url.username && !url.password)
         languages.push(language);
     } catch {
       // Malformed destinations are not evidence of a translated page.
@@ -874,7 +881,7 @@ export function discoverWebsiteContext(
     clip(input.visibleText, 260);
   const descriptionFromSchema =
     !input.description && !visibleDescription && Boolean(schemaDescription);
-  const alternateLanguages = alternateWebsiteLanguages(input.html, input.finalUrl);
+  const alternateLanguages = alternateWebsiteLanguages(input.html, input.finalUrl, input.resolveNavigationUrl);
   const declaredLanguage = primaryWebsiteLanguage(input.htmlLang);
   const primaryLanguage =
     declaredLanguage ||

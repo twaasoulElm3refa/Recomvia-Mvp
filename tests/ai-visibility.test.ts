@@ -2754,3 +2754,45 @@ test("crawl offering discovery uses the same validated document base as audit na
     globalThis.fetch = originalFetch;
   }
 });
+
+test("crawl language discovery validates hreflang destinations against the active document base", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://language-base.example";
+  const cases = [
+    { label: "no base", head: "", href: "/ar", accepted: true },
+    { label: "local relative base", head: '<base href="/translations/">', href: "ar", accepted: true },
+    { label: "public external base", head: '<base href="https://translated.example/">', href: "ar", accepted: true },
+    { label: "public cross-domain alternate", head: "", href: "https://translated.example/ar", accepted: true },
+    { label: "invalid base", head: '<base href="https:///translated.example/">', href: "/ar", accepted: false },
+    { label: "non-web base", head: '<base href="mailto:office@example.com">', href: "/ar", accepted: false },
+    { label: "private base", head: '<base href="http://127.0.0.1/">', href: "/ar", accepted: false },
+    { label: "private absolute alternate", head: "", href: "http://127.0.0.1/ar", accepted: false },
+    { label: "malformed alternate", head: "", href: "https:///translated.example/ar", accepted: false },
+    { label: "encoded embedded control", head: "", href: "/a&#9;r", accepted: false },
+    { label: "absolute alternate independent of invalid base", head: '<base href="https:///translated.example/">', href: "https://translated.example/ar", accepted: true },
+    { label: "first base wins", head: '<base href="/translations/"><base href="http://127.0.0.1/">', href: "ar", accepted: true },
+    { label: "inert base ignored", head: '<template><base href="http://127.0.0.1/"></template>', href: "/ar", accepted: true },
+  ];
+  try {
+    for (const entry of cases) {
+      const html = '<!doctype html><html lang="en"><head><title>Northstar</title>' + entry.head +
+        '<link rel="alternate" hreflang="ar-SA" href="' + entry.href + '">' +
+        '</head><body><h1>Northstar</h1></body></html>';
+      const requested: string[] = [];
+      globalThis.fetch = async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, origin, entry.label);
+        requested.push(url.pathname);
+        if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+        if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
+        return new Response(html, { headers: { "content-type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan(origin + "/");
+      assert.deepEqual(result.discoveredContext.languages.value, entry.accepted ? ["en", "ar"] : ["en"], entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+      assert.deepEqual(requested, ["/", "/robots.txt", "/sitemap.xml"], entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});
