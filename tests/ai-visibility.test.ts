@@ -92,6 +92,51 @@ test("website identity rejects empty, non-web and credential-bearing references"
   }
 });
 
+test("structured identity and market evidence reject raw control URL references", () => {
+  const malformed = [
+    "https://fixtu\tre.example/",
+    "https://fixture.example/\nabout",
+    "\rhttps://fixture.example/",
+    "/about\u0000",
+    "/about\u007f",
+    "/about\u0085",
+    "\ufeffhttps://fixture.example/",
+  ];
+  for (const reference of malformed) {
+    for (const field of ["url", "@id", "sameAs"]) {
+      const organization = {
+        "@type": "Organization",
+        name: "Other Company",
+        [field]: reference,
+        areaServed: "France",
+      };
+      const input = {
+        sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+        title: "Actual Brand", description: "", htmlLang: "en", visibleText: "",
+        html: '<script type="application/ld+json">' + JSON.stringify(organization) + '</script>',
+      };
+      const label = field + ": " + JSON.stringify(reference);
+      assert.deepEqual(discoverWebsiteIdentityCandidates(input).map((item) => item.name), ["Actual Brand"], label);
+      // sameAs alone is not a business-context URL; retain existing social-link semantics.
+      if (field !== "sameAs")
+        assert.deepEqual(discoverWebsiteContext(input).markets.value, ["Global"], label);
+    }
+  }
+  for (const reference of ["/عن-الشركة", "#organization", "/about%09team", "https://www.fixture.example/"]) {
+    const organization = {
+      "@type": "Organization", name: "Actual Brand", url: reference,
+      sameAs: "https://fixtu\tre.example/", areaServed: "Saudi Arabia",
+    };
+    const input = {
+      sourceUrl: "https://fixture.example/", finalUrl: "https://fixture.example/",
+      title: "Actual Brand", description: "", htmlLang: "en", visibleText: "",
+      html: '<script type="application/ld+json">' + JSON.stringify(organization) + '</script>',
+    };
+    assert.ok(discoverWebsiteIdentityCandidates(input)[0].evidence.some((value) => value.includes("anchored to")), reference);
+    assert.deepEqual(discoverWebsiteContext(input).markets.value, ["Saudi Arabia", "Global"], reference);
+  }
+});
+
 test("website identity retains legitimate relative and same-host web references", () => {
   for (const url of [
     "/about",
