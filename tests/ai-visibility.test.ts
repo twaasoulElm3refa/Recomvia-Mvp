@@ -2712,3 +2712,45 @@ test("aggregate citation action excludes runs whose sources are hidden by its cr
   assert.equal(result.scope.coverageComplete, true);
   assert.ok(result.sources.some((source) => source.urls.includes(overflow)));
 });
+
+
+test("crawl offering discovery uses the same validated document base as audit navigation", async () => {
+  const originalFetch = globalThis.fetch;
+  const origin = "https://offering-base.example";
+  const cases = [
+    { label: "external base", head: '<base href="https://other.example/">', href: "/services/analytics", offering: false },
+    { label: "external relative base target", head: '<base href="//other.example/services/">', href: "analytics", offering: false },
+    { label: "local service directory", head: '<base href="/services/">', href: "analytics", offering: true },
+    { label: "local product directory", head: '<base href="/products/">', href: "analytics", offering: true },
+    { label: "absolute local link overrides external base", head: '<base href="https://other.example/">', href: origin + "/services/analytics", offering: true },
+    { label: "invalid base", head: '<base href="https:///other.example/">', href: "/services/analytics", offering: false },
+    { label: "first base wins", head: '<base href="/services/"><base href="https://other.example/">', href: "analytics", offering: true },
+    { label: "template base ignored", head: '<template><base href="https://other.example/"></template>', href: "/services/analytics", offering: true },
+    { label: "no base", head: "", href: "/services/analytics", offering: true },
+    { label: "different scheme", head: '<base href="http://other.example/">', href: "//offering-base.example/services/analytics", offering: false },
+    { label: "Arabic label", head: '<base href="/services/">', href: "audit", offering: true, text: "تدقيق المحتوى" },
+  ];
+  try {
+    for (const entry of cases) {
+      const label = entry.text || "Forecasting analytics";
+      const html = '<!doctype html><html lang="en"><head><title>Northstar</title>' + entry.head +
+        '</head><body><h1>Northstar</h1><a href="' + entry.href + '">' + label + '</a></body></html>';
+      const requested: string[] = [];
+      globalThis.fetch = async (input) => {
+        const url = new URL(String(input));
+        assert.equal(url.origin, origin, entry.label);
+        requested.push(url.pathname);
+        if (url.pathname === "/robots.txt") return new Response("User-agent: *\nAllow: /");
+        if (url.pathname === "/sitemap.xml") return new Response("<urlset></urlset>");
+        return new Response(html, { headers: { "content-type": "text/html" } });
+      };
+      const result = await runLiveReadinessScan(origin + "/");
+      assert.equal(result.discoveredContext.offerings.value.includes(label), entry.offering, entry.label);
+      assert.equal(result.internalLinks.length, entry.offering ? 1 : 0, entry.label);
+      assert.equal(result.requestCount, 3, entry.label);
+      assert.deepEqual(requested, ["/", "/robots.txt", "/sitemap.xml"], entry.label);
+    }
+  } finally {
+    globalThis.fetch = originalFetch;
+  }
+});

@@ -959,6 +959,7 @@ export async function runLiveReadinessScan(input: string, requiredOrigin?: strin
   const discoveryHtml = "<head>" + discoveryHead + "</head><body>" + discoveryBody + "</body>" + discoveryJsonLd;
   const discoveredContext = discoverWebsiteContext({
     sourceUrl: source.toString(), finalUrl: page.url, title, description, htmlLang, html: discoveryHtml, visibleText: text,
+    resolveNavigationUrl: (href) => resolveDocumentLink(href, page.url, documentBase),
   });
   const identityCandidates = discoverWebsiteIdentityCandidates({
     finalUrl: page.url,
