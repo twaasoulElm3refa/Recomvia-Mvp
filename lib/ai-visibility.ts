@@ -524,8 +524,14 @@ function identityKey(value: string) {
     .replace(/[\p{P}\p{Z}\p{M}\p{Cf}]/gu, "");
 }
 
+function hasRawIdentityUrlControls(value: string) {
+  // URL parsing can discard ASCII controls or reinterpret hidden format marks
+  // as relative paths. Neither is trustworthy structured identity evidence.
+  return /[\u0000-\u001f\u007f-\u009f\ufeff]/.test(value);
+}
+
 function sameWebsite(value: unknown, finalUrl: string) {
-  if (typeof value !== "string" || !value.trim()) return false;
+  if (typeof value !== "string" || !value.trim() || hasRawIdentityUrlControls(value)) return false;
   try {
     const reference = new URL(value, finalUrl);
     // Empty references resolve to the page itself; non-web schemes and
@@ -804,6 +810,8 @@ export function discoverWebsiteContext(
     if (organizationNode) {
       const webReferences = [object.url, object["@id"]].filter((value): value is string => {
         if (typeof value !== "string" || !value.trim()) return false;
+        // A malformed explicit reference must not silently become unanchored evidence.
+        if (hasRawIdentityUrlControls(value)) return true;
         try {
           const reference = new URL(value, input.finalUrl);
           return ["http:", "https:"].includes(reference.protocol) &&
